@@ -97,6 +97,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var transform = cord.transform.localToWorldMatrix;
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
+            AppendClaspSignature(ref signature);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);

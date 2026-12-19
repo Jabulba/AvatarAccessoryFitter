@@ -12,7 +12,7 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly Vector3[] offsets;
         internal readonly float[] Radii;
 
-        static Vector3 Tangent(Vector3[] curve, int i)
+        internal static Vector3 Tangent(Vector3[] curve, int i)
         {
             var previous = curve[(i + curve.Length - 1) % curve.Length];
             var next = curve[(i + 1) % curve.Length];

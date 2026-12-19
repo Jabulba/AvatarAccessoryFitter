@@ -435,6 +435,56 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void TurningASideClaspLeavesTheOtherIslandOfTheSameMeshAlone()
+        {
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                var box = cube.GetComponent<MeshFilter>().sharedMesh;
+                var center = fitter.CordPath[36];
+                loop.GetComponent<MeshFilter>().sharedMesh = new Mesh();
+                var combined = loop.GetComponent<MeshFilter>().sharedMesh;
+                combined.CombineMeshes(new[]
+                {
+                    new CombineInstance { mesh = tube, transform = Matrix4x4.identity },
+                    new CombineInstance { mesh = box, transform = Matrix4x4.TRS(center,
+                        Quaternion.AngleAxis(135, Vector3.up), new Vector3(.012f, .005f, .005f)) },
+                    new CombineInstance { mesh = box, transform = Matrix4x4.TRS(Vector3.zero,
+                        Quaternion.identity, Vector3.one * .002f) }
+                });
+                Object.DestroyImmediate(tube);
+                tube = combined;
+                var original = tube.vertices;
+                fitter.SelectNecklace(loop);
+                fitter.SelectPiece(2);
+                fitter.AssignRole(PieceRole.Ignore);
+                AddNeckAndShoulders(.05f);
+                fitter.AddFittingSurface(body);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                var fit = fitter.PreviewAutomaticFit();
+                var clasp = fit.Clasp;
+                Vector3 Axis(IReadOnlyList<Vector3> path) => ((path[36] - path[35]).normalized +
+                    (path[37] - path[36]).normalized).normalized;
+                var turn = Quaternion.FromToRotation(Axis(fitter.CordPath), Axis(fit.Path));
+                Assert.That(Quaternion.Angle(turn, Quaternion.identity), Is.GreaterThan(5));
+                Assert.That(clasp.SourceIndices, Is.EquivalentTo(Enumerable.Range(96 * 8, box.vertexCount)));
+                for (int i = 0; i < clasp.Vertices.Count; i++)
+                {
+                    var expected = fit.Path[36] + turn * (original[clasp.SourceIndices[i]] - center);
+                    Assert.That(Vector3.Distance(clasp.Vertices[i], expected), Is.LessThanOrEqualTo(.0001f));
+                }
+                Assert.That(tube.vertices, Is.EqualTo(original));
+                Assert.That(fit.SourceIndices, Is.EquivalentTo(Enumerable.Range(0, 96 * 8)));
+
+                fitter.SelectPiece(1);
+                fitter.AssignRole(PieceRole.Ignore);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                Assert.That(fitter.PreviewAutomaticFit().Clasp, Is.Null);
+            }
+            finally { Object.DestroyImmediate(cube); }
+        }
+
+        [Test]
         public void AConfirmedTwoEndedCordKeepsItsPathUntilAnOpenFitIsAvailable()
         {
             var full = tube.triangles;
