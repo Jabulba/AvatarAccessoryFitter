@@ -8,6 +8,32 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 {
     public sealed partial class CordBakeTests
     {
+        void ExpectNoOverride()
+        {
+            bool prompted = false;
+            Assert.That(Fitter.ReviewBake().HardStop, Is.Not.Empty);
+            Assert.That(window.BakeAnyway(_ => prompted = true), Is.Null);
+            Assert.That(prompted, Is.False);
+        }
+
+        [Test]
+        public void ConfirmationCannotAuthorizeAnEditedOrIncompletePath()
+        {
+            Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
+            var result = window.BakeAnyway(_ =>
+            {
+                Fitter.ClearPath();
+                return true;
+            });
+            if (result != null) generatedIds.Add(result.MeshGuid);
+            Assert.That(result, Is.Null);
+            Assert.That(Fitter.PathConfirmed, Is.False);
+            ExpectNoOverride();
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+        }
+
         [TestCase("PC")]
         [TestCase("Mobile")]
         public void ADetachedSwingAndShortRigidClearancesNeedExplicitAcceptance(string model)

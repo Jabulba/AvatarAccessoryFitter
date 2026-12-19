@@ -188,11 +188,18 @@ namespace Jabulba.AvatarAccessoryFitter
             var review = ReviewBake(out var preview);
             LastBakeError = review.Problem;
             if (review.HardStop != null) return null;
-            if (review.Failures.Count != 0)
+            if (confirm != null)
             {
-                if (confirm == null || !confirm(review)) return null;
+                if (review.Failures.Count == 0) return null;
                 LastBakeError = null;
+                if (!confirm(review)) return null;
+                if (review != ReviewBake())
+                {
+                    LastBakeError = "The fit changed during review. Check the current result before baking.";
+                    return null;
+                }
             }
+            else if (review.Failures.Count != 0) return null;
             var mesh = Instantiate(SourceMesh(cord));
             try
             {
@@ -487,8 +494,11 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitterWindow
     {
+        bool AwaitingDecision => CurrentRequest != null || VisibleCorrection != null || placement != Placement.None;
+
         public FitVersion Bake()
         {
+            if (AwaitingDecision) return null;
             var result = fitter.Bake();
             Refresh();
             return result;
@@ -496,13 +506,16 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public FitVersion BakeAnyway(Func<BakeReview, bool> confirm)
         {
-            var result = fitter.Bake(confirm);
+            if (AwaitingDecision || confirm == null) return null;
+            var draft = fitter;
+            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision);
             Refresh();
             return result;
         }
 
         void DrawBakeControls()
         {
+            if (AwaitingDecision) return;
             EditorGUILayout.Space();
             var review = fitter.ReviewBake();
             foreach (string advisory in review.Advisories)
@@ -511,10 +524,10 @@ namespace Jabulba.AvatarAccessoryFitter
             if (issue != null) EditorGUILayout.HelpBox(issue, MessageType.Warning);
             using (new EditorGUI.DisabledScope(issue != null))
                 if (GUILayout.Button("Bake")) Bake();
-            if (review.Failures.Count != 0 && GUILayout.Button("Bake Anyway"))
+            if (review.HardStop == null && review.Failures.Count != 0 && GUILayout.Button("Bake Anyway"))
                 BakeAnyway(current => EditorUtility.DisplayDialog("Accept failures for this version only?",
                     current.Problem, "Bake Anyway", "Go Back"));
-            if (fitter.LastBakeError != null && issue == null)
+            if (fitter.LastBakeError != null && fitter.LastBakeError != issue)
                 EditorGUILayout.HelpBox(fitter.LastBakeError, MessageType.Error);
         }
     }

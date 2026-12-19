@@ -381,6 +381,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.Mark(CordLandmark.Front, Fitter.CordPath[0]);
             Assert.That(Bake(), Is.Null);
             Assert.That(Fitter.BakeProblem, Does.Contain("onfirm"));
+            ExpectNoOverride();
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             first.transform.localScale = Vector3.one;
             var shirt = support.GetComponent<MeshFilter>().sharedMesh;
@@ -403,6 +404,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
                 Assert.That(Bake(), Is.Null);
                 Assert.That(Fitter.BakeProblem, Does.Contain("original"));
+                ExpectNoOverride();
                 Assert.That(filter.sharedMesh, Is.EqualTo(transient));
                 Assert.That(Fitter.OriginalSetup, Is.Null);
                 Assert.That(AssetDatabase.GetAllAssetPaths().Except(existingFiles)
@@ -682,6 +684,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             first.transform.localScale = new Vector3(1, 0, 1);
             Assert.That(Bake(), Is.Null);
             Assert.That(Fitter.BakeProblem, Does.Contain("scale"));
+            ExpectNoOverride();
             Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
             Assert.That(Fitter.FitVersions, Is.Empty);
         }
