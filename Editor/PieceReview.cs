@@ -98,8 +98,60 @@ namespace Jabulba.AvatarAccessoryFitter
 
         string RoleProblem() => pieces.Select(p => p.Problem).FirstOrDefault(issue => issue != null);
 
+        [SerializeField] Hash128 sourceSignature, poseSignature;
+
+        void ReadSignatures(out Hash128 source, out Hash128 pose)
+        {
+            source = pose = default;
+            if (!necklace) return;
+            foreach (var renderer in necklace.GetComponentsInChildren<Renderer>(true))
+            {
+                var mesh = SharedMesh(renderer);
+                if (!mesh) continue;
+                source.Append(renderer.GetInstanceID());
+                source.Append(mesh.GetInstanceID());
+                var shape = CordTrace.Signature(mesh);
+                source.Append(ref shape);
+                if (renderer is not SkinnedMeshRenderer skinned) continue;
+                for (int i = 0; i < mesh.blendShapeCount; ++i)
+                    pose.Append(skinned.GetBlendShapeWeight(i));
+                foreach (var bone in skinned.bones)
+                {
+                    if (!bone) continue;
+                    var matrix = renderer.transform.worldToLocalMatrix * bone.localToWorldMatrix;
+                    pose.Append(ref matrix);
+                }
+            }
+        }
+
+        void RefreshCord()
+        {
+            ReadSignatures(out var source, out var pose);
+            if (source != sourceSignature)
+            {
+                DiscoverPieces();
+                return;
+            }
+            if (pose == poseSignature) return;
+            poseSignature = pose;
+            foreach (var group in pieces.GroupBy(p => p.Renderer))
+            {
+                if (group.Key is not SkinnedMeshRenderer skinned) continue;
+                var positions = NecklacePiece.CapturePose(skinned);
+                foreach (var piece in group) piece.ApplyPose(positions);
+            }
+            if (tracedPiece < 0) return;
+            geometry = CordTrace.Analyze(SharedMesh(cord), pieces[tracedPiece]);
+            confirmed = false;
+            if (!manual && geometry.Sections.Length > 0) SuggestMarks();
+            else if (manual) UpdatePath();
+            else ResetMarks();
+            ValidateRoles();
+        }
+
         void DiscoverPieces()
         {
+            ReadSignatures(out sourceSignature, out poseSignature);
             pieces.Clear();
             tracedPiece = selectedPiece = -1;
             cord = null;

@@ -34,6 +34,25 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         [TestCase("PC")]
         [TestCase("Mobile")]
+        public void ReviewingNewSliderValuesKeepsAssignedRolesAndUsesTheNewTube(string model)
+        {
+            var renderer = Load(model);
+            fitter.SelectNecklace(root);
+            int barrel = Enumerable.Range(0, fitter.Pieces.Count)
+                .Single(i => fitter.Pieces[i].Role == PieceRole.Clasp);
+            fitter.SelectPiece(barrel);
+            fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            renderer.SetBlendShapeWeight(renderer.sharedMesh.GetBlendShapeIndex("Rise"), 100);
+            Vector3 expected = renderer.transform.TransformPoint(new Vector3(0, .16839f, -.179f));
+            Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, expected)), Is.LessThan(.0001f));
+            Assert.That(fitter.Pieces[barrel].Role, Is.EqualTo(PieceRole.Ignore));
+            Assert.That(fitter.SelectedPiece, Is.EqualTo(barrel));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        [TestCase("PC")]
+        [TestCase("Mobile")]
         public void PickTheBarrelInFrontOfTheCordOrSelectTheTubeLabel(string model)
         {
             var renderer = Load(model);

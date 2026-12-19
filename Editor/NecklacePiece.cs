@@ -57,23 +57,29 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
+        internal static Vector3[] CapturePose(SkinnedMeshRenderer skinned)
+        {
+            var posed = new Mesh();
+            try
+            {
+                skinned.BakeMesh(posed, true);
+                return posed.vertices;
+            }
+            finally { UnityEngine.Object.DestroyImmediate(posed); }
+        }
+
+        internal void ApplyPose(Vector3[] positions)
+        {
+            for (int i = 0; i < sourceIndices.Length; i++) vertices[i] = positions[sourceIndices[i]];
+        }
+
         internal static IEnumerable<NecklacePiece> Capture(Renderer renderer, Mesh mesh)
         {
             using var snapshot = MeshUtility.AcquireReadOnlyMeshData(mesh);
             var data = snapshot[0];
             using var source = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp);
             data.GetVertices(source);
-            var positions = source.ToArray();
-            if (renderer is SkinnedMeshRenderer skinned)
-            {
-                var posed = new Mesh();
-                try
-                {
-                    skinned.BakeMesh(posed, true);
-                    positions = posed.vertices;
-                }
-                finally { UnityEngine.Object.DestroyImmediate(posed); }
-            }
+            var positions = renderer is SkinnedMeshRenderer skinned ? CapturePose(skinned) : source.ToArray();
 
             // Connect on the original surface, before skinning. Keep separate
             // attribute vertices at UV and normal seams in the captured piece.

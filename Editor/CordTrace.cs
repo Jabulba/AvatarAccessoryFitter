@@ -11,7 +11,6 @@ namespace Jabulba.AvatarAccessoryFitter
     internal sealed class CordGeometry
     {
         public Mesh Mesh;
-        public Hash128 Signature;
         public Vector3[] Surface = {};
         public int[] Triangles = {};
         public Vector3[] Sections = {};
@@ -41,7 +40,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal static CordGeometry Analyze(Mesh mesh, NecklacePiece piece)
         {
-            var geometry = new CordGeometry { Mesh = mesh, Signature = Signature(mesh) };
+            var geometry = new CordGeometry { Mesh = mesh };
             if (mesh) geometry.Sections = TraceSections(piece, geometry);
             return geometry;
         }

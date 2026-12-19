@@ -49,14 +49,6 @@ namespace Jabulba.AvatarAccessoryFitter
         static Mesh SharedMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skinned
             ? skinned.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
 
-        void RefreshCord()
-        {
-            if (!cord) return;
-            var mesh = SharedMesh(cord);
-            if (mesh == geometry.Mesh && CordTrace.Signature(mesh) == geometry.Signature) return;
-            DiscoverPieces();
-        }
-
         public void SelectNecklace(GameObject root)
         {
             Undo.ClearUndo(this);
