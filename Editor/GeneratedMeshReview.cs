@@ -11,27 +11,40 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public sealed class GeneratedMeshUse
     {
+        internal NecklaceHistory History { get; }
         public FitVersion Version { get; }
         public string RetainedBy { get; }
-        public bool Active { get; }
+        readonly bool active;
+        public bool Active => active && !Missing;
         public bool Missing => !Mesh;
         public string Path { get; }
         public Mesh Mesh { get; }
-        public string ProtectedReason { get; internal set; }
+        string protectedReason;
+        public string ProtectedReason
+        {
+            get => Missing ? "Missing mesh · " + Version.MeshGuid : protectedReason;
+            internal set => protectedReason = value;
+        }
+        public IReadOnlyList<string> PreviousDirectDependencies =>
+            Version.previousDirectDependencies ?? System.Array.Empty<string>();
+        public IReadOnlyList<string> PreviousIndirectDependencies =>
+            Version.previousIndirectDependencies ?? System.Array.Empty<string>();
         public IReadOnlyList<string> Assignments => assignments;
         public IReadOnlyList<string> DirectDependencies { get; internal set; }
         public IReadOnlyList<string> IndirectDependencies { get; internal set; }
 
         internal readonly List<string> assignments = new();
+        internal readonly HashSet<Component> owners = new();
 
         internal GeneratedMeshUse(NecklaceHistory history, int number)
         {
+            History = history;
             Version = history.versions[number - 1];
             var renderer = Resolve<Renderer>(history.rendererId);
             Mesh = Version.Mesh;
             Path = Mesh ? AssetDatabase.GetAssetPath(Mesh) : string.Empty;
             RetainedBy = $"{NecklaceLabel(history)} · Fit {number}";
-            Active = renderer && Mesh && NecklaceFitter.SharedMesh(renderer) == Mesh;
+            active = renderer && Mesh && NecklaceFitter.SharedMesh(renderer) == Mesh;
         }
 
         internal static string NecklaceLabel(NecklaceHistory history)
@@ -81,14 +94,22 @@ namespace Jabulba.AvatarAccessoryFitter
             Cancel();
             if (target == null || !target.Mesh) return false;
             var fresh = new GeneratedMeshReview();
-            if (!fresh.SelectForDeletion(target.Mesh)) return false;
-            var current = fresh.Selected;
-            if (current.Version != target.Version || current.Path != target.Path ||
+            var current = fresh.Versions.FirstOrDefault(v => v.Mesh == target.Mesh && v.ProtectedReason == null);
+            if (current == null || current.Version != target.Version || current.Path != target.Path ||
+                !current.owners.SetEquals(target.owners) ||
                 current.Active != target.Active || current.RetainedBy != target.RetainedBy ||
                 !current.Assignments.SequenceEqual(target.Assignments) ||
                 !current.DirectDependencies.SequenceEqual(target.DirectDependencies) ||
                 !current.IndirectDependencies.SequenceEqual(target.IndirectDependencies)) return false;
-            return AssetDatabase.DeleteAsset(current.Path);
+            if (!AssetDatabase.DeleteAsset(current.Path)) return false;
+
+            // The dependency graph loses the deleted node. Keep this evidence
+            // separate from live assignments and future on-disk scans.
+            current.Version.previousDirectDependencies = current.DirectDependencies.ToArray();
+            current.Version.previousIndirectDependencies = current.IndirectDependencies.ToArray();
+            EditorUtility.SetDirty(current.History);
+            AssetDatabase.SaveAssetIfDirty(current.History);
+            return true;
         }
 
         static List<NecklaceHistory> Histories() => AssetDatabase.FindAssets("t:NecklaceHistory")
@@ -102,7 +123,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 new GeneratedMeshUse(history, i + 1))).ToArray();
             foreach (var row in Versions)
                 row.ProtectedReason = CheckDeletion(row, histories);
-            ScanLiveAssignments(histories);
+            ScanLiveAssignments();
             ScanDependencies();
         }
 
@@ -113,27 +134,33 @@ namespace Jabulba.AvatarAccessoryFitter
                 .Select(GeneratedMeshUse.NecklaceLabel).ToArray();
             if (originals.Length != 0)
                 return "Protected original setup for " + string.Join(", ", originals);
+            if (EditorUtility.IsDirty(row.History) || !AssetDatabase.IsOpenForEdit(row.History))
+                return "Save the version history and make it writable to retain affected files.";
             var path = row.Path;
             var guid = row.Version.MeshGuid;
+            if (string.IsNullOrEmpty(row.Version.generatedFileStamp))
+                return "This older fit has no saved file fingerprint. Its source cannot be verified for deletion.";
+            if (EditorUtility.IsDirty(row.Mesh)) return "Protected mesh · changed since its last save.";
             if (!path.StartsWith("Assets/") || !path.EndsWith(".asset") ||
-                AssetDatabase.AssetPathToGUID(path) != guid ||
-                AssetDatabase.LoadMainAssetAtPath(path) != row.Mesh || AssetDatabase.LoadAllAssetsAtPath(path).Length != 1 ||
-                EditorUtility.IsDirty(row.Mesh) || row.Version.Mesh != row.Mesh ||
-                !histories.Any(h => h.versions.Contains(row.Version)) ||
+                AssetDatabase.AssetPathToGUID(path) != guid || AssetDatabase.LoadMainAssetAtPath(path) != row.Mesh)
+                return "Protected mesh · path or file identity changed since Bake.";
+            if (AssetDatabase.LoadAllAssetsAtPath(path).Length != 1)
+                return "Protected mesh · file contents changed. Only standalone meshes can be deleted.";
+            if (row.Version.Mesh != row.Mesh || !histories.Any(h => h.versions.Contains(row.Version)) ||
                 histories.SelectMany(h => h.versions).Count(v => v.Mesh == row.Mesh || v.MeshGuid == guid) != 1)
-                return "Cannot verify a unique standalone generated mesh";
+                return "Protected mesh · history has changed or contains conflicting records.";
             try
             {
-                if (row.Version.generatedFile == FitVersion.FileStamp(guid, path)) return null;
+                if (row.Version.generatedFileStamp == FitVersion.FileStamp(guid, path)) return null;
             }
             catch (System.Exception error) when (error is IOException or System.UnauthorizedAccessException)
             {
                 return "Cannot read the generated file. Check file permissions and refresh.";
             }
-            return "Cannot verify the original generated file";
+            return "Protected mesh · file changed since Bake. The original generated file cannot be verified.";
         }
 
-        void ScanLiveAssignments(List<NecklaceHistory> histories)
+        void ScanLiveAssignments()
         {
             var byMesh = Versions.Where(row => row.Mesh).ToLookup(row => row.Mesh);
             var stage = PrefabStageUtility.GetCurrentPrefabStage();
@@ -164,12 +191,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (!mesh)
                 {
                     using var fields = new SerializedObject(owner);
-                    if (fields.FindProperty("m_Mesh").objectReferenceInstanceIDValue != 0 ||
-                        histories.Any(h => Resolve<Renderer>(h.rendererId)?.gameObject == owner.gameObject))
+                    if (fields.FindProperty("m_Mesh").objectReferenceInstanceIDValue != 0)
                         broken.Add(label);
                     return;
                 }
-                foreach (var row in byMesh[mesh]) row.assignments.Add(label);
+                foreach (var row in byMesh[mesh])
+                {
+                    row.owners.Add(owner);
+                    row.assignments.Add(label);
+                }
             }
         }
 
@@ -227,16 +257,24 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 EditorGUILayout.Space();
                 GUILayout.Label("Retained · " + row.RetainedBy + (row.Active ? " · Active" : ""), EditorStyles.wordWrappedLabel);
-                if (!row.Missing) GUILayout.Label(row.Path, EditorStyles.wordWrappedLabel);
-                ShowUses("Live component", row.Assignments);
-                ShowUses("Saved direct dependency", row.DirectDependencies);
-                ShowUses("Saved indirect dependency", row.IndirectDependencies);
+                if (row.Missing)
+                {
+                    ShowUses("Inspect previous direct dependency", row.PreviousDirectDependencies.Concat(row.DirectDependencies));
+                    ShowUses("Inspect previous indirect dependency", row.PreviousIndirectDependencies.Concat(row.IndirectDependencies));
+                }
+                else
+                {
+                    GUILayout.Label(row.Path, EditorStyles.wordWrappedLabel);
+                    ShowUses("Live component", row.Assignments);
+                    ShowUses("Saved direct dependency", row.DirectDependencies);
+                    ShowUses("Saved indirect dependency", row.IndirectDependencies);
+                }
                 if (row.ProtectedReason != null)
                     EditorGUILayout.HelpBox(row.ProtectedReason, row.Missing ? MessageType.Warning : MessageType.Info);
                 else if (GUILayout.Button("Select for deletion")) ConfirmDeletion(row);
             }
 
-            void ShowUses(string kind, IReadOnlyList<string> uses)
+            void ShowUses(string kind, IEnumerable<string> uses)
             {
                 foreach (var use in uses)
                     GUILayout.Label($"{kind} · {use}", EditorStyles.wordWrappedLabel);

@@ -39,7 +39,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 row = window.ManageGeneratedMeshes().Versions.Single(v => v.Version == earlier);
                 Assert.That(row.Assignments, Is.Empty);
                 Assert.That(row.DirectDependencies, Does.Contain(path));
-                EditorSceneManager.CloseScene(other, true);
+                Assert.That(EditorSceneManager.CloseScene(other, true), Is.True);
+                Assert.That(other.isLoaded, Is.False);
                 row = window.ManageGeneratedMeshes().Versions.Single(v => v.Version == earlier);
                 Assert.That(row.DirectDependencies, Does.Contain(path));
                 Assert.That(row.Assignments, Is.Empty);
@@ -81,14 +82,25 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally { StageUtility.GoToMainStage(); }
         }
 
+        [Test]
+        public void GeneratedMeshesExplainScanLimitsEvenWhenTheProjectHasNoFits()
+        {
+            var empty = window.ManageGeneratedMeshes();
+            Assert.That(empty.Versions, Is.Empty);
+            Assert.That(empty.BrokenReferences, Is.Empty);
+            Assert.That(empty.Coverage, Does.Contain("Undo").And.Contain("Redo").And.Contain("code"));
+        }
+
         [TestCase("PC")]
         [TestCase("Mobile")]
         public void GeneratedMeshesRequireConfirmationAndRestoreTheOriginalAfterDeletingASharedActiveFit(string model)
         {
-            var empty = window.ManageGeneratedMeshes();
-            Assert.That(empty.Coverage, Does.Contain("Undo").And.Contain("Redo").And.Contain("code"));
             var saved = BakeBothVersions(model);
             var cord = Fitter.Necklace.GetComponentInChildren<SkinnedMeshRenderer>();
+            var unrelated = cord.gameObject.AddComponent<MeshFilter>();
+            Assert.That(window.ManageGeneratedMeshes().BrokenReferences, Is.Empty);
+            Object.DestroyImmediate(unrelated);
+            string wearer = AnimationUtility.CalculateTransformPath(cord.transform, null) + " (SkinnedMeshRenderer)";
             var active = Fitter.FitVersions[1];
             string pathToDelete = AssetDatabase.GetAssetPath(active.Mesh);
             var shared = new GameObject("Shared necklace", typeof(MeshFilter)).GetComponent<MeshFilter>();
@@ -112,7 +124,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             report = window.ManageGeneratedMeshes();
             Assert.That(report.Versions.Single(v => v.Version == active).Missing, Is.True);
             Assert.That(report.BrokenReferences.Any(r => r.Contains("Shared necklace")), Is.True);
-            Assert.That(report.BrokenReferences.Any(r => r.Contains("SkinnedMeshRenderer")), Is.True);
+            Assert.That(report.BrokenReferences.Any(r => r.Contains(wearer)), Is.True);
             Object.DestroyImmediate(window);
             if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             EditorSceneManager.CloseScene(scene, true);
@@ -128,7 +140,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(report.Versions.Single(v => v.Version.MeshGuid == active.MeshGuid).Missing, Is.True);
             Assert.That(report.Versions.Any(v => v.Active), Is.False);
             Assert.That(report.BrokenReferences.Any(r => r.Contains("Shared necklace")), Is.True);
-            Assert.That(report.BrokenReferences.Any(r => r.Contains("SkinnedMeshRenderer")), Is.True);
+            Assert.That(report.BrokenReferences.Any(r => r.Contains(wearer)), Is.True);
             Assert.That(window.SwitchToFit(Fitter.FitVersions[1]), Is.False);
             Assert.That(window.RestoreOriginal(), Is.False);
             Assert.That(Fitter.HistoryProblem, Does.Contain("missing"));
@@ -179,6 +191,112 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Does.Contain("Wedding loop").And.Contain("original"));
             Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
             Assert.That(second.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(originalForSecond));
+        }
+
+        [Test]
+        public void GeneratedMeshesRejectAChangedAssignmentEvenWhenItsDisplayNameIsIdentical()
+        {
+            var fit = Bake();
+            var one = new GameObject("Spare", typeof(MeshFilter)).GetComponent<MeshFilter>();
+            var two = new GameObject("Spare", typeof(MeshFilter)).GetComponent<MeshFilter>();
+            one.sharedMesh = fit.Mesh;
+            var report = window.ManageGeneratedMeshes();
+            Assert.That(report.SelectForDeletion(fit.Mesh), Is.True);
+            one.sharedMesh = null;
+            two.sharedMesh = fit.Mesh;
+            Assert.That(report.DeleteAnyway(), Is.False);
+            Assert.That(AssetDatabase.Contains(fit.Mesh), Is.True);
+            Assert.That(two.sharedMesh, Is.EqualTo(fit.Mesh));
+        }
+
+        [Test]
+        public void GeneratedMeshesDistinguishClearedAndUnrelatedSlotsFromBrokenReferences()
+        {
+            var version = Bake();
+            first.GetComponent<MeshFilter>().sharedMesh = null;
+            var report = window.ManageGeneratedMeshes();
+            Assert.That(report.BrokenReferences, Is.Empty);
+            Assert.That(report.Versions.Single(v => v.Version == version).Active, Is.False);
+            Assert.That(AssetDatabase.Contains(version.Mesh), Is.True);
+        }
+
+        [Test]
+        public void GeneratedMeshesKeepFormerSavedDependenciesForInspectionAfterSharedDeletion()
+        {
+            var version = Bake();
+            var owner = first.GetComponent<MeshFilter>();
+            string prefabPath = folder + "/Spare.prefab";
+            string scenePath = folder + "/Spare.unity";
+            var spare = new GameObject("Spare", typeof(MeshFilter)).GetComponent<MeshFilter>();
+            spare.sharedMesh = version.Mesh;
+            var asset = PrefabUtility.SaveAsPrefabAsset(spare.gameObject, prefabPath);
+            var other = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            try
+            {
+                PrefabUtility.InstantiatePrefab(asset, other);
+                Assert.That(EditorSceneManager.SaveScene(other, scenePath), Is.True);
+            }
+            finally { Assert.That(EditorSceneManager.CloseScene(other, true), Is.True); }
+
+            var report = window.ManageGeneratedMeshes();
+            Assert.That(report.SelectForDeletion(version.Mesh), Is.True);
+            report.Cancel();
+            Assert.That(report.DeleteAnyway(), Is.False);
+            Assert.That(spare.sharedMesh, Is.SameAs(version.Mesh));
+            Assert.That(owner.sharedMesh, Is.SameAs(version.Mesh));
+            Assert.That(report.SelectForDeletion(version.Mesh), Is.True);
+            Assert.That(report.DeleteAnyway(), Is.True);
+            Assert.That(!spare.sharedMesh && !owner.sharedMesh, Is.True);
+            Assert.That(window.RestoreOriginal(overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(owner.sharedMesh, Is.SameAs(source));
+            string id = version.MeshGuid;
+            Object.DestroyImmediate(window);
+            foreach (string path in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(path));
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            var row = window.ManageGeneratedMeshes().Versions.Single(v => v.Version.MeshGuid == id);
+            Assert.That(row.Missing, Is.True);
+            Assert.That(row.DirectDependencies, Is.Empty);
+            Assert.That(row.IndirectDependencies, Is.Empty);
+            Assert.That(row.PreviousDirectDependencies, Does.Contain(prefabPath));
+            Assert.That(row.PreviousIndirectDependencies, Does.Contain(scenePath));
+        }
+
+        [Test]
+        public void GeneratedMeshesKeepReimportedBakesEligibleButProtectDirtyAndSavedStandaloneEdits()
+        {
+            var fit = Bake();
+            string path = AssetDatabase.GetAssetPath(fit.Mesh);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            var report = window.ManageGeneratedMeshes();
+            Assert.That(report.SelectForDeletion(mesh), Is.True);
+            mesh.name = "Custom hand edit";
+            EditorUtility.SetDirty(mesh);
+            Assert.That(report.DeleteAnyway(), Is.False);
+            Assert.That(window.ManageGeneratedMeshes().SelectForDeletion(mesh), Is.False);
+            AssetDatabase.SaveAssetIfDirty(mesh);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            Assert.That(mesh.name, Is.EqualTo("Custom hand edit"));
+            Assert.That(AssetDatabase.AssetPathToGUID(path), Is.EqualTo(fit.MeshGuid));
+            report = window.ManageGeneratedMeshes();
+            Assert.That(report.SelectForDeletion(mesh), Is.False);
+            Assert.That(report.Versions.Single(v => v.Mesh == mesh).ProtectedReason, Does.Contain("changed"));
+            Assert.That(AssetDatabase.Contains(mesh), Is.True);
+        }
+
+        [Test]
+        public void GeneratedMeshesMarkExternallyDeletedFitsMissingInTheOpenReport()
+        {
+            var fit = Bake();
+            var report = window.ManageGeneratedMeshes();
+            var row = report.Versions.Single(v => v.Version == fit);
+            Assert.That(row.Active, Is.True);
+            Assert.That(AssetDatabase.DeleteAsset(row.Path), Is.True);
+            Assert.That(row.Missing, Is.True);
+            Assert.That(row.Active, Is.False);
+            Assert.That(row.ProtectedReason, Does.Contain("Missing"));
+            Assert.That(report.SelectForDeletion(row.Mesh), Is.False);
         }
     }
 }

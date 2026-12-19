@@ -204,7 +204,8 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
-        [SerializeField] internal string generatedFile, necklaceName;
+        [SerializeField] internal string generatedFileStamp, necklaceName;
+        [SerializeField] internal string[] previousDirectDependencies, previousIndirectDependencies;
         [SerializeField] internal float requestedClearanceMm;
         [SerializeField] internal bool overrideClaspClearance, overridePendantClearance;
         [SerializeField] internal float claspClearanceMm, pendantClearanceMm;
@@ -309,7 +310,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             meshGuid = meshGuid,
             necklaceName = necklace.name,
-            generatedFile = FitVersion.FileStamp(meshGuid, AssetDatabase.GUIDToAssetPath(meshGuid)),
+            generatedFileStamp = FitVersion.FileStamp(meshGuid, AssetDatabase.GUIDToAssetPath(meshGuid)),
             setup = CaptureSetup(owner, preview),
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,
