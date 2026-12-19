@@ -50,10 +50,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             other.transform.SetParent(root.transform, false);
             other.transform.localScale = Vector3.one * .002f;
             fitter.SelectNecklace(root);
-            Assert.That(fitter.Pieces.Select(p => p.Role), Is.EquivalentTo(new[]
+            Assert.That(fitter.Pieces.Select(p => p.Role).Distinct(), Is.EquivalentTo(new[]
                 { PieceRole.Cord, PieceRole.Clasp, PieceRole.Pendant, PieceRole.Ignore }));
             Assert.That(fitter.Pieces.Select(p => p.Color).Distinct().Count(), Is.EqualTo(4));
-            Assert.That(fitter.Pieces.Single(p => p.Role == PieceRole.Pendant).Renderer.transform, Is.SameAs(swing));
+            Assert.That(fitter.Pieces.First(p => p.Role == PieceRole.Pendant).Renderer.transform, Is.SameAs(swing));
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
         }
 
@@ -95,57 +95,33 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.SelectedPiece, Is.EqualTo(tube));
         }
 
-        [Test]
-        public void ADetailNeedsACompatibleRoleAndCanBeIgnoredWithoutChangingTheNecklace()
-        {
-            Load("PC");
-            var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            detail.transform.SetParent(root.transform);
-            detail.transform.localPosition = Vector3.left * .03f;
-            detail.transform.localScale = Vector3.one * .002f;
-            var before = detail.transform.localToWorldMatrix;
-            var mesh = detail.GetComponent<MeshFilter>().sharedMesh;
-            fitter.SelectNecklace(root);
-            var path = fitter.CordPath.ToArray();
-            fitter.SelectPiece(Enumerable.Range(0, fitter.Pieces.Count)
-                .Single(i => fitter.Pieces[i].Renderer.gameObject == detail));
-            foreach (var role in new[] { PieceRole.Unknown, PieceRole.Clasp, PieceRole.Pendant, PieceRole.Cord })
-            {
-                if (role != PieceRole.Unknown) fitter.AssignRole(role);
-                Assert.That(fitter.ConfirmPath(), Is.False);
-                Assert.That(fitter.PathProblem, Does.Contain(role.ToString()));
-                Assert.That(fitter.Pieces[fitter.SelectedPiece].Problem, Is.Not.Empty);
-            }
-            fitter.AssignRole(PieceRole.Ignore);
-            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
-            Assert.That(fitter.CordPath, Is.EqualTo(path));
-            Assert.That(detail.transform.localToWorldMatrix, Is.EqualTo(before));
-            Assert.That(detail.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(mesh));
-        }
-
-        [TestCase("PC", 960, 240, 3792)]
-        [TestCase("Mobile", 400, 40, 744)]
-        public void CorrectingTheBarrelKeepsTheThreadedPathAndTheWholePendant(string model,
-            int tubeFaces, int barrelFaces, int pendantFaces)
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void CorrectingTheBarrelKeepsTheThreadedPathAndTheWholePendant(string model)
         {
             var renderer = Load(model);
             var mesh = renderer.sharedMesh;
             fitter.SelectNecklace(root);
             var path = fitter.CordPath.ToArray();
-            int barrel = Enumerable.Range(0, fitter.Pieces.Count)
-                .Single(i => fitter.Pieces[i].Triangles.Count == barrelFaces * 3);
-            fitter.SelectPiece(barrel);
+            var ray = new Ray(renderer.transform.TransformPoint(new Vector3(0, .13839f, -.2f)),
+                renderer.transform.forward);
+            Assert.That(fitter.SelectPiece(ray), Is.True);
+            int barrel = fitter.SelectedPiece;
             fitter.AssignRole(PieceRole.Cord);
             void Check(PieceRole role)
             {
                 Assert.That(fitter.SelectedPiece, Is.EqualTo(barrel));
-                Assert.That(fitter.Pieces.Count, Is.EqualTo(3));
                 Assert.That(fitter.Pieces[barrel].Role, Is.EqualTo(role));
                 Assert.That(fitter.Pieces[barrel].Renderer, Is.SameAs(renderer));
-                Assert.That(fitter.Pieces.Single(p => p.Triangles.Count == tubeFaces * 3).Role,
-                    Is.EqualTo(PieceRole.Cord));
-                Assert.That(fitter.Pieces.Single(p => p.Role == PieceRole.Pendant).Triangles.Count,
-                    Is.EqualTo(pendantFaces * 3));
+                var tube = fitter.Pieces.Single(p => p.Renderer == renderer && p != fitter.Pieces[barrel]);
+                Assert.That(tube.Role, Is.EqualTo(PieceRole.Cord));
+                Assert.That(tube.Vertices.Max(p => p.x), Is.GreaterThan(.080f));
+                var ornament = fitter.Pieces.Where(p => p.Renderer != renderer).ToArray();
+                Assert.That(ornament.All(p => p.Role == PieceRole.Pendant), Is.True);
+                // The disc spans about 54 mm, and the bail surrounds the pivot.
+                var points = ornament.SelectMany(p => p.Vertices).ToArray();
+                Assert.That(points.Max(p => p.x) - points.Min(p => p.x), Is.EqualTo(.054f).Within(.0002f));
+                Assert.That(points.Min(p => p.magnitude), Is.LessThan(.004f));
                 Assert.That(fitter.CordPath, Is.EqualTo(path));
                 Assert.That(fitter.ConfirmPath(), Is.EqualTo(role == PieceRole.Clasp), fitter.PathProblem);
                 Assert.That(renderer.sharedMesh, Is.SameAs(mesh));

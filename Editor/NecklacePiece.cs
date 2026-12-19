@@ -63,6 +63,23 @@ namespace Jabulba.AvatarAccessoryFitter
             return distance;
         }
 
+        // Compare the piece with its own span. A second strand can be much
+        // smaller than the main cord. A compact ring or sleeve can be rigid.
+        internal bool IsSlender
+        {
+            get
+            {
+                float doubleArea = 0;
+                for (int i = 0; i < triangles.Length; i += 3)
+                {
+                    var a = vertices[triangles[i]];
+                    doubleArea += Vector3.Cross(vertices[triangles[i + 1]] - a,
+                        vertices[triangles[i + 2]] - a).magnitude;
+                }
+                return doubleArea < Bounds.size.sqrMagnitude;
+            }
+        }
+
         internal float Size => renderer.transform.TransformVector(Bounds.size).magnitude;
 
         internal Bounds Bounds
@@ -138,7 +155,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 "clasp" => PieceRole.Clasp,
                 _ => PieceRole.Unknown
             };
-            foreach (var island in indices.GroupBy(index => pendant ? 0 : Root(index)))
+            foreach (var island in indices.GroupBy(Root))
             {
                 int[] ids = island.Distinct().ToArray();
                 var local = ids.Select((id, i) => (id, i)).ToDictionary(pair => pair.id, pair => pair.i);

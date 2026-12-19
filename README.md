@@ -12,7 +12,7 @@ Select the necklace root to include the pendant and its hanging loop. Click a co
 
 - **Cord** (cyan) is the single flexible strand.
 - **Clasp** (orange) marks a rigid fastener, including a barrel in the cord mesh.
-- **Pendant** (violet) includes all islands of the Pendant renderer or its Swing child.
+- **Pendant** (violet) starts with all islands of the Pendant renderer or its Swing child. They form one assembly. Select individual islands to exclude unrelated details with Ignore.
 - **Ignore** (gray) leaves unrelated geometry alone.
 
 Inspect the proposed roles before confirming. Pieces named Clasp or Ignore receive those roles initially. Other unidentified details need a choice. Assigning a second Cord, Clasp or Pendant blocks confirmation. Undo and Redo work on role assignments. Changing the role of a detail keeps the current path. Choosing a different strand as the only Cord traces that strand instead. If a fastener is welded into the cord, separate it in a mesh editor first.
@@ -24,7 +24,7 @@ Inspect the proposed roles before confirming. Pieces named Clasp or Ignore recei
 3. Choose **Add guide** between landmarks to correct a section that leaves the tube. Undo and Redo apply to each placed point. A dense mesh may lack a proposed centerline. In that case the click selects a surface vertex, so check the depth of each mark from another angle.
 4. Choose **Confirm path** after inspecting the whole cord path. An incomplete, branched or mismatched path prevents confirmation. Any new path edit requires another confirmation.
 
-Review one closed loop or a tube with two open rims. Both rim centers must lie inside the same Clasp or Pendant. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
+Review one closed loop or a tube with two open rims or flat end caps. Both ends must meet the same Clasp or Pendant, including inside a hollow bore. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
 
 ## Editor tests
 

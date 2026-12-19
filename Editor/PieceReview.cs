@@ -77,7 +77,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     PieceRole.Unknown => "Unknown piece. Choose its role or Ignore unrelated details.",
                     PieceRole.Cord when group.Count() > 1 =>
                         "Choose a single Cord. Change the barrel to Clasp or Ignore extra strands.",
-                    PieceRole.Clasp or PieceRole.Pendant when group.Count() > 1 =>
+                    PieceRole.Clasp when group.Count() > 1 =>
+                        "Keep at most one Clasp. Change or Ignore the other piece.",
+                    PieceRole.Pendant when group.Select(p => p.Renderer).Distinct().Count() > 1 =>
                         $"Keep at most one {group.Key}. Change or Ignore the other piece.",
                     _ => null
                 };
@@ -88,8 +90,7 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var rigid in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
             {
                 if (rigid.Problem != null) continue;
-                if (rigid.Size >= pieces[tracedPiece].Size * .5f &&
-                    CordTrace.Analyze(SharedMesh(rigid.Renderer), rigid).ClosedTube)
+                if (rigid.IsSlender && CordTrace.Analyze(SharedMesh(rigid.Renderer), rigid).Tube)
                     rigid.Problem = $"This strand cannot be the {rigid.Role}. Ignore the extra strand.";
             }
             if (!pieces.Any(p => p.Role == PieceRole.Cord))

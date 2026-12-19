@@ -30,6 +30,115 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(mesh);
         }
 
+        [Test]
+        public void ABarrelWeldedAtOneVertexNeedsSeparationInAMeshEditor()
+        {
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            try
+            {
+                var cylinder = barrel.GetComponent<MeshFilter>().sharedMesh;
+                var vertex = mesh.vertices[24 * 6];
+                var points = cylinder.vertices;
+                var shared = points[0];
+                var offset = mesh.vertexCount;
+                mesh.vertices = mesh.vertices.Concat(points.Select(p => vertex +
+                    Quaternion.Euler(0, 0, 90) * Vector3.Scale(p - shared, new Vector3(.003f, .007f, .003f))))
+                    .ToArray();
+                mesh.triangles = mesh.triangles.Concat(cylinder.triangles.Select(i => offset + i)).ToArray();
+                fitter.SelectNecklace(loop);
+                Assert.That(fitter.ConfirmPath(), Is.False);
+                Assert.That(fitter.PathProblem, Does.Contain("Separate"));
+                Assert.That(fitter.PathProblem, Does.Contain("mesh editor"));
+            }
+            finally { Object.DestroyImmediate(barrel); }
+        }
+
+        [Test]
+        public void IgnoreOneDisconnectedDetailOnThePendantRenderer()
+        {
+            var item = new GameObject("Pendant", typeof(MeshFilter), typeof(MeshRenderer));
+            item.transform.SetParent(loop.transform, false);
+            var ornament = new Mesh
+            {
+                vertices = new[] { Vector3.zero, Vector3.right, Vector3.up,
+                    Vector3.right * 2, Vector3.right * 3, Vector3.right * 2 + Vector3.up }
+                    .Select(v => v * .01f).ToArray(),
+                triangles = new[] { 0, 1, 2, 3, 4, 5 }
+            };
+            try
+            {
+                item.GetComponent<MeshFilter>().sharedMesh = ornament;
+                fitter.SelectNecklace(loop);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                bool Pick(float x) => fitter.SelectPiece(new Ray(item.transform.TransformPoint(
+                    new Vector3(x, .002f, -.01f)), item.transform.forward));
+                Assert.That(Pick(.022f), Is.True);
+                fitter.AssignRole(PieceRole.Ignore);
+                Assert.That(Pick(.002f), Is.True);
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Role, Is.EqualTo(PieceRole.Pendant));
+                Assert.That(Pick(.022f), Is.True);
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Role, Is.EqualTo(PieceRole.Ignore));
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            }
+            finally { Object.DestroyImmediate(ornament); }
+        }
+
+        [Test]
+        public void ADetailNeedsACompatibleRoleAndCanBeIgnoredWithoutChangingTheNecklace()
+        {
+            foreach (string name in new[] { "Clasp", "Pendant" })
+            {
+                var piece = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                piece.name = name;
+                piece.transform.SetParent(loop.transform, false);
+                piece.transform.localScale = Vector3.one * .003f;
+            }
+            var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            detail.transform.SetParent(loop.transform);
+            detail.transform.localPosition = Vector3.left * .03f;
+            detail.transform.localScale = Vector3.one * .002f;
+            var before = detail.transform.localToWorldMatrix;
+            var mesh = detail.GetComponent<MeshFilter>().sharedMesh;
+            fitter.SelectNecklace(loop);
+            var path = fitter.CordPath.ToArray();
+            fitter.SelectPiece(Enumerable.Range(0, fitter.Pieces.Count)
+                .Single(i => fitter.Pieces[i].Renderer.gameObject == detail));
+            foreach (var role in new[] { PieceRole.Unknown, PieceRole.Clasp, PieceRole.Pendant, PieceRole.Cord })
+            {
+                if (role != PieceRole.Unknown) fitter.AssignRole(role);
+                Assert.That(fitter.ConfirmPath(), Is.False);
+                Assert.That(fitter.PathProblem, Does.Contain(role.ToString()));
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Problem, Is.Not.Empty);
+            }
+            fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.CordPath, Is.EqualTo(path));
+            Assert.That(detail.transform.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(detail.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(mesh));
+        }
+
+        [TestCase(false, PieceRole.Clasp)]
+        [TestCase(true, PieceRole.Pendant)]
+        public void AnExtraStrandCannotBeCalledARigidPart(bool open, PieceRole role)
+        {
+            var extra = Object.Instantiate(loop, loop.transform);
+            extra.transform.localScale = Vector3.one * .35f;
+            var second = PlainLoop();
+            try
+            {
+                if (open) second.triangles = second.triangles.Take(46 * 36).ToArray();
+                extra.GetComponent<MeshFilter>().sharedMesh = second;
+                fitter.SelectNecklace(loop);
+                fitter.SelectPiece(1);
+                fitter.AssignRole(role);
+                Assert.That(fitter.ConfirmPath(), Is.False, fitter.PathProblem);
+                Assert.That(fitter.PathProblem, Does.Contain("strand"));
+                fitter.AssignRole(PieceRole.Ignore);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            }
+            finally { Object.DestroyImmediate(second); }
+        }
+
         [TestCase(48, true)]
         [TestCase(640, false)]
         public void PhysicalEndsSurviveDenseSamplingOrEndCaps(int rings, bool capped)
