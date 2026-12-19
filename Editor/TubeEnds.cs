@@ -32,13 +32,16 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             var boundary = edges.Where(pair => pair.Value == 1).Select(pair => pair.Key).ToList();
             var rims = new List<HashSet<int>>();
+            var contours = new List<int[]>();
             while (boundary.Count != 0)
             {
                 var rim = new HashSet<int>();
+                var contour = new List<int>();
                 int start = boundary[0].Item1, current = start;
                 do
                 {
                     if (!rim.Add(current)) return System.Array.Empty<Vector3>();
+                    contour.Add(current);
                     int i = boundary.FindIndex(edge => edge.Item1 == current || edge.Item2 == current);
                     if (i < 0) return System.Array.Empty<Vector3>();
                     var (a, b) = boundary[i];
@@ -47,6 +50,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 } while (current != start);
                 if (rim.Count < 3 || rims.Any(set => set.Overlaps(rim))) return System.Array.Empty<Vector3>();
                 rims.Add(rim);
+                contours.Add(contour.ToArray());
             }
             if (rims.Count != 2) return System.Array.Empty<Vector3>();
 
@@ -76,7 +80,10 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 (first, last) = (last, first);
                 rims.Reverse();
+                contours.Reverse();
             }
+            geometry.StartRim = contours[0];
+            geometry.EndRim = contours[1];
             geometry.Start = first;
             geometry.End = last;
             geometry.StartDiameter = 2 * rims[0].Max(i => Vector3.Distance(vertices[i], first));
@@ -87,12 +94,14 @@ namespace Jabulba.AvatarAccessoryFitter
             // Walking one edge at a time from a whole rim follows transverse
             // sections, even when the shortest edges point along the tube.
             var samples = new List<Vector3>();
+            var sections = new Dictionary<Vector3, Vector3>();
             var visited = new HashSet<int>();
             var ring = rims[0];
             while (ring.Count != 0)
             {
                 if (!Center(ring, out var point)) return System.Array.Empty<Vector3>();
                 samples.Add(point);
+                foreach (int index in ring) sections[vertices[index]] = point;
                 visited.UnionWith(ring);
                 if (ring.SetEquals(rims[1])) break;
                 ring = ring.SelectMany(i => neighbors[i]).Where(i => !visited.Contains(i)).ToHashSet();
@@ -100,6 +109,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!ring.SetEquals(rims[1]) || samples.Count < 4 || visited.Count != neighbors.Count)
                 return System.Array.Empty<Vector3>();
 
+            // Preserve the section for seam duplicates, including on flat caps.
+            geometry.SectionCentersByVertex = vertices.Select(p => sections.TryGetValue(p, out var center)
+                ? center : (p - first).sqrMagnitude < (p - last).sqrMagnitude ? first : last).ToArray();
             return samples.ToArray();
         }
 

@@ -128,8 +128,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawFitControls()
         {
             var problem = fitter.AutomaticFitProblem;
-            if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Info);
-            bool ready = fitter.PathConfirmed && problem == null && hasSurface && placement == Placement.None;
+            bool ready = problem == null && hasSurface && placement == Placement.None;
             if (!ready) showAutomaticFit = false;
             using (new EditorGUI.DisabledScope(!ready))
             {
@@ -152,6 +151,7 @@ namespace Jabulba.AvatarAccessoryFitter
             EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
             if (displayedFit != null)
             {
+                DrawClaspControls(displayedFit);
                 DrawClearanceReview(displayedFit);
                 DrawShoulderControls(displayedFit, CordLandmark.LeftShoulder);
                 DrawShoulderControls(displayedFit, CordLandmark.RightShoulder);
@@ -229,8 +229,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
         static Vector3[] OutlineSegments(CordFitPreview fit)
         {
-            var points = new Vector3[fit.Path.Count * 2];
-            for (int i = 0; i < fit.Path.Count; i++)
+            int count = fit.Path.Count - (fit.OpenCord ? 1 : 0);
+            var points = new Vector3[count * 2];
+            for (int i = 0; i < count; i++)
             {
                 points[i * 2] = fit.Path[i];
                 points[i * 2 + 1] = fit.Path[(i + 1) % fit.Path.Count];
@@ -261,8 +262,9 @@ namespace Jabulba.AvatarAccessoryFitter
             Handles.Label(point + Vector3.up * size * .45f, ObjectNames.NicifyVariableName(shoulder.ToString()));
         }
 
-        static void DrawFitGeometry(CordFitPreview fit)
+        void DrawFitGeometry(CordFitPreview fit)
         {
+            DrawClaspFit(fit);
             for (int i = 0; i < fit.FaceClearances.Count; i++)
             {
                 Handles.color = fit.FaceClearances[i].Color;

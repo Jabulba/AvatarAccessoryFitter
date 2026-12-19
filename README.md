@@ -38,13 +38,19 @@ Expand **Pieces included** on the shirt. Use **Locate** to identify a piece in t
 
 Drag a replacement object onto the shirt field. Piece choices follow matching geometry in the original mesh, independently of the current pose. A missing, ambiguous or unusable choice blocks fitting. Use **Repair with…** to identify its replacement or **Remove choice** to drop that one decision. Removing the mesh drops all its piece choices.
 
-## Preview a plain loop
+## Preview the fit
 
-Automatic fitting currently supports closed loops. You can still review a cord with two real ends. For a loop, confirm the path and choose **Preview automatic fit**. The wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
+Confirm the path and choose **Preview automatic fit**. The wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
 
-Check the front, side and back in the Scene view. The rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
+Check the front, side and back in the Scene view. On a plain cord, the rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
 
-At support, the cord aims for the requested clearance from its exterior. The default is **+1 mm**. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview. This step shows the cord only.
+At support, the cord aims for the requested clearance from its exterior. The default is **+1 mm**. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview.
+
+### Inspect the fitted clasp
+
+Orbit the Scene view to check the front, side and back. Toggle **Path** in the clasp inspection to see the yellow fitted centerline under the barrel. **Join** follows the tube through it. **Split** marks both real ends and leaves the gap open. When the ends meet at a separate pendant, the path stays open there and passes through the clasp.
+
+Check the clasp label separately from the cord section beside it. The barrel moves as one rigid piece, so it can fall short even when the thinner tube clears the surface. It inherits **Cord clearance (mm)**, including negative values. Enable **Override clasp clearance** to set its own signed minimum. Disable the override to resume following the cord request.
 
 ### Inspect cord clearance
 

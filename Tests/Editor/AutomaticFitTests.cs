@@ -485,7 +485,166 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void AConfirmedTwoEndedCordKeepsItsPathUntilAnOpenFitIsAvailable()
+        public void TurningASideClaspLeavesTheOtherIslandOfTheSameMeshAlone()
+        {
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                var box = cube.GetComponent<MeshFilter>().sharedMesh;
+                var center = fitter.CordPath[36];
+                loop.GetComponent<MeshFilter>().sharedMesh = new Mesh();
+                var combined = loop.GetComponent<MeshFilter>().sharedMesh;
+                combined.CombineMeshes(new[]
+                {
+                    new CombineInstance { mesh = tube, transform = Matrix4x4.identity },
+                    new CombineInstance { mesh = box, transform = Matrix4x4.TRS(center,
+                        Quaternion.AngleAxis(135, Vector3.up), new Vector3(.012f, .005f, .005f)) },
+                    new CombineInstance { mesh = box, transform = Matrix4x4.TRS(Vector3.zero,
+                        Quaternion.identity, Vector3.one * .002f) }
+                });
+                Object.DestroyImmediate(tube);
+                tube = combined;
+                var original = tube.vertices;
+                fitter.SelectNecklace(loop);
+                fitter.SelectPiece(2);
+                fitter.AssignRole(PieceRole.Ignore);
+                AddNeckAndShoulders(.05f);
+                fitter.AddFittingSurface(body);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                var fit = fitter.PreviewAutomaticFit();
+                var clasp = fit.Clasp;
+                Vector3 Axis(IReadOnlyList<Vector3> path) => ((path[36] - path[35]).normalized +
+                    (path[37] - path[36]).normalized).normalized;
+                var turn = Quaternion.FromToRotation(Axis(fitter.CordPath), Axis(fit.Path));
+                Assert.That(Quaternion.Angle(turn, Quaternion.identity), Is.GreaterThan(5));
+                Assert.That(clasp.SourceIndices, Is.EquivalentTo(Enumerable.Range(96 * 8, box.vertexCount)));
+                for (int i = 0; i < clasp.Vertices.Count; i++)
+                {
+                    var expected = fit.Path[36] + turn * (original[clasp.SourceIndices[i]] - center);
+                    Assert.That(Vector3.Distance(clasp.Vertices[i], expected), Is.LessThanOrEqualTo(.0001f));
+                }
+                Assert.That(tube.vertices, Is.EqualTo(original));
+                Assert.That(fit.SourceIndices, Is.EquivalentTo(Enumerable.Range(0, 96 * 8)));
+
+                fitter.SelectPiece(1);
+                fitter.AssignRole(PieceRole.Ignore);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                Assert.That(fitter.PreviewAutomaticFit().Clasp, Is.Null);
+            }
+            finally { Object.DestroyImmediate(cube); }
+        }
+
+        [Test]
+        public void AContinuousBarrelKeepsTheEndsAtTheSeparatePendant()
+        {
+            tube.triangles = tube.triangles.Where((_, i) => i / 48 >= 2 && i / 48 < 94).ToArray();
+            foreach (string role in new[] { "Clasp", "Pendant" })
+            {
+                var connector = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                connector.name = role;
+                connector.transform.SetParent(loop.transform, false);
+                connector.transform.localPosition = Vector3.forward * (role == "Clasp" ? -.08f : .08f);
+                connector.transform.localScale = new Vector3(.024f, .005f, .005f);
+            }
+            fitter.SelectNecklace(loop);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var original = fitter.CordPath;
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.OpenCord, Is.True);
+            Assert.That(fit.Clasp, Is.Not.Null);
+            var shift = fit.Path[0] - original[0];
+            Assert.That(shift.z, Is.GreaterThan(.035f));
+            Assert.That(Mathf.Abs((fit.Path[0].x + fit.Path[^1].x) * .5f), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(fit.Path[^1], original[^1] + shift), Is.LessThan(.0001f));
+            Assert.That(fit.Path[fit.Path.Count / 2].z, Is.EqualTo(-.08f).Within(.0001f));
+
+            // Unequal support under the rims must never drag the locked
+            // attachment away from its lateral position.
+            AddNeckAndShoulders(.05f);
+            foreach (var slope in new[] { -.5f, .5f })
+            {
+                var points = support.vertices;
+                for (int i = 0; i < 4; i++) points[i].z = .115f + slope * points[i].x;
+                support.vertices = points;
+                var path = fitter.PreviewAutomaticFit().Path;
+                Assert.That(Mathf.Abs((path[0].x + path[^1].x) * .5f), Is.LessThan(.0001f));
+            }
+        }
+
+        [TestCase(4)]
+        [TestCase(96)]
+        public void AShoulderOnTheRimStillFitsEveryRealSection(int rings)
+        {
+            if (rings == 4)
+            {
+                Object.DestroyImmediate(tube);
+                loop.GetComponent<MeshFilter>().sharedMesh = tube = CordPathTests.PlainLoop(4, 8, .00108f);
+                var rotation = Quaternion.AngleAxis(45, Vector3.up);
+                tube.vertices = tube.vertices.Select(p => rotation * p).ToArray();
+                tube.triangles = tube.triangles.Where((_, i) => i / 48 != 1).ToArray();
+            }
+            else tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = Vector3.back * (rings == 4 ? .05657f : .08f);
+            clasp.transform.localScale = new Vector3(rings == 4 ? .116f : .024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            var path = fitter.CordPath;
+            if (rings == 96)
+            {
+                fitter.Mark(CordLandmark.RightShoulder, path[0]);
+                fitter.Mark(CordLandmark.Back, path[^1]);
+            }
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path.Count, Is.EqualTo(path.Count));
+            Assert.That(fit.Path.All(p => float.IsFinite(p.magnitude) && p.magnitude > .001f), Is.True);
+            Assert.That(Vector3.Distance(fit.Path[0], fit.Path[^1]),
+                Is.EqualTo(Vector3.Distance(path[0], path[^1])).Within(.0001f));
+        }
+
+        [Test]
+        public void ARearPatchInAnOffCenterClaspGapCannotSupportTheTube()
+        {
+            var center = fitter.CordPath[36];
+            tube.triangles = tube.triangles.Where((_, i) => i / 48 < 34 || i / 48 >= 38).ToArray();
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = center;
+            clasp.transform.localRotation = Quaternion.AngleAxis(135, Vector3.up);
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            body.transform.position = Vector3.forward;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var free = fitter.PreviewAutomaticFit();
+            // Looking towards the back, this patch projects strictly between
+            // the rims (x = 48.7 and 63.5 mm). Only the clasp spans it.
+            body.transform.position = Vector3.zero;
+            support.vertices = new[]
+            {
+                new Vector3(.055f, -.01f, -.1f), new Vector3(.055f, .01f, -.1f),
+                new Vector3(.058f, .01f, -.1f), new Vector3(.058f, -.01f, -.1f)
+            };
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path, Is.EqualTo(free.Path));
+            Assert.That(fit.Clasp.Vertices, Is.EqualTo(free.Clasp.Vertices));
+            Assert.That(Vector3.Distance(fit.Path[0], fit.Path[^1]), Is.EqualTo(.020884f).Within(.0001f));
+        }
+
+        [Test]
+        public void ASplitClaspCarriesEachRealRimWithItAndLeavesTheGapOpen()
         {
             var full = tube.triangles;
             tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
@@ -494,12 +653,62 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             clasp.transform.SetParent(loop.transform, false);
             clasp.transform.localPosition = Vector3.back * .08f;
             clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            AddNeckAndShoulders(.05f);
             fitter.SelectNecklace(loop);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
             fitter.AddFittingSurface(body);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var open = fitter.CordPath;
-            Assert.That(fitter.PreviewAutomaticFit(), Is.Null);
-            Assert.That(fitter.AutomaticFitProblem, Does.Contain("closed loop"));
+            var preview = fitter.PreviewAutomaticFit();
+            Assert.That(preview, Is.Not.Null, fitter.AutomaticFitProblem);
+            Assert.That(preview.Path.Count, Is.EqualTo(open.Count));
+            Assert.That(preview.Path[0].z, Is.EqualTo(-.06708f).Within(.0001f));
+            Assert.That(preview.Path[^1].z, Is.EqualTo(-.06708f).Within(.0001f));
+            Assert.That(preview.Path[open.Count / 2].z, Is.EqualTo(.11708f).Within(.0001f));
+            Assert.That(preview.Triangles.Select(i => preview.SourceIndices[i]), Is.EqualTo(tube.triangles));
+            var move = preview.Clasp.Displacement;
+            var source = tube.vertices;
+            foreach (int end in new[] { 0, open.Count - 1 })
+            {
+                Assert.That(Vector3.Distance(preview.Path[end], move.MultiplyPoint3x4(open[end])),
+                    Is.LessThanOrEqualTo(.0001f));
+                var rim = Enumerable.Range(0, preview.Vertices.Count)
+                    .Where(i => Vector3.Distance(source[preview.SourceIndices[i]], open[end]) < .002f).ToArray();
+                Assert.That(rim.Length, Is.EqualTo(8));
+                foreach (int i in rim)
+                    Assert.That(Vector3.Distance(preview.Vertices[i], move.MultiplyPoint3x4(source[preview.SourceIndices[i]])),
+                        Is.LessThanOrEqualTo(.0001f));
+            }
+            // A high shoulder beside the clasp tilts the axis spanning
+            // the two neighboring sections. The fastener turns with it.
+            AddNeckAndShoulders(.068f);
+            var tilted = fitter.PreviewAutomaticFit();
+            var through = tilted.Path[0] - tilted.Path[^1];
+            var adjacent = tilted.Path[1] - tilted.Path[^2];
+            Assert.That(Vector3.Angle(adjacent, Vector3.right), Is.GreaterThan(.1f));
+            Assert.That(Vector3.Angle(through, adjacent), Is.LessThan(.1f));
+            // The rear wall is at -65 mm. With a 1.08 mm tube radius
+            // and a 1 mm request, the midpoint belongs at -67.08 mm.
+            var origin = (open[0] + open[^1]) * .5f;
+            var destination = Vector3.back * .06708f;
+            var turn = Quaternion.FromToRotation(Vector3.right, adjacent);
+            Vector3 Intended(Vector3 point) => destination + turn * (point - origin);
+            var barrelSource = clasp.GetComponent<MeshFilter>().sharedMesh.vertices;
+            for (int i = 0; i < tilted.Clasp.Vertices.Count; i++)
+            {
+                var point = clasp.transform.TransformPoint(barrelSource[tilted.Clasp.SourceIndices[i]]);
+                Assert.That(Vector3.Distance(tilted.Clasp.Vertices[i], Intended(point)), Is.LessThanOrEqualTo(.0001f));
+            }
+            foreach (var rim in new[] { open[0], open[^1] })
+            {
+                var vertices = Enumerable.Range(0, tilted.Vertices.Count)
+                    .Where(i => Vector3.Distance(source[tilted.SourceIndices[i]], rim) < .002f).ToArray();
+                Assert.That(vertices.Length, Is.EqualTo(8));
+                foreach (int i in vertices)
+                    Assert.That(Vector3.Distance(tilted.Vertices[i], Intended(source[tilted.SourceIndices[i]])),
+                        Is.LessThanOrEqualTo(.0001f));
+            }
             Assert.That(fitter.CordPath, Is.EqualTo(open));
             Assert.That(fitter.PathConfirmed, Is.True);
 
