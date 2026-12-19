@@ -83,7 +83,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 };
                 foreach (var piece in group) piece.Problem = issue;
             }
-            if (!geometry.ClosedTube && pieces[tracedPiece].Role == PieceRole.Cord)
+            if (!geometry.Tube && pieces[tracedPiece].Role == PieceRole.Cord)
                 pieces[tracedPiece].Problem = "Select one unbranched cord. Separate a welded clasp or branch in a mesh editor.";
             foreach (var rigid in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
             {
@@ -96,7 +96,21 @@ namespace Jabulba.AvatarAccessoryFitter
                 pieces[tracedPiece].Problem = "Assign Cord to one unbranched tube.";
         }
 
-        string RoleProblem() => pieces.Select(p => p.Problem).FirstOrDefault(issue => issue != null);
+        public bool OpenCord => geometry.OpenTube;
+
+        string RoleProblem()
+        {
+            var issue = pieces.Select(p => p.Problem).FirstOrDefault(message => message != null);
+            if (issue != null || !geometry.OpenTube) return issue;
+            foreach (var piece in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
+            {
+                var matrix = piece.Renderer.transform.worldToLocalMatrix * cord.transform.localToWorldMatrix;
+                bool Contains(Vector3 point) =>
+                    CordTrace.Inside(matrix.MultiplyPoint3x4(point), piece.Vertices, piece.Triangles);
+                if (Contains(geometry.Sections[0]) && Contains(geometry.Sections[^1])) return null;
+            }
+            return "Both cord ends must meet at one Clasp or Pendant. Assign or reposition the connecting piece.";
+        }
 
         [SerializeField] Hash128 sourceSignature, poseSignature;
 
@@ -166,10 +180,10 @@ namespace Jabulba.AvatarAccessoryFitter
             if (pieces.Count == 0) return;
             int first = pieces.FindIndex(p => p.Role != PieceRole.Pendant);
             TracePiece(first < 0 ? 0 : first);
-            for (int i = tracedPiece + 1; i < pieces.Count && !geometry.ClosedTube; i++)
+            for (int i = tracedPiece + 1; i < pieces.Count && !geometry.Tube; i++)
             {
                 var other = pieces[i];
-                if (other.Role != PieceRole.Pendant && CordTrace.Analyze(SharedMesh(other.Renderer), other).ClosedTube)
+                if (other.Role != PieceRole.Pendant && CordTrace.Analyze(SharedMesh(other.Renderer), other).Tube)
                     TracePiece(i);
             }
             selectedPiece = tracedPiece;

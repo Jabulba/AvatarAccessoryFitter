@@ -40,7 +40,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 RefreshCord();
                 if (!cord || !geometry.Mesh) return "Select a necklace with one continuous tube.";
                 if (RoleProblem() is string issue) return issue;
-                if (!geometry.ClosedTube) return "Select one unbranched closed cord. Separate welded pieces in a mesh editor.";
+
                 return string.IsNullOrEmpty(problem) ? null : problem;
             }
         }
@@ -61,9 +61,13 @@ namespace Jabulba.AvatarAccessoryFitter
             var sections = geometry.Sections;
             if (sections.Length == 0) return;
             manual = false;
+            int front = geometry.OpenTube
+                ? System.Array.IndexOf(sections, sections.OrderByDescending(p => p.z).First()) : 0;
+            int direction = geometry.OpenTube &&
+                sections[(front + 1) % sections.Length].x < sections[(front + sections.Length - 1) % sections.Length].x ? -1 : 1;
             for (int i = 0; i < landmarks.Length; i++)
             {
-                landmarks[i] = sections[i * sections.Length / landmarks.Length];
+                landmarks[i] = sections[(front + sections.Length + direction * i * sections.Length / landmarks.Length) % sections.Length];
                 marked[i] = true;
             }
             UpdatePath();
@@ -133,8 +137,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     " on the cord to complete the path.";
                 return;
             }
-            var trace = manual ? CordTrace.Interpolate(landmarks) : geometry.Sections;
-            path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), !manual, out bool conflict);
+            bool traced = !manual || geometry.OpenTube;
+            var trace = traced ? geometry.Sections : CordTrace.Interpolate(landmarks);
+            path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), traced, out bool conflict, geometry.OpenTube);
             problem = conflict ? "Overlapping marks. Undo or move the guide to a different place along the cord."
                 : CordTrace.Check(path, geometry);
         }

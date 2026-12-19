@@ -15,6 +15,9 @@ namespace Jabulba.AvatarAccessoryFitter
         public int[] Triangles = {};
         public Vector3[] Sections = {};
         public bool ClosedTube;
+        public bool OpenTube;
+        public float StartDiameter, EndDiameter;
+        public bool Tube => ClosedTube || OpenTube;
     }
 
     internal static class CordTrace
@@ -108,10 +111,11 @@ namespace Jabulba.AvatarAccessoryFitter
             }
 
             geometry.Triangles = triangles.ToArray();
-            // A single closed tube is a connected torus (Euler characteristic zero).
-            geometry.ClosedTube = edges.Values.All(n => n == 2) && welded.Count - edges.Count + links.Count == 0
-                && welded.Values.Select(Root).Distinct().Count() == 1;
-            if (!geometry.ClosedTube) return Array.Empty<Vector3>();
+            // A torus and a tube with two open rims both have Euler characteristic zero.
+            if (edges.Values.Any(n => n > 2) || welded.Count - edges.Count + links.Count != 0 ||
+                welded.Values.Select(Root).Distinct().Count() != 1) return Array.Empty<Vector3>();
+            var rim = edges.Where(pair => pair.Value == 1).Select(pair => pair.Key).ToArray();
+            geometry.ClosedTube = rim.Length == 0;
 
             var neighbors = new Dictionary<int, HashSet<int>>();
             foreach (var (a, b) in links)
@@ -123,7 +127,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 neighbors[u].Add(v);
                 neighbors[v].Add(u);
             }
-            if (neighbors.Count < 4 || neighbors.Values.Any(n => n.Count != 2))
+            var ends = neighbors.Keys.Where(i => neighbors[i].Count == 1).ToArray();
+            if (neighbors.Count < 4 || neighbors.Values.Any(n => n.Count > 2) ||
+                ends.Length != (geometry.ClosedTube ? 0 : 2)) return Array.Empty<Vector3>();
+
+            // An open end must be a whole transverse ring, never a tear in the side.
+            if (rim.Any(edge => Section(edge.Item1) != Section(edge.Item2) || !ends.Contains(Section(edge.Item1))) ||
+                rim.SelectMany(edge => new[] { edge.Item1, edge.Item2 }).GroupBy(i => i).Any(g => g.Count() != 2) ||
+                ends.Any(end => !rim.Any(edge => Section(edge.Item1) == end)))
                 return Array.Empty<Vector3>();
 
             // Integrate along the actual contour. Subdividing one edge into
@@ -141,13 +152,15 @@ namespace Jabulba.AvatarAccessoryFitter
             if (neighbors.Keys.Any(i => !moments.ContainsKey(i) || moments[i].length <= 0))
                 return Array.Empty<Vector3>();
             var centers = moments.ToDictionary(entry => entry.Key, entry => entry.Value.sum / entry.Value.length);
-            int start = neighbors.Keys.OrderByDescending(i => centers[i].z).First();
+            int start = geometry.ClosedTube ? neighbors.Keys.OrderByDescending(i => centers[i].z).First()
+                : ends.OrderByDescending(i => centers[i].x).First();
             int previous = start;
             int current = neighbors[start].OrderByDescending(i => centers[i].x).First();
             var order = new List<int> { start };
             while (current != start)
             {
                 order.Add(current);
+                if (neighbors[current].Count == 1) break;
                 (previous, current) = (current, neighbors[current].First(i => i != previous));
             }
             // On very dense tubing the shortest edges can run along the length
@@ -157,6 +170,15 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var point in path) bounds.Encapsulate(point);
             if (order.Count != neighbors.Count || bounds.size.magnitude <= piece.Bounds.extents.magnitude)
                 return Array.Empty<Vector3>();
+            if (!geometry.ClosedTube)
+            {
+                float Diameter(int end) => 2 * rim.Where(edge => Section(edge.Item1) == end)
+                    .SelectMany(edge => new[] { edge.Item1, edge.Item2 })
+                    .Max(v => Vector3.Distance(vertices[v], centers[end]));
+                geometry.StartDiameter = Diameter(start);
+                geometry.EndDiameter = Diameter(order[^1]);
+                geometry.OpenTube = true;
+            }
             return path;
         }
 
@@ -178,7 +200,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return path;
         }
 
-        internal static Vector3[] ApplyMarks(Vector3[] path, IEnumerable<Vector3> marks, bool traced, out bool conflict)
+        internal static Vector3[] ApplyMarks(Vector3[] path, IEnumerable<Vector3> marks, bool traced, out bool conflict, bool open)
         {
             conflict = false;
             var offsets = new SortedDictionary<float, Vector3>();
@@ -196,7 +218,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // that ring if no other mark shares its neighborhood.
             foreach (Vector3 point in marks)
             {
-                Distance(point, path, out float position);
+                Distance(point, path, out float position, open);
                 int nearest = Mathf.RoundToInt(position);
                 int ring = nearest % path.Length;
                 float separation = Mathf.Abs(position - nearest);
@@ -208,12 +230,18 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var (point, projection, ring) in projections)
             {
                 float position = ring >= 0 && nearby[ring] == 1 ? ring : projection;
-                if (offsets.Count == 0) front = position;
+                if (!open && offsets.Count == 0) front = position;
                 if (position < front) position += path.Length;
                 if (!offsets.TryAdd(position, point - Sample(position))) conflict = true;
             }
             // Interpolate across the seam too, starting at the actual front.
-            offsets[front + path.Length] = offsets[front];
+            if (open)
+            {
+                offsets.TryAdd(0, Vector3.zero);
+                offsets.TryAdd(path.Length - 1, Vector3.zero);
+                if (offsets[0] != Vector3.zero || offsets[path.Length - 1] != Vector3.zero) conflict = true;
+            }
+            else offsets[front + path.Length] = offsets[front];
             var result = new List<Vector3>();
             float start = front;
             foreach (float end in offsets.Keys)
@@ -225,14 +253,15 @@ namespace Jabulba.AvatarAccessoryFitter
                         Vector3.Lerp(offsets[start], offsets[end], (i - start) / (end - start)));
                 start = end;
             }
+            if (open) result.Add(path[^1]);
             return result.ToArray();
         }
 
-        static float Distance(Vector3 point, Vector3[] polyline, out float position)
+        static float Distance(Vector3 point, Vector3[] polyline, out float position, bool open)
         {
             float best = float.PositiveInfinity;
             position = 0;
-            for (int i = 0; i < polyline.Length; ++i)
+            for (int i = 0; i < polyline.Length - (open ? 1 : 0); ++i)
             {
                 var a = polyline[i];
                 var ab = polyline[(i + 1) % polyline.Length] - a;
@@ -247,15 +276,14 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // The oriented solid angle of a closed mesh is ±4π inside, zero
         // outside. Work from the triangles, independently of the proposal.
-        static bool Inside(Vector3 point, CordGeometry geometry)
+        internal static bool Inside(Vector3 point, IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles)
         {
             double angle = 0;
-            var triangles = geometry.Triangles;
-            for (int i = 0; i < triangles.Length; i += 3)
+            for (int i = 0; i < triangles.Count; i += 3)
             {
-                var a = geometry.Surface[triangles[i]] - point;
-                var b = geometry.Surface[triangles[i + 1]] - point;
-                var c = geometry.Surface[triangles[i + 2]] - point;
+                var a = vertices[triangles[i]] - point;
+                var b = vertices[triangles[i + 1]] - point;
+                var c = vertices[triangles[i + 2]] - point;
                 double x = a.magnitude, y = b.magnitude, z = c.magnitude;
                 angle += 2 * Math.Atan2(Vector3.Dot(a, Vector3.Cross(b, c)),
                     x * y * z + Vector3.Dot(a, b) * z + Vector3.Dot(b, c) * x + Vector3.Dot(c, a) * y);
@@ -266,16 +294,26 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static string Check(Vector3[] path, CordGeometry geometry)
         {
             const string repair = "Path leaves the cord. Move the mark or add a guide on the tube.";
-            if (!Inside(path[0], geometry)) return repair;
+            if (!geometry.OpenTube && !Inside(path[0], geometry.Surface, geometry.Triangles)) return repair;
             // A continuous path starting inside stays there if no span
             // crosses a triangle. This includes the closing span.
             var diameters = new float[path.Length];
             for (int i = 0; i < path.Length; ++i)
             {
                 Vector3 point = path[i], next = path[(i + 1) % path.Length];
+                if (geometry.OpenTube && i == path.Length - 1)
+                {
+                    diameters[i] = geometry.EndDiameter;
+                    break;
+                }
                 if (Hits(point, next - point, geometry, out float distance, out _) && distance <= 1)
                     return repair;
 
+                if (geometry.OpenTube && i == 0)
+                {
+                    diameters[i] = geometry.StartDiameter;
+                    continue;
+                }
                 // Compare opposing wall distances on two axes perpendicular
                 // to the path. Use the original surface even for a traced path.
                 var previous = path[(i + path.Length - 1) % path.Length];
@@ -296,7 +334,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // one section. Every part of the tube must have a nearby path span.
             foreach (var vertex in geometry.Surface)
             {
-                float gap = Distance(vertex, path, out float t);
+                float gap = Distance(vertex, path, out float t, geometry.OpenTube);
                 int i = (int)t;
                 float diameter = Mathf.Lerp(diameters[i % path.Length], diameters[(i + 1) % path.Length], t - i);
                 if (gap > diameter)

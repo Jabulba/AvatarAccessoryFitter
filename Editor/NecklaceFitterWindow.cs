@@ -134,7 +134,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 using var drawing = new Handles.DrawingScope(fitter.PathProblem == null ? Color.yellow : Color.red);
                 var path = fitter.CordPath;
-                if (path.Count > 0) Handles.DrawAAPolyLine(3, path.Append(path[0]).ToArray());
+                if (path.Count > 0) Handles.DrawAAPolyLine(3, fitter.OpenCord ? path.ToArray() : path.Append(path[0]).ToArray());
                 foreach (CordLandmark landmark in Enum.GetValues(typeof(CordLandmark)))
                     if (fitter.Landmark(landmark) is Vector3 point)
                         Handles.Label(point, ObjectNames.NicifyVariableName(landmark.ToString()));

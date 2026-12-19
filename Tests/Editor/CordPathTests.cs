@@ -30,6 +30,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(mesh);
         }
 
+        [TestCase(PieceRole.Clasp)]
+        [TestCase(PieceRole.Pendant)]
+        public void AnOpenTubeNeedsBothEndsAtTheSameRigidPiece(PieceRole role)
+        {
+            // Remove the two spans around the back. Both rims sit inside the fastener.
+            mesh.triangles = mesh.triangles.Where((v, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            var fastener = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            fastener.transform.SetParent(loop.transform);
+            fastener.transform.localPosition = Vector3.back * .08f;
+            fastener.transform.localScale = new Vector3(.023f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            fitter.SelectPiece(1);
+            fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("ends"));
+            fitter.AssignRole(role);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.CordPath;
+            Assert.That(path.Count, Is.EqualTo(47));
+            foreach (var end in new[] { path[0], path[^1] })
+            {
+                var point = loop.transform.InverseTransformPoint(end);
+                Assert.That(Mathf.Abs(point.x), Is.EqualTo(.010442f).Within(.0001f));
+                Assert.That(point.z, Is.EqualTo(-.079316f).Within(.0001f));
+            }
+            fastener.transform.localPosition += Vector3.right * .01f;
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("ends"));
+        }
+
         [Test]
         public void ChoosingASingleStrandTracesTheNewCordAndRejectsAnIncompatibleClasp()
         {
