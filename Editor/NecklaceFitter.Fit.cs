@@ -20,7 +20,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             SourceIndices = sourceIndices;
             Triangles = triangles;
-            var fitted = new CordDrape(marks, surface).Project(path, marks, sections.Radii, RequestedClearanceMm * .001f);
+            var fitted = new CordDrape(marks, surface).Project(path, sections.Radii, RequestedClearanceMm * .001f);
             Path = System.Array.AsReadOnly(fitted);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
         }

@@ -87,7 +87,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.PreviewAutomaticFit(), Is.Null);
         }
 
-        void AddNeckAndShoulders(float rightHeight)
+        void AddNeckAndShoulders(float rightHeight, float recess = .008f)
         {
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
@@ -103,9 +103,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             void Shoulder(float x, float y, float z, float depth) =>
                 Patch(new Vector3(x, y, z), Vector3.forward * depth, Vector3.right * .06f);
             Shoulder(-.12f, .03f, -.03f, .075f);
-            Shoulder(.06f, rightHeight, -.03f, .038f);
-            Shoulder(.06f, rightHeight - .015f, .008f, .017f);
-            Shoulder(.06f, rightHeight, .025f, .02f);
+            Shoulder(.06f, rightHeight, -.03f, recess + .03f);
+            Shoulder(.06f, rightHeight - .015f, recess, .017f);
+            Shoulder(.06f, rightHeight, recess + .017f, .028f - recess);
             support.vertices = vertices.ToArray();
             support.triangles = triangles.ToArray();
         }
@@ -130,14 +130,51 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(path[1].y + path[95].y, Is.LessThan(.001f));
             Assert.That(path[12].y, Is.InRange(.01f, .045f));
             Assert.That(path[84].y, Is.InRange(.005f, .028f));
-            int bridge = 0;
-            foreach (var point in path)
+            AssertBridge(path, .008f, .025f);
+        }
+
+        static void AssertBridge(IReadOnlyList<Vector3> path, float backLip, float frontLip)
+        {
+            float HeightAt(float z)
             {
-                if (point.x < .06f || point.z < .008f || point.z > .025f) continue;
-                Assert.That(point.y, Is.InRange(.0515f, .053f), point.ToString("F5"));
-                bridge++;
+                for (int i = 0; i < path.Count; i++)
+                {
+                    var a = path[i];
+                    var b = path[(i + 1) % path.Count];
+                    if (a.x < .06f || b.x < .06f || a.z < z || b.z > z) continue;
+                    return Mathf.Lerp(a.y, b.y, Mathf.InverseLerp(a.z, b.z, z));
+                }
+                Assert.Fail($"The fitted cord did not cross the right shoulder at depth {z}.");
+                return 0;
             }
-            Assert.That(bridge, Is.Positive);
+            float back = HeightAt(backLip);
+            float front = HeightAt(frontLip);
+            Assert.That(back, Is.EqualTo(.05208f).Within(.0002f));
+            Assert.That(front, Is.EqualTo(.05208f).Within(.0002f));
+            for (int i = 1; i < 16; i++)
+            {
+                float t = i / 16f;
+                Assert.That(HeightAt(Mathf.Lerp(backLip, frontLip, t)),
+                    Is.EqualTo(Mathf.Lerp(back, front, t)).Within(.0002f), $"Bridge at {t}");
+            }
+        }
+
+        [Test]
+        public void ARecessUnderTheShoulderMarkDoesNotPullDownTheBridgeOrMoveTheOffCenterFront()
+        {
+            loop.transform.position = Vector3.down * .012f;
+            var front = fitter.CordPath[2];
+            fitter.Mark(CordLandmark.Front, front);
+            AddNeckAndShoulders(.05f, -.0085f);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path[0].x, Is.EqualTo(front.x).Within(.0001f));
+            Assert.That(fit.Path[0].y, Is.EqualTo(-.012f).Within(.0001f));
+            Assert.That(fit.Path[0].z, Is.EqualTo(.11708f).Within(.0001f));
+            Assert.That(Length(fit.Path), Is.GreaterThan(Length(fitter.CordPath) + .01f));
+            AssertThickness(fit, tube.vertices, 8);
+            AssertBridge(fit.Path, -.0085f, .0085f);
         }
 
         [TestCase(false)]
@@ -164,7 +201,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fit.SourceIndices, Is.EquivalentTo(Enumerable.Range(0, source.Length)));
             var vertices = new Vector3[source.Length];
             for (int i = 0; i < vertices.Length; ++i) vertices[fit.SourceIndices[i]] = fit.Vertices[i];
-            Assert.That(fit.Triangles.Count, Is.EqualTo(tube.triangles.Length));
+            Assert.That(fit.Triangles.Select(i => fit.SourceIndices[i]), Is.EqualTo(tube.triangles));
             for (int ring = 0; ring < 96; ++ring)
             {
                 // The original rings are equally spaced. Some now fall between
@@ -261,6 +298,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var fit = fitter.PreviewAutomaticFit();
             Assert.That(fit.Path[0].z - before[0].z, Is.GreaterThan(.011f));
             Assert.That(fit.SourceIndices, Is.EquivalentTo(cord.SourceIndices));
+            Assert.That(fit.Triangles.Select(i => fit.SourceIndices[i]),
+                Is.EqualTo(cord.Triangles.Select(i => cord.SourceIndices[i])));
             var original = cord.Vertices.Select(renderer.transform.TransformPoint).ToArray();
             var after = fit.SourceIndices.Select((index, i) => (index, i)).ToDictionary(
                 pair => pair.index, pair => fit.Vertices[pair.i]);
