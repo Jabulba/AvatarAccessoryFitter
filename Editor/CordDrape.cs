@@ -57,14 +57,11 @@ namespace Jabulba.AvatarAccessoryFitter
             if (incidence == 0) return null;
             // At grazing incidence, extending the supporting plane beyond
             // the triangle can put the cord metres past a millimetre seam.
-            float travel = offset / incidence;
-            if (travel > 0)
-            {
-                float extent = Mathf.Max(Vector3.Dot(face.A - hit, direction),
-                    Mathf.Max(Vector3.Dot(face.B - hit, direction), Vector3.Dot(face.C - hit, direction)));
-                travel = Mathf.Min(travel, extent + offset);
-            }
-            return hit + direction * travel;
+            var axis = offset < 0 ? -direction : direction;
+            float extent = Mathf.Max(Vector3.Dot(face.A - hit, axis),
+                Mathf.Max(Vector3.Dot(face.B - hit, axis), Vector3.Dot(face.C - hit, axis)));
+            float distance = Mathf.Abs(offset);
+            return hit + axis * Mathf.Min(distance / incidence, Mathf.Max(0, extent) + distance);
         }
 
         Vector3? BackSupport(float offset)
@@ -137,7 +134,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (chest.HasValue && neck.HasValue)
             {
-                ClearSides(result);
+                ClearSides(result, Index(Front));
                 Conform(result, radii, clearance, Index(Front), Index(RightShoulder), Index(LeftShoulder));
             }
             return result;
@@ -189,12 +186,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // Check the transition between depth and vertical supports. Neither
         // direction alone sees a wide neck running through the shoulder mark.
-        void ClearSides(Vector3[] curve)
+        void ClearSides(Vector3[] curve, int locked)
         {
             int n = curve.Length;
             var shifts = new float[n];
             for (int i = 0; i < n; i++)
             {
+                if (i == locked) continue;
                 float x = Vector3.Dot(curve[i] - center, right);
                 if (Mathf.Abs(x) < reach * .25f) continue;
                 var side = right * Mathf.Sign(x);
@@ -203,11 +201,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (Vector3.Dot(face.Normal, side) < .5f || Mathf.Abs(face.Normal.y) > .1f) continue;
                 shifts[i] = Vector3.Dot(hit - curve[i], side);
             }
-            // Spread lateral support without shifting the front or back.
+            // Keep the front fixed even when its neighbours need to move.
             for (int pass = 0; pass < 30; pass++)
             for (int i = 0; i < n; i++)
             {
-                if (Mathf.Abs(Vector3.Dot(curve[i] - center, right)) < reach * .2f) continue;
+                if (i == locked || Mathf.Abs(Vector3.Dot(curve[i] - center, right)) < reach * .2f) continue;
                 float mean = (shifts[(i + n - 1) % n] + shifts[(i + 1) % n]) * .5f;
                 shifts[i] = Mathf.Max(shifts[i], mean);
             }
@@ -217,7 +215,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void Conform(Vector3[] curve, float[] radii, float clearance, int locked, int rightShoulder, int leftShoulder)
         {
-            var skin = surface.ClearanceIndex;
+            var clearanceIndex = surface.ClearanceIndex;
             int n = curve.Length;
             var nominal = (Vector3[])curve.Clone();
             var changes = new Vector3[n];
@@ -235,8 +233,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     {
                         float t = (float)j / steps;
                         var p = Vector3.Lerp(curve[i], curve[next], t);
-                        var near = skin.Nearest(p);
-                        float gap = near.MeasuredMm * .001f;
+                        var near = clearanceIndex.Nearest(p);
+                        float gap = (float)(near.MeasuredMm * .001);
                         float lift = Mathf.Lerp(radii[i], radii[next], t) + clearance - gap;
                         if (lift < .00001f || lift > reach * .25f) continue;
                         var normal = near.SurfaceNormal;
