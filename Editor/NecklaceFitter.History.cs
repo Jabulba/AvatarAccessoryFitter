@@ -169,6 +169,9 @@ namespace Jabulba.AvatarAccessoryFitter
             claspClearanceMm = version.claspClearanceMm;
             pendantClearanceMm = version.pendantClearanceMm;
             frontDropMm = version.frontDropMm;
+            horizontalUnlocked = version.horizontalUnlocked;
+            horizontalShiftMm = version.horizontalShiftMm;
+            drapeWidthMm = version.drapeWidthMm;
             rightShoulderSpan = version.rightShoulderSpan;
             leftShoulderSpan = version.leftShoulderSpan;
             rightShoulderLiftMm = version.rightShoulderLiftMm;
