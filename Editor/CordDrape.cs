@@ -111,7 +111,8 @@ namespace Jabulba.AvatarAccessoryFitter
             return mark;
         }
 
-        internal Vector3[] Project(Vector3[] path, float[] radii, float clearance, out int[] landmarkSections, bool open)
+        internal Vector3[] Project(Vector3[] path, float[] radii, float clearance, float claspOffset,
+            out int[] landmarkSections, bool open)
         {
             var result = new Vector3[path.Length];
             var indices = marks.Select(mark => Enumerable.Range(0, path.Length)
@@ -125,7 +126,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var chest = Support(requested, forward, Offset(Front));
             var front = chest ?? requested;
             if (pendant != null) front = pendant.Clear(front, forward, reach);
-            var neck = BackSupport(Offset(Back));
+            var neck = BackSupport(chest.HasValue ? Mathf.Max(Offset(Back), claspOffset) : Offset(Back));
             var back = neck ?? Mark(Back);
             float sourceDepth = Vector3.Dot(Mark(Front) - Mark(Back), forward);
             float fittedDepth = Vector3.Dot(front - back, forward);

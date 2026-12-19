@@ -353,6 +353,35 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void FrontAndRearSupportLeaveRoomForTheAdjustedBarrel()
+        {
+            var back = fitter.Landmark(CordLandmark.Back).Value;
+            var front = fitter.Landmark(CordLandmark.Front).Value;
+            var x = Vector3.right * .012f;
+            var y = Vector3.up * .012f;
+            SetSurface(back - x - y, back - x + y, back + x + y, back + x - y,
+                front - x - y, front + x - y, front + x + y, front - x + y);
+            surface.triangles = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
+            ConfirmFit();
+            var baseline = fitter.PreviewAutomaticFit();
+            fitter.SetClaspClearance(2);
+            var fit = fitter.PreviewAutomaticFit();
+            double Gap(CordFitPreview result) => (back.z - result.Clasp.Vertices.Max(p => p.z)) * 1000;
+            Assert.That(Gap(baseline), Is.GreaterThanOrEqualTo(1));
+            Assert.That(Gap(fit), Is.InRange(2d, 2.1d));
+            Assert.That(fit.Clasp.Clearance.MeasuredMm, Is.EqualTo(Gap(fit)).Within(.0001));
+            Assert.That(fit.SectionClearance(ringCount / 2).Passes, Is.True);
+            Assert.That(fit.Front, Is.EqualTo(baseline.Front));
+            Assert.That(fit.HorizontalShiftMm, Is.EqualTo(0).Within(.0001));
+            AssertRingProfiles(fit);
+            for (int i = 0; i < fit.Clasp.Vertices.Count; i++)
+            {
+                var expected = sourceVertices[fit.Clasp.SourceIndices[i]] + fit.Path[ringCount / 2] - back;
+                Assert.That(Vector3.Distance(fit.Clasp.Vertices[i], expected), Is.LessThanOrEqualTo(ThicknessTolerance));
+            }
+        }
+
+        [Test]
         public void AdjustedBarrelFollowsTheBackOfTheTubeWithoutChangingShape()
         {
             var back = fitter.Landmark(CordLandmark.Back).Value;

@@ -116,7 +116,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var drape = new CordDrape(marks, surface, pendant, dropMm, shiftMm);
             var fitted = drape.Project(sections.SourcePath, sections.Radii, fitter.RequestedClearanceMm * .001f,
-                out var landmarkSections, fitter.OpenCord);
+                fitter.RearClaspOffset(marks[(int)CordLandmark.Back], drape.Forward), out var landmarkSections, fitter.OpenCord);
             return new CordFitPreview(fitter, fitted, sections, landmarkSections, surface, indices, triangles,
                 fitter.RequestedClearanceMm, pendant, marks, drape,
                 fitter.LockHorizontalPosition && shiftMm == fitter.HorizontalShiftMm);

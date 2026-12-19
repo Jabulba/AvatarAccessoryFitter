@@ -39,6 +39,18 @@ namespace Jabulba.AvatarAccessoryFitter
             return node.parent.localToWorldMatrix * Matrix4x4.TRS(setup.LocalPosition, setup.LocalRotation, node.localScale);
         }
 
+        // The barrel can be wider than the tube, and can sit off its
+        // centerline. Use its posed, scaled exterior toward the neck.
+        internal float RearClaspOffset(Vector3 back, Vector3 forward)
+        {
+            var barrel = InspectionBarrel();
+            if (barrel == null) return float.NegativeInfinity;
+            var placement = ClaspSource(barrel);
+            if (!barrel.Bounds.Contains(placement.inverse.MultiplyPoint3x4(back))) return float.NegativeInfinity;
+            float extent = barrel.Vertices.Max(point => Vector3.Dot(placement.MultiplyPoint3x4(point) - back, forward));
+            return extent + (RequestedClaspClearanceMm + .001f) * .001f;
+        }
+
         void AppendClaspSignature(ref Hash128 signature)
         {
             var barrel = InspectionBarrel();
