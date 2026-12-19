@@ -152,7 +152,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             loop.GetComponent<MeshFilter>().sharedMesh = mesh;
             int back = rings / 2;
             int left = back - rings / 48, right = back + rings / 48;
-            var triangles = mesh.triangles.Where((_, i) => i / (6 * sides) < left || i / (6 * sides) >= right).ToList();
+            var triangles = WithoutBackSpans(mesh, rings, sides).ToList();
             if (capped)
             {
                 // Flat disks triangulated from the first vertex on each rim.
@@ -193,7 +193,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void TheSameBoreMustSurroundBothEnds()
         {
-            mesh.triangles = mesh.triangles.Where((_, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            mesh.triangles = WithoutBackSpans(mesh);
             var barrel = new GameObject("Clasp", typeof(MeshFilter), typeof(MeshRenderer));
             barrel.transform.SetParent(loop.transform, false);
             barrel.transform.localPosition = Vector3.back * .079316f;
@@ -242,7 +242,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void AnOpenTubeNeedsBothEndsAtTheSameRigidPiece(PieceRole role)
         {
             // Remove the two spans around the back. Both rims sit inside the fastener.
-            mesh.triangles = mesh.triangles.Where((v, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            mesh.triangles = WithoutBackSpans(mesh);
             var fastener = GameObject.CreatePrimitive(PrimitiveType.Cube);
             fastener.transform.SetParent(loop.transform);
             fastener.transform.localPosition = Vector3.back * .08f;
@@ -757,7 +757,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, guide)), Is.LessThan(.000001f));
         }
 
-        static Mesh PlainLoop(int rings = 48, int sides = 6)
+        internal static int[] WithoutBackSpans(Mesh mesh, int rings = 48, int sides = 6)
+        {
+            int back = rings / 2;
+            int spansPerSide = rings / 48;
+            int indicesPerSpan = 6 * sides;
+            return mesh.triangles.Where((_, index) =>
+                index / indicesPerSpan < back - spansPerSide ||
+                index / indicesPerSpan >= back + spansPerSide).ToArray();
+        }
+
+        internal static Mesh PlainLoop(int rings = 48, int sides = 6)
         {
             Vector3[] vertices = new Vector3[rings * sides];
             int[] triangles = new int[vertices.Length * 6];
