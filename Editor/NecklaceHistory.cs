@@ -230,6 +230,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal double measuredClearanceMm;
         [SerializeField] internal bool manual;
         [SerializeField] internal Vector3[] landmarks, guides;
+        [SerializeField] internal CordTrace.MarkAnchor[] anchors;
         [SerializeField] internal PieceAssignment[] pieces;
         [SerializeField] internal ClaspPathChoice claspPath;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
@@ -341,6 +342,7 @@ namespace Jabulba.AvatarAccessoryFitter
             manual = manual,
             landmarks = landmarks.ToArray(),
             guides = guides.ToArray(),
+            anchors = landmarks.Concat(guides).Select(mark => new CordTrace.MarkAnchor(mark, geometry)).ToArray(),
             pieces = pieces.Select(p => new PieceAssignment(p)).ToArray(),
             claspPath = claspPath,
             surfaces = surfaceChoices.Select(choice => new SavedSurface

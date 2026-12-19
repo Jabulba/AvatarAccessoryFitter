@@ -20,6 +20,55 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         bool keepSceneForRestart;
 
+        [TestCase(96)]
+        [TestCase(640)]
+        public void RefitFollowsSavedMarksWhenTheBonePoseChangesBeforeReopening(int rings)
+        {
+            var cord = new GameObject("Posed cord").AddComponent<SkinnedMeshRenderer>();
+            var bone = new GameObject("Bone").transform;
+            bone.SetParent(cord.transform, false);
+            var mesh = CordPathTests.PlainLoop(rings);
+            mesh.bindposes = new[] { Matrix4x4.identity };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+            AssetDatabase.CreateAsset(mesh, folder + "/Posed.asset");
+            cord.sharedMesh = mesh;
+            cord.bones = new[] { bone };
+            cord.rootBone = cord.transform;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(cord.gameObject);
+            Fitter.AddFittingSurface(support);
+            Fitter.ClearPath();
+            Fitter.Mark(CordLandmark.Front, Vector3.forward * .08f);
+            Fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            Fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            Fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            var guide = new Vector3(1, 0, 1).normalized * .08f;
+            Fitter.AddGuide(guide);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            bone.localPosition = .008f * Vector3.up;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var rootId = GlobalObjectId.GetGlobalObjectIdSlow(cord.gameObject);
+            var path = scene.path;
+            Object.DestroyImmediate(window);
+            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            EditorSceneManager.CloseScene(scene, true);
+            foreach (var history in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(history));
+            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select((GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(rootId));
+            Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            CheckPosition(Fitter.Landmark(CordLandmark.Front).Value, new Vector3(0, .008f, .08f));
+            bone = ((SkinnedMeshRenderer)Fitter.CordRenderer).bones[0];
+            bone.localPosition += Vector3.left * .004f;
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            CheckPosition(Fitter.Landmark(CordLandmark.RightShoulder).Value, new Vector3(.076f, .008f, 0));
+            var revision = Bake();
+            Assert.That(revision, Is.Not.Null, Fitter.LastBakeError);
+            CheckPosition(revision.Guides.Single(), guide + bone.localPosition);
+        }
+
         [Test]
         public void StartingAnotherRefitDistinguishesRestoredSlidersFromLaterHandEdits()
         {

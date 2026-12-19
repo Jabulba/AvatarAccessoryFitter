@@ -255,6 +255,13 @@ namespace Jabulba.AvatarAccessoryFitter
             landmarks = version.landmarks.ToArray();
             marked = Enumerable.Repeat(true, landmarks.Length).ToArray();
             guides = version.guides.ToList();
+            if (version.anchors?.Length == landmarks.Length + guides.Count)
+            {
+                for (int i = 0; i < landmarks.Length; i++)
+                    landmarks[i] = version.anchors[i].Follow(landmarks[i], geometry);
+                for (int i = 0; i < guides.Count; i++)
+                    guides[i] = version.anchors[landmarks.Length + i].Follow(guides[i], geometry);
+            }
             ValidateRoles();
             UpdatePath();
             ConfirmPath();
