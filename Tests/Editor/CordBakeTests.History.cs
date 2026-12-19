@@ -21,6 +21,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         bool keepSceneForRestart;
 
         [Test]
+        public void RefitRestoresTheFailedCorrectionButLeavesApprovalWithItsVersion()
+        {
+            Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
+            var accepted = window.BakeAnyway(review => review.Failures.Any(f => f.Contains("doubles back")));
+            Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(accepted.MeshGuid);
+            var failures = accepted.Failures.ToArray();
+            Assert.That(failures, Has.Some.Contains("doubles back"));
+            Fitter.ResetShoulderLift(CordLandmark.LeftShoulder);
+            Assert.That(window.Refit(accepted), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.ShoulderLiftMm(CordLandmark.LeftShoulder), Is.EqualTo(30));
+            Assert.That(Bake(), Is.Null);
+            bool prompted = false;
+            Assert.That(window.BakeAnyway(review =>
+            {
+                prompted = true;
+                Assert.That(review.Failures, Is.EqualTo(failures));
+                return false;
+            }), Is.Null);
+            Assert.That(prompted, Is.True);
+            Fitter.ResetShoulderLift(CordLandmark.LeftShoulder);
+            var repaired = Bake();
+            Assert.That(repaired, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(repaired.Failures, Is.Empty);
+            Assert.That(Fitter.FitVersions[0].Failures, Is.EqualTo(failures));
+            Assert.That(accepted.Mesh, Is.Not.EqualTo(repaired.Mesh));
+        }
+
+        [Test]
         public void ReopenedRefitKeepsTheBodyAndNeedsEachLostShirtChoiceRepairedOrRemoved()
         {
             GameObject Shirt(string name, params float[] heights)
