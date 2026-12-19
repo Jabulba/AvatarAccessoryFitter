@@ -75,7 +75,11 @@ namespace Jabulba.AvatarAccessoryFitter
             float requested = EditorGUILayout.DelayedFloatField("Cord clearance (mm)", fitter.RequestedClearanceMm);
             if (EditorGUI.EndChangeCheck()) CommitCordClearance(requested);
             EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
-            if (displayedFit != null) DrawClearanceReview(displayedFit);
+            if (displayedFit != null)
+            {
+                DrawClaspControls(displayedFit);
+                DrawClearanceReview(displayedFit);
+            }
         }
 
         void DrawAutomaticFit(FittingSurfacePreview surface)
@@ -93,6 +97,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     Handles.DrawLine(a, b);
                 }
             }
+            DrawClaspFit(fit);
             var section = Inspect(fit);
             if (section.Reading is not ClearanceReading reading) return;
             Handles.color = reading.Color;
