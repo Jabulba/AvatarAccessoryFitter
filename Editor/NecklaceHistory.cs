@@ -209,6 +209,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<string> Failures => FailedChecks.Select(check => check.Message).ToArray();
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
+        [SerializeField] internal string generatedFileStamp, necklaceName;
+        [SerializeField] internal string[] previousDirectDependencies, previousIndirectDependencies;
         [SerializeField] internal float requestedClearanceMm;
         [SerializeField] internal bool overrideClaspClearance, overridePendantClearance;
         [SerializeField] internal float claspClearanceMm, pendantClearanceMm;
@@ -222,6 +224,11 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal PieceAssignment[] pieces;
         [SerializeField] internal ClaspPathChoice claspPath;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
+
+        // Bind deletion to the exact standalone mesh written by Bake. A GUID
+        // alone survives replacing the asset while keeping its .meta file.
+        internal static string FileStamp(string guid, string path) =>
+            guid + "/" + Hash128.Compute(System.IO.File.ReadAllBytes(path));
 
         public Mesh Mesh => setup.Mesh;
         public string MeshGuid => meshGuid;
@@ -308,12 +315,14 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var result = CaptureChoices();
             result.meshGuid = meshGuid;
+            result.generatedFileStamp = FitVersion.FileStamp(meshGuid, AssetDatabase.GUIDToAssetPath(meshGuid));
             result.setup = CaptureSetup(owner, preview);
             return result;
         }
 
         FitVersion CaptureChoices() => new()
         {
+            necklaceName = necklace.name,
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,
             overridePendantClearance = overridePendantClearance,
