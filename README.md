@@ -16,7 +16,7 @@ Select the necklace root to include the pendant and its hanging loop. Click a co
 
 - **Cord** (cyan) is the single flexible strand.
 - **Clasp** (orange) marks a rigid fastener, including a barrel in the cord mesh.
-- **Pendant** (violet) starts with all islands of the Pendant renderer or its Swing child. They form one assembly. Select individual islands to exclude unrelated details with Ignore.
+- **Pendant** (violet) starts with all islands of the Pendant renderer or its Swing child. They form one assembly. To leave a detail fixed, separate it into its own renderer outside the moving pivot and mark it **Ignore**.
 - **Ignore** (gray) leaves unrelated geometry alone.
 
 Inspect the proposed roles before confirming. Pieces named Clasp or Ignore receive those roles initially. Other unidentified details need a choice. Assigning a second Cord, Clasp or Pendant blocks confirmation. Undo and Redo work on role assignments. Changing the role of a detail keeps the current path. Choosing a different strand as the only Cord traces that strand instead. If a fastener is welded into the cord, separate it in a mesh editor first.
@@ -88,13 +88,15 @@ On a closed cord the fitter looks for a front section surrounded by the pendant.
 
 The pendant, loop and pivot move together from their original pose. A violet circle marks the fitted Gankyil Swing pivot. The preview measures the whole pendant at rest and leaves the existing swing settings alone. **Override pendant clearance** sets an independent minimum. Turn it off to inherit the current cord value, including permitted overlap. The preview checks up to a shoulder span ahead of the requested position. If the search finds no passing position, it keeps the requested placement and shows the shortfall in red.
 
-## Bake a plain cord
+## Bake the necklace
 
-Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check the cord clearance and choose **Bake**. The fitter checks the assigned shape against the preview and measures clearance again without rounding. This step currently supports a plain cord, including a skinned cord with active blend shapes.
+Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check each part’s clearance, the barrel alignment and the cord through the hanging loop. Choose **Bake** to save the fit. The fitter checks the assigned shape against the preview and measures clearance again without rounding.
 
-Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the assignment in one step. Both actions keep the generated files and version settings.
+On the split Gankyil, **Width**, **Depth** and **Rise** remain editable at their current values. The barrel follows the cord while the pendant and existing swing pivot move together. Check the fit again if you change a slider after baking.
 
-Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history.
+Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the mesh, placements and affected prefab overrides in one step. Both actions keep the generated files and version settings.
+
+Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history. If a plain cord history has no placement for a newly assigned rigid part, the fitter records the part’s current pose before its first rigid bake.
 
 ## Editor tests
 
@@ -103,6 +105,8 @@ In a disposable test project with Unity Test Framework installed, include `com.j
 The optional Gankyil tests use the split model imports at `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`. Check both shapes with Read/Write disabled. Select the barrel, assign Cord, then correct it to Clasp. Inspect the continuous tube under the barrel, the ornament and the bail. Undo and redo the correction and verify that the path stays put.
 
 To verify the stock swing with the VRChat SDK, also import the shipped Pro and Mobile split packages at their original paths in the test project. The pendant tests check the prefab PhysBone settings and the fitted geometry at rest and at both 12° limits. With just the FBX fixtures they exercise an equivalent pivot hierarchy without the SDK.
+
+The SDK build test mounts the shipped necklaces on the Rexouium and Quest Nardoragon rigs in the test project. It builds a temporary scene asset bundle for the active target and compares Unity’s build copy against the scene, including the posed cord, swing settings and hierarchy. The test skips when the rigs or shipped prefabs are absent. The project must supply these assets separately.
 
 For a manual repair check, try a loop with a 4 mm rise halfway between the front and right shoulder. Clear the path and mark the four level landmarks. The resulting proposal should miss the rise by 4 mm, appear red and prevent confirmation. Add a guide at the top of the rise. Inspect the corrected span and verify that Undo restores the flat proposal and Redo restores the rise. Check the back and the closing span as well.
 

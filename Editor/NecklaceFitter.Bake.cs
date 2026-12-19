@@ -43,8 +43,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before baking.";
             preview = PreviewEditedFit();
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before baking.";
-            if (pieces.Any(piece => piece.Role == PieceRole.Clasp || piece.Role == PieceRole.Pendant))
-                return "This bake supports a plain cord. It cannot yet save a clasp or pendant's placement.";
+            if (ClaspPlacementProblem(preview) is string placement) return placement;
+            if (preview.Clasp != null && !preview.Clasp.Clearance.Passes) return "Clasp clearance: " + preview.Clasp.Clearance.Label;
+            if (preview.Pendant != null && !preview.Pendant.Clearance.Passes) return "Pendant clearance: " + preview.Pendant.Clearance.Label;
             if (!preview.Clearance.Passes) return "Cord clearance: " + preview.Clearance.Label;
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
@@ -101,18 +102,16 @@ namespace Jabulba.AvatarAccessoryFitter
             var tangents = mesh.tangents;
             var toWorld = cord.transform.localToWorldMatrix;
             var skin = cord is SkinnedMeshRenderer skinned ? CordSkin.Matrices(skinned, mesh) : null;
-            for (int i = 0; i < preview.Vertices.Count; i++)
+            void Place(int index, Vector3 original, Vector3 target, Quaternion turn)
             {
-                int index = preview.SourceIndices[i];
-                Vector3 target = cord.transform.InverseTransformPoint(preview.Vertices[i]);
-                var delta = target - geometry.Surface[i];
+                var delta = cord.transform.InverseTransformPoint(target) - original;
                 vertices[index] += skin == null ? delta : skin[index].inverse.MultiplyVector(delta);
                 // Transport authored shading, including any splits at UV seams,
                 // by the same world-space turn as the corresponding section.
                 if (normals.Length != 0 || tangents.Length != 0)
                 {
                     var frame = skin == null ? toWorld : toWorld * skin[index];
-                    var rotation = Matrix4x4.Rotate(preview.VertexTurns[i]);
+                    var rotation = Matrix4x4.Rotate(turn);
                     var deformation = frame.inverse * rotation * frame;
                     if (normals.Length != 0)
                         normals[index] = deformation.inverse.transpose.MultiplyVector(normals[index]).normalized;
@@ -124,6 +123,23 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (!float.IsFinite(vertices[index].sqrMagnitude))
                     throw new InvalidOperationException("Check the cord scale, bone weights and fitting pose.");
+            }
+            for (int i = 0; i < preview.Vertices.Count; ++i)
+                Place(preview.SourceIndices[i], geometry.Surface[i], preview.Vertices[i], preview.VertexTurns[i]);
+
+            // The barrel shares the adjusted cord mesh. Apply its transport
+            // to the posed barrel, leaving the editable frames intact.
+            foreach (var part in new[] { preview.Clasp, preview.Pendant })
+            {
+                if (part == null || part.Renderer != cord) continue;
+                int start = 0;
+                foreach (var piece in pieces.Where(p => p.Renderer == cord && p.Role ==
+                             (part == preview.Clasp ? PieceRole.Clasp : PieceRole.Pendant)))
+                {
+                    for (int i = 0; i < piece.Vertices.Count; ++i)
+                        Place(piece.SourceIndices[i], piece.Vertices[i], part.Vertices[start + i], part.Displacement.rotation);
+                    start += piece.Vertices.Count;
+                }
             }
             mesh.vertices = vertices;
             if (normals.Length != 0) mesh.normals = normals;
@@ -139,10 +155,85 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int i = 0; i < world.Length; ++i)
                 if (!(Vector3.Distance(world[i], preview.Vertices[i]) <= .00005f))
                     throw new InvalidOperationException("Cannot preserve cord position and thickness. Check the scale and skinning.");
-            var reading = CaptureFittingSurface().ClearanceIndex.Measure(world, preview.Triangles,
+            var surface = CaptureFittingSurface().ClearanceIndex;
+            var reading = surface.Measure(world, preview.Triangles,
                 preview.RequestedClearanceMm, out _);
             if (!reading.Passes) throw new InvalidOperationException("Saved cord clearance: " + reading.Label);
+            CheckPart("Clasp", preview.Clasp);
+            CheckPart("Pendant", preview.Pendant);
             return reading;
+
+            void CheckPart(string name, RigidFitPreview part)
+            {
+                if (part == null) return;
+                var renderer = part.Renderer;
+                var local = renderer == cord ? pose : renderer is SkinnedMeshRenderer skinned
+                    ? NecklacePiece.CapturePose(skinned) : SharedMesh(renderer).vertices;
+                var points = part.SourceIndices.Select(i => renderer.transform.TransformPoint(local[i])).ToArray();
+                for (int i = 0; i < points.Length; ++i)
+                    if (!(Vector3.Distance(points[i], part.Vertices[i]) <= .00005f))
+                        throw new InvalidOperationException($"Cannot preserve {name} placement. Check the parent scale and skinning.");
+                var gap = surface.Measure(points, part.Triangles, part.Clearance.RequestedMm, out _);
+                if (!gap.Passes) throw new InvalidOperationException($"Saved {name} clearance: " + gap.Label);
+            }
+        }
+
+        Transform PendantRoot(CordFitPreview preview)
+        {
+            if (preview.Pendant == null || preview.Pendant.Renderer == cord) return null;
+            var pivot = preview.SwingPivot;
+            if (!pivot) return preview.Pendant.Renderer.transform;
+            // Move the scale control only if it belongs solely to the
+            // pendant. A sibling marked Ignore must keep its world pose.
+            return NecklacePiece.AuthoredSwing(pivot) && pivot.parent != necklace.transform &&
+                !pieces.Any(p => p.Role != PieceRole.Pendant && p.Renderer.transform.IsChildOf(pivot.parent))
+                ? pivot.parent : pivot;
+        }
+
+        Transform ClaspRoot(CordFitPreview preview) =>
+            preview.Clasp != null && preview.Clasp.Renderer != cord ? preview.Clasp.Renderer.transform : null;
+
+        // Extract the turn in parent coordinates, removing the clasp's own
+        // scale first. A rotated nonuniform parent can demand shear, which a
+        // Transform cannot express. Check the actual proposed TRS on the mesh.
+        static (Vector3 position, Quaternion rotation) ClaspPose(Transform node, RigidFitPreview clasp)
+        {
+            var local = (node.parent ? node.parent.worldToLocalMatrix : Matrix4x4.identity) * clasp.RendererToWorld;
+            var turn = local * Matrix4x4.Scale(node.localScale).inverse;
+            return (local.MultiplyPoint3x4(Vector3.zero), turn.rotation);
+        }
+
+        string ClaspPlacementProblem(CordFitPreview preview)
+        {
+            var node = ClaspRoot(preview);
+            if (!node) return null;
+            var pose = ClaspPose(node, preview.Clasp);
+            var matrix = (node.parent ? node.parent.localToWorldMatrix : Matrix4x4.identity)
+                * Matrix4x4.TRS(pose.position, pose.rotation, node.localScale);
+            var vertices = InspectionBarrel().Vertices;
+            for (int i = 0; i < vertices.Count; ++i)
+                if (!(Vector3.Distance(matrix.MultiplyPoint3x4(vertices[i]), preview.Clasp.Vertices[i]) <= .00005f))
+                    return "Clasp would change shape under nonuniform scale. Use a uniformly scaled parent or join the clasp to the cord mesh as a separate island.";
+            return null;
+        }
+
+        void PlaceRigidParts(CordFitPreview preview)
+        {
+            var root = PendantRoot(preview);
+            if (root)
+            {
+                Undo.RecordObject(root, "Bake necklace");
+                root.position = preview.Pendant.Displacement.MultiplyPoint3x4(root.position);
+                if (PrefabUtility.IsPartOfPrefabInstance(root))
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(root);
+            }
+            var node = ClaspRoot(preview);
+            if (!node) return;
+            var pose = ClaspPose(node, preview.Clasp);
+            Undo.RecordObject(node, "Bake necklace");
+            node.SetLocalPositionAndRotation(pose.position, pose.rotation);
+            if (PrefabUtility.IsPartOfPrefabInstance(node))
+                PrefabUtility.RecordPrefabInstancePropertyModifications(node);
         }
 
         FitVersion SaveVersion(Mesh mesh, CordFitPreview preview)
@@ -151,7 +242,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!AssetDatabase.IsValidFolder(Output + "/Editor")) AssetDatabase.CreateFolder(Output, "Editor");
             var owner = MeshOwner;
             var existing = For(cord);
-            var original = existing ? existing.original : new CordSetup(necklace, cord, owner);
+            var before = CaptureSetup(owner, preview);
+            var original = existing ? existing.original : before;
+            var prior = existing ? existing.versions.Select(v => v.Setup).ToArray() : null;
             string assetPath = AssetDatabase.GenerateUniqueAssetPath(Output + "/Cord.asset");
             AssetDatabase.CreateAsset(mesh, assetPath);
             if (!AssetDatabase.Contains(mesh)) throw new InvalidOperationException("Check the generated mesh folder is writable.");
@@ -188,9 +281,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (PrefabUtility.IsPartOfPrefabInstance(owner))
                     PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
+                PlaceRigidParts(preview);
                 Undo.FlushUndoRecordObjects();
                 var reading = CheckAssignment(preview, pose);
-                version = CaptureVersion(owner, AssetDatabase.AssetPathToGUID(assetPath));
+                version = CaptureVersion(owner, AssetDatabase.AssetPathToGUID(assetPath), preview);
                 version.measuredClearanceMm = reading.MeasuredMm;
                 record.versions.Add(version);
                 if (!existing)
@@ -202,6 +296,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 else
                 {
+                    record.original = original.WithMissingPlacements(before);
+                    for (int i = 0; i < prior.Length; i++)
+                        record.versions[i].setup = prior[i].WithMissingPlacements(before);
                     EditorUtility.SetDirty(record);
                     AssetDatabase.SaveAssetIfDirty(record);
                 }
@@ -215,7 +312,12 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 Undo.FlushUndoRecordObjects();
                 Undo.RevertAllDownToGroup(group);
-                if (existing) record.versions.Remove(version);
+                if (existing)
+                {
+                    record.versions.Remove(version);
+                    record.original = original;
+                    for (int i = 0; i < prior.Length; i++) record.versions[i].setup = prior[i];
+                }
                 else if (AssetDatabase.Contains(record)) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(record));
                 else DestroyImmediate(record);
                 throw;

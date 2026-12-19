@@ -18,7 +18,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<ClearanceReading> FaceClearances { get; }
 
         internal RigidFitPreview(IEnumerable<NecklacePiece> pieces, Matrix4x4 displacement,
-            FittingSurfacePreview surface, float clearanceMm)
+            FittingSurfacePreview surface, float clearanceMm, Matrix4x4? sourceToWorld = null)
         {
             Displacement = displacement;
             var vertices = new List<Vector3>();
@@ -30,7 +30,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 int start = vertices.Count;
                 triangles.AddRange(piece.Triangles.Select(i => start + i));
                 indices.AddRange(piece.SourceIndices);
-                RendererToWorld = displacement * Renderer.transform.localToWorldMatrix;
+                RendererToWorld = displacement * (sourceToWorld ?? Renderer.transform.localToWorldMatrix);
                 vertices.AddRange(piece.Vertices.Select(RendererToWorld.MultiplyPoint3x4));
             }
             Vertices = vertices.AsReadOnly();

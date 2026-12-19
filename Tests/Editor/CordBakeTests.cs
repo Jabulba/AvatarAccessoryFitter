@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
-    public sealed class CordBakeTests
+    public sealed partial class CordBakeTests
     {
         NecklaceFitterWindow window;
         NecklaceFitter Fitter => window.Workflow;
@@ -91,6 +91,91 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
             generatedIds.Clear();
             AssetDatabase.DeleteAsset(folder);
+        }
+
+        [Test]
+        public void APlainCordHistoryCapturesThePendantBeforeItsFirstRigidBake()
+        {
+            var plain = Bake();
+            Assert.That(plain, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(Fitter.OriginalSetup.Pendant, Is.Null);
+            // Like a pre-rigid fit, this history has no saved external placements.
+            var control = new GameObject("Pendant").transform;
+            control.SetParent(first.transform, false);
+            control.position = Fitter.Landmark(CordLandmark.Front).Value;
+            var swing = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            swing.name = "Swing";
+            swing.SetParent(control, false);
+            swing.localScale = Vector3.one * .006f;
+            swing.localPosition = Vector3.up * -.003f;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var start = swing.position;
+            var local = control.localPosition;
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            foreach (float drop in new[] { 12f, 18f })
+            {
+                Fitter.SetFrontDrop(drop);
+                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                Assert.That(Vector3.Distance(swing.position, start - Vector3.up * (drop * .001f)), Is.LessThan(.00005f));
+            }
+            Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(source));
+            Assert.That(Fitter.OriginalSetup.Pendant.LocalPosition, Is.EqualTo(local));
+            Assert.That(Fitter.OriginalSetup.Pivot.LocalPosition, Is.EqualTo(swing.localPosition));
+            Assert.That(Fitter.FitVersions.First().Mesh, Is.EqualTo(plain.Mesh));
+        }
+
+        [Test]
+        public void ASeparateClaspThatWouldShearWarnsBeforeChangingTheInstance()
+        {
+            first.transform.localScale = new Vector3(1, .3f, 1);
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(first.transform, false);
+            clasp.transform.localScale = new Vector3(.012f, .012f, .003f);
+            clasp.transform.position = Fitter.CordPath[4];
+            var before = clasp.transform.localToWorldMatrix;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(22);
+            var fit = Fitter.PreviewEditedFit();
+            Assert.That(Quaternion.Angle(Quaternion.identity, fit.Clasp.Displacement.rotation), Is.GreaterThan(1));
+            Assert.That(Fitter.BakeProblem, Does.Contain("nonuniform").And.Contain("Clasp"));
+            Assert.That(Bake(), Is.Null);
+            Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+        }
+
+        [Test]
+        public void ASeparateClaspMovesWithItsSectionAndKeepsTheOriginalAnchorOnRevision()
+        {
+            first.transform.localScale = Vector3.one;
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(first.transform, false);
+            clasp.transform.localScale = new Vector3(.008f, .005f, .005f);
+            var original = Fitter.Landmark(CordLandmark.Front).Value;
+            clasp.transform.position = original;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            foreach (float drop in new[] { 8f, 14f })
+            {
+                var before = clasp.transform.localToWorldMatrix;
+                Fitter.SetFrontDrop(drop);
+                var fit = Fitter.PreviewEditedFit();
+                var expected = original - Vector3.up * (drop * .001f);
+                Assert.That(Vector3.Distance(fit.Clasp.RendererToWorld.MultiplyPoint3x4(Vector3.zero), expected),
+                    Is.LessThan(.00005f));
+                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
+                Assert.That(Fitter.OriginalSetup.Clasp.LocalPosition, Is.EqualTo(original));
+                Undo.PerformUndo();
+                Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
+                Undo.PerformRedo();
+                Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
+            }
         }
 
         [Test]

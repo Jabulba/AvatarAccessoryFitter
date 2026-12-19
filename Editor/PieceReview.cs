@@ -97,6 +97,21 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (rigid.IsSlender && CordTrace.Analyze(SourceMesh(rigid.Renderer), rigid).Tube)
                     rigid.Problem = $"This strand cannot be the {rigid.Role}. Ignore the extra strand.";
             }
+            // A separately driven assembly can only move as a whole.
+            // Islands sharing the cord mesh are baked by vertex instead.
+            foreach (var group in pieces.Where(p => p.Renderer != cord &&
+                         (p.Role == PieceRole.Pendant || p.Role == PieceRole.Clasp)).GroupBy(p => p.Role))
+            {
+                var rigid = group.First();
+                var pivot = rigid.Role == PieceRole.Pendant ? FindSwingPivot() : null;
+                var node = pivot ? pivot : rigid.Renderer.transform;
+                foreach (var other in pieces.Where(p => p.Role != rigid.Role && p.Renderer.transform.IsChildOf(node)))
+                {
+                    string conflict = $"{other.Role} would move with {rigid.Role}. Separate their meshes and transforms or correct the roles.";
+                    other.Problem ??= conflict;
+                    rigid.Problem ??= conflict;
+                }
+            }
             if (!pieces.Any(p => p.Role == PieceRole.Cord))
                 pieces[tracedPiece].Problem = "Assign Cord to one unbranched tube.";
         }
@@ -128,6 +143,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 source.Append(mesh.GetInstanceID());
                 var shape = CordTrace.Signature(mesh);
                 source.Append(ref shape);
+                // A renderer-less group may move beneath a swing pivot
+                // without changing renderer order or any immediate parent.
+                for (var node = renderer.transform; node && node != necklace.transform; node = node.parent)
+                    pose.Append(node.GetInstanceID());
+                pose.Append(0);
                 if (renderer is not SkinnedMeshRenderer skinned) continue;
                 pose.Append(CordSkin.InfluenceLimit(skinned));
                 for (int i = 0; i < mesh.blendShapeCount; ++i)
