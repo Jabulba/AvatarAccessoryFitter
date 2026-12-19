@@ -13,6 +13,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
         public Matrix4x4 Displacement { get; }
+        public Matrix4x4 RendererToWorld { get; }
         public ClearanceReading Clearance { get; }
         public IReadOnlyList<ClearanceReading> FaceClearances { get; }
 
@@ -29,8 +30,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 int start = vertices.Count;
                 triangles.AddRange(piece.Triangles.Select(i => start + i));
                 indices.AddRange(piece.SourceIndices);
-                var transform = displacement * Renderer.transform.localToWorldMatrix;
-                vertices.AddRange(piece.Vertices.Select(transform.MultiplyPoint3x4));
+                RendererToWorld = displacement * Renderer.transform.localToWorldMatrix;
+                vertices.AddRange(piece.Vertices.Select(RendererToWorld.MultiplyPoint3x4));
             }
             Vertices = vertices.AsReadOnly();
             Triangles = triangles.AsReadOnly();

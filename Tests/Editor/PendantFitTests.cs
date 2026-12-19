@@ -145,5 +145,100 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Undo.PerformUndo();
             Assert.That(fitter.PreviewAutomaticFit().Pendant.Clearance.RequestedMm, Is.EqualTo(1));
         }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PreserveSwingAxisPivotAndSettingsAsTheAttachmentMoves(bool customize)
+        {
+            string package = model == "PC" ? "Pro" : "Mobile";
+            string path = $"Assets/Jabulba Gankyil Split {package}/Jabulba Necklace.prefab";
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (asset)
+            {
+                Object.DestroyImmediate(necklace);
+                necklace = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+                pendant = necklace.transform.Find("Pendant/Swing");
+                cord = necklace.GetComponentInChildren<SkinnedMeshRenderer>();
+            }
+            else
+            {
+                // Reproduce the stock pivot hierarchy from the two FBX nodes
+                // when running in a project without the VRChat SDK.
+                var control = new GameObject("Pendant").transform;
+                control.SetParent(necklace.transform, false);
+                control.localPosition = new Vector3(0, .03061f, 0);
+                pendant.name = "Swing";
+                pendant.SetParent(control, false);
+                pendant.localPosition = Vector3.zero;
+                pendant.localRotation = Quaternion.identity;
+                pendant.localScale = Vector3.one;
+                cord.transform.localRotation = Quaternion.identity;
+                cord.transform.localPosition = control.localPosition;
+            }
+            var driver = pendant.GetComponents<MonoBehaviour>().FirstOrDefault(b => b && b.GetType().Name == "VRCPhysBone");
+            string settings = null;
+            if (asset)
+            {
+                Assert.That(driver, Is.Not.Null, "Install the VRChat SDK for the shipped prefab.");
+                var bone = new SerializedObject(driver);
+                Assert.That(bone.FindProperty("maxAngleX").floatValue, Is.EqualTo(12));
+                Assert.That(bone.FindProperty("limitRotation").vector3Value, Is.EqualTo(Vector3.zero));
+                Assert.That(bone.FindProperty("rootTransform").objectReferenceValue, Is.EqualTo(pendant));
+                settings = EditorJsonUtility.ToJson(driver);
+            }
+
+            fitter.SelectNecklace(necklace);
+            fitter.AddFittingSurface(shirt);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var rest = fitter.PreviewAutomaticFit();
+            if (customize)
+            {
+                pendant.parent.localScale = Vector3.one * 1.25f;
+                pendant.localPosition = new Vector3(.0001f, -.0004f, .0002f);
+                pendant.localRotation = Quaternion.Euler(3, 1, -2);
+            }
+
+            var pivot = pendant.localToWorldMatrix;
+            var mesh = pendant.GetComponent<MeshFilter>().sharedMesh;
+            using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
+            using var vertices = new NativeArray<Vector3>(mesh.vertexCount, Allocator.Temp);
+            data[0].GetVertices(vertices);
+            var local = vertices.ToArray();
+            var current = fitter.PreviewAutomaticFit();
+            if (customize)
+                Assert.That(current.Pendant.Vertices, Is.Not.EqualTo(rest.Pendant.Vertices));
+            else
+                Assert.That((local.Max(v => v.x) - local.Min(v => v.x)) * 1000,
+                    Is.EqualTo(model == "PC" ? 54 : 53.849).Within(.01));
+
+            var source = fitter.Landmark(CordLandmark.Front).Value;
+            float z = local.Min(p => pendant.TransformPoint(p).z) + .009f;
+            surface.vertices = new[]
+            {
+                new Vector3(-.2f, -.2f, z), new Vector3(.2f, -.2f, z),
+                new Vector3(.2f, .2f, z), new Vector3(-.2f, .2f, z)
+            };
+            fitter.SetFrontDrop(20);
+            var expected = new Vector3(0, -.020f, .010f);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(Vector3.Distance(fit.Path[0], source + expected), Is.LessThan(.0001f));
+            var fixedCord = fit.Vertices.ToArray();
+            var target = fit.Pendant.RendererToWorld;
+            Assert.That(Vector3.Distance(target.MultiplyPoint3x4(Vector3.zero), pendant.position + expected),
+                Is.LessThan(.0001f));
+            foreach (float angle in new[] { -12f, 0f, 12f })
+            {
+                var rotation = Quaternion.AngleAxis(angle, Vector3.forward);
+                for (int i = 0; i < fit.Pendant.SourceIndices.Count; i++)
+                {
+                    var point = rotation * local[fit.Pendant.SourceIndices[i]];
+                    var actual = angle == 0 ? fit.Pendant.Vertices[i] : target.MultiplyPoint3x4(point);
+                    Assert.That(Vector3.Distance(actual, pivot.MultiplyPoint3x4(point) + expected), Is.LessThan(.0001f));
+                }
+            }
+            Assert.That(fitter.PreviewAutomaticFit().Vertices, Is.EqualTo(fixedCord));
+            Assert.That(pendant.localToWorldMatrix, Is.EqualTo(pivot));
+            if (asset) Assert.That(EditorJsonUtility.ToJson(driver), Is.EqualTo(settings));
+        }
     }
 }
