@@ -25,8 +25,15 @@ namespace Jabulba.AvatarAccessoryFitter
 
         [SerializeField] List<CounterpartPair> pairs = new();
 
-        public GameObject CounterpartSuggestion => fitter && !Counterpart
-            ? NecklaceCounterparts.Find(fitter.Necklace, fitter.CordRenderer) : null;
+        public GameObject CounterpartSuggestion
+        {
+            get
+            {
+                if (!fitter || Counterpart) return null;
+                var candidate = NecklaceCounterparts.Find(fitter.Necklace, fitter.CordRenderer);
+                return candidate && !pairs.Any(pair => pair.Other(candidate)) ? candidate : null;
+            }
+        }
 
         public GameObject Counterpart => fitter && fitter.Necklace
             ? pairs.Select(pair => pair.Other(fitter.Necklace)).FirstOrDefault(other => other) : null;
@@ -36,8 +43,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool ConfirmCounterpart(GameObject candidate)
         {
             var root = fitter.Necklace;
-            if (!NecklaceCounterparts.CanPair(root, candidate) || Counterpart ||
-                pairs.Any(pair => pair.Other(candidate))) return false;
+            if (!NecklaceCounterparts.CanPair(root, candidate) || !fitter.HasCord ||
+                Counterpart || pairs.Any(pair => pair.Other(candidate))) return false;
             if (!DraftFor(candidate, requireCord: true)) return false;
             pairs.Add(new CounterpartPair { First = root, Second = candidate });
             Refresh();

@@ -1,10 +1,12 @@
+#if AAF_VRCHAT_PLATFORM_OVERRIDES
 using System;
 using System.Collections;
+#endif
 using System.Linq;
-using Object = UnityEngine.Object;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
@@ -134,6 +136,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Object.DestroyImmediate(shared);
             }
         }
+#if AAF_VRCHAT_PLATFORM_OVERRIDES
         [Test]
         public void ALinkedAvatarWithNoNecklaceDoesNotBlockTheSelectedFit()
         {
@@ -142,8 +145,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 .FirstOrDefault(type => type != null);
             var descriptorType = sdk.Select(a => a.GetType("VRC.SDK3.Avatars.Components.VRCAvatarDescriptor"))
                 .FirstOrDefault(type => type != null);
-            if (overrideApi == null || descriptorType == null)
-                Assert.Ignore("Use the avatar fixture project with the VRChat SDK installed.");
+            Assert.That(overrideApi, Is.Not.Null);
+            Assert.That(descriptorType, Is.Not.Null);
 
             string folder = CreateVariantAssets(out Mesh pcMesh, out _);
             var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
@@ -177,6 +180,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 AssetDatabase.DeleteAsset(folder);
             }
         }
+
+#endif
 
         [TestCase("PC", 60, 100, 100, 100, .84f, .91f, .76f)]
         [TestCase("Mobile", 40, 70, 60, 80, 1.24f, 1.09f, 1.31f)]
