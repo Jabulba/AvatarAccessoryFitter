@@ -94,6 +94,32 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ASeparateClaspMovesWithItsSectionAndKeepsTheOriginalAnchorOnRevision()
+        {
+            first.transform.localScale = Vector3.one;
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(first.transform, false);
+            clasp.transform.localScale = new Vector3(.008f, .005f, .005f);
+            var original = Fitter.Landmark(CordLandmark.Front).Value;
+            clasp.transform.position = original;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            foreach (float drop in new[] { 8f, 14f })
+            {
+                Fitter.SetFrontDrop(drop);
+                var fit = Fitter.PreviewEditedFit();
+                var expected = original - Vector3.up * (drop * .001f);
+                Assert.That(Vector3.Distance(fit.Clasp.RendererToWorld.MultiplyPoint3x4(Vector3.zero), expected),
+                    Is.LessThan(.00005f));
+                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
+                Assert.That(Fitter.OriginalSetup.Clasp.LocalPosition, Is.EqualTo(original));
+            }
+        }
+
+        [Test]
         public void PassingPreviewBecomesAStandaloneMeshOnlyOnTheChosenInstance()
         {
             Assert.That(window.ConfirmCounterpart(second), Is.True);

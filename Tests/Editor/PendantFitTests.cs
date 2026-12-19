@@ -300,11 +300,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally { Object.DestroyImmediate(mesh); }
         }
 
-        static void CheckThreading(CordFitPreview fit, Vector3[] local, Matrix4x4 toLoop, float angle)
+        internal static void CheckThreading(CordFitPreview fit, Vector3[] local, Matrix4x4 toLoop, float angle,
+            IReadOnlyList<Vector3> posedCord = null)
         {
             // Work in the authored loop frame in millimeters. At the outer
             // edge of the faceted loop the aperture widens.
-            var cord = fit.Vertices.Select(p => toLoop.MultiplyPoint3x4(p) * 1000).ToArray();
+            var cord = (posedCord ?? fit.Vertices).Select(p => toLoop.MultiplyPoint3x4(p) * 1000).ToArray();
             var pendant = fit.Pendant.SourceIndices.Select(i => local[i] * 1000).ToArray();
             var walls = Faces(pendant, fit.Pendant.Triangles).ToArray();
             var bounds = new Bounds(pendant[0], Vector3.zero);

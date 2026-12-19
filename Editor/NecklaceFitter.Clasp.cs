@@ -28,11 +28,21 @@ namespace Jabulba.AvatarAccessoryFitter
             claspClearanceMm = millimeters.GetValueOrDefault();
         }
 
+        Matrix4x4 ClaspSource(NecklacePiece barrel)
+        {
+            var node = barrel.Renderer.transform;
+            if (barrel.Renderer == cord || !histories.TryGetValue(cord, out var saved) || !saved ||
+                saved.original.Clasp?.Transform != node || SharedMesh(cord) == saved.original.Mesh)
+                return node.localToWorldMatrix;
+            var setup = saved.original.Clasp;
+            return node.parent.localToWorldMatrix * Matrix4x4.TRS(setup.LocalPosition, setup.LocalRotation, node.localScale);
+        }
+
         void AppendClaspSignature(ref Hash128 signature)
         {
             var barrel = InspectionBarrel();
             if (barrel == null) return;
-            var transform = barrel.Renderer.transform.localToWorldMatrix;
+            var transform = ClaspSource(barrel);
             signature.Append(RequestedClaspClearanceMm);
             signature.Append(ref transform);
             signature.Append(barrel.Renderer.GetInstanceID());
@@ -68,10 +78,11 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             var barrel = InspectionBarrel();
             if (barrel == null) return;
-            var pivot = barrel.Renderer.transform.TransformPoint(barrel.Bounds.center);
+            var placement = ClaspSource(barrel);
+            var pivot = placement.MultiplyPoint3x4(barrel.Bounds.center);
             var move = OpenCord && ConnectsCordEnds(barrel)
                 ? CarryEnds(source, fitted) : AlongCord(pivot, source, fitted);
-            preview.Clasp = new RigidFitPreview(new[] { barrel }, move, surface, RequestedClaspClearanceMm);
+            preview.Clasp = new RigidFitPreview(new[] { barrel }, move, surface, RequestedClaspClearanceMm, placement);
         }
 
         static Matrix4x4 CarryEnds(Vector3[] source, Vector3[] fitted)

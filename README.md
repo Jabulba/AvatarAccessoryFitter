@@ -78,11 +78,13 @@ On a closed cord the fitter looks for a front section surrounded by the pendant.
 
 The pendant, loop and pivot move together from their original pose. A violet circle marks the fitted Gankyil Swing pivot. The preview measures the whole pendant at rest and leaves the existing swing settings alone. **Override pendant clearance** sets an independent minimum. Turn it off to inherit the current cord value, including permitted overlap. The preview checks up to a shoulder span ahead of the requested position. If the search finds no passing position, it keeps the requested placement and shows the shortfall in red.
 
-## Bake a plain cord
+## Bake the necklace
 
-Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check the cord clearance and choose **Bake**. The fitter checks the assigned shape against the preview and measures clearance again without rounding. This step currently supports a plain cord, including a skinned cord with active blend shapes.
+Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check each part’s clearance, the barrel alignment and the cord through the hanging loop. Choose **Bake** to save the fit. The fitter checks the assigned shape against the preview and measures clearance again without rounding.
 
-Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the assignment in one step. Both actions keep the generated files and version settings.
+On the split Gankyil, **Width**, **Depth** and **Rise** remain editable at their current values. The barrel follows the cord while the pendant and existing swing pivot move together. Check the fit again if you change a slider after baking.
+
+Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the mesh, placements and affected prefab overrides in one step. Both actions keep the generated files and version settings.
 
 Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history.
 
