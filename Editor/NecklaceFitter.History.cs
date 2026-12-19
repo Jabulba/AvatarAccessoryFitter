@@ -13,23 +13,34 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<string> HistoryConflicts { get; private set; } = System.Array.Empty<string>();
 
         public bool SwitchToFit(FitVersion version, bool overwriteEdits = false) =>
-            ChangeFit(version, false, overwriteEdits);
+            ChangeFit(version, SetupAction.Switch, overwriteEdits);
 
-        public bool RestoreOriginal(bool overwriteEdits = false) => ChangeFit(null, true, overwriteEdits);
+        public bool RestoreOriginal(bool overwriteEdits = false) => ChangeFit(null, SetupAction.Restore, overwriteEdits);
 
-        bool ChangeFit(FitVersion version, bool restore, bool overwriteEdits)
+        public bool Refit(FitVersion version, bool overwriteEdits = false) =>
+            ChangeFit(version, SetupAction.Refit, overwriteEdits);
+
+        enum SetupAction { Switch, Restore, Refit }
+
+        bool ChangeFit(FitVersion version, SetupAction action, bool overwriteEdits)
         {
             HistoryProblem = null;
             HistoryConflicts = System.Array.Empty<string>();
             var saved = SelectedHistory;
-            if (!saved || (!restore && (version == null || !saved.versions.Contains(version))))
+            if (!saved || (action != SetupAction.Restore && (version == null || !saved.versions.Contains(version))))
                 return Reject("Choose a retained fit on this necklace.");
             var renderer = Resolve<Renderer>(saved.rendererId);
             var root = Resolve<GameObject>(saved.rootId);
             if (!renderer || root != necklace || !root || !renderer.transform.IsChildOf(root.transform))
                 return Reject("Select the original necklace root and check that its cord is still present.");
-            var setup = restore ? saved.original : version.Setup;
-            if (!setup.Mesh) return Reject(restore ? "The original mesh is missing." : "This fit's mesh is missing.");
+            if (version != null && !version.Mesh) return Reject("This fit's mesh is missing.");
+            if (!saved.original.Mesh) return Reject("The original mesh is missing.");
+            var setup = action switch
+            {
+                SetupAction.Switch => version.Setup,
+                SetupAction.Refit => saved.original.WithAdjustments(version.Setup),
+                _ => saved.original
+            };
             Component owner = renderer is SkinnedMeshRenderer ? renderer : renderer.GetComponent<MeshFilter>();
             if (!owner) return Reject("The cord mesh component is missing.");
 
@@ -80,7 +91,7 @@ namespace Jabulba.AvatarAccessoryFitter
             HistoryConflicts = conflicts;
             if (conflicts.Count > 0 && !overwriteEdits)
                 return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
-            ApplySetup(renderer, owner, setup, version, parts.Select(item => item.part).ToArray(), targets);
+            ApplySetup(renderer, owner, setup, version, action, parts.Select(item => item.part).ToArray(), targets);
             return true;
         }
 
@@ -99,10 +110,15 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version,
-            Placement[] parts, HashSet<Component> targets)
+            SetupAction operation, Placement[] parts, HashSet<Component> targets)
         {
             var root = necklace.transform;
-            string action = version == null ? "Restore original necklace" : "Switch necklace fit";
+            string action = operation switch
+            {
+                SetupAction.Restore => "Restore original necklace",
+                SetupAction.Refit => "Refit necklace",
+                _ => "Switch necklace fit"
+            };
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             Undo.RegisterCompleteObjectUndo(this, action);
@@ -247,15 +263,19 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool RestoreOriginal(bool overwriteEdits = false) =>
             FinishHistoryAction(fitter.RestoreOriginal(overwriteEdits));
 
+        public bool Refit(FitVersion version, bool overwriteEdits = false) =>
+            FinishHistoryAction(fitter.Refit(version, overwriteEdits));
+
         bool FinishHistoryAction(bool changed)
         {
             if (changed) Select(fitter.Necklace);
             return changed;
         }
 
-        void ChooseSetup(FitVersion version)
+        void ChooseSetup(FitVersion version, bool refit = false)
         {
-            bool Apply(bool overwrite) => version == null ? RestoreOriginal(overwrite) : SwitchToFit(version, overwrite);
+            bool Apply(bool overwrite) => version == null ? RestoreOriginal(overwrite) :
+                refit ? Refit(version, overwrite) : SwitchToFit(version, overwrite);
             if (Apply(false) || fitter.HistoryConflicts.Count == 0) return;
             if (EditorUtility.DisplayDialog("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
                 Apply(true);
@@ -273,7 +293,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 using (new EditorGUI.DisabledScope(true))
                     EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
                 using (new EditorGUI.DisabledScope(!version.Mesh))
+                {
                     if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) ChooseSetup(version);
+                    if (GUILayout.Button(new GUIContent("Refit", "Use this fit’s choices and the original shape.")))
+                        ChooseSetup(version, refit: true);
+                }
             }
             if (GUILayout.Button("Restore Original")) ChooseSetup(null);
             if (fitter.HistoryProblem != null)

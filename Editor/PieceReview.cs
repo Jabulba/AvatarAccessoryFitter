@@ -178,12 +178,23 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (var piece in group) piece.ApplyPose(positions);
             }
             if (tracedPiece < 0) return;
+            var previous = geometry;
             geometry = CordTrace.Analyze(SourceMesh(cord), pieces[tracedPiece]);
-            confirmed = false;
-            if (!manual && geometry.Sections.Length > 0) SuggestMarks();
+            if (previous.Sections.Length > 0 && geometry.Sections.Length == previous.Sections.Length)
+            {
+                for (int i = 0; i < landmarks.Length; i++)
+                    if (marked[i]) landmarks[i] = CordTrace.FollowPose(landmarks[i], previous, geometry);
+                for (int i = 0; i < guides.Count; i++)
+                    guides[i] = CordTrace.FollowPose(guides[i], previous, geometry);
+                UpdatePath();
+            }
+            else if (!manual && geometry.Sections.Length > 0) SuggestMarks();
             else if (manual) UpdatePath();
             else ResetMarks();
             ValidateRoles();
+            // A new pose is not a new choice. Keep confirmation only if
+            // the updated path and roles still pass the usual checks.
+            if (confirmed) ConfirmPath();
         }
 
         void DiscoverPieces()

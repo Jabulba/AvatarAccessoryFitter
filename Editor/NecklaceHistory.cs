@@ -114,6 +114,19 @@ namespace Jabulba.AvatarAccessoryFitter
             ActiveParts().Select(pair => pair.part).FirstOrDefault(p => p.TransformId == id) ??
             candidates?.FirstOrDefault(p => p.TransformId == id);
 
+        // Keep the pre-fit mesh, bounds and placements. Sliders (including
+        // any prefab overrides) belong to the chosen version.
+        internal CordSetup WithAdjustments(CordSetup version)
+        {
+            var copy = (CordSetup)MemberwiseClone();
+            copy.blendShapeWeights = version.blendShapeWeights;
+            bool Slider(SetupOverride change) => change.targetId == meshOwnerId &&
+                change.Path.StartsWith("m_BlendShapeWeights.");
+            copy.overrides = overrides.Where(change => !Slider(change))
+                .Concat(version.overrides.Where(Slider)).ToArray();
+            return copy;
+        }
+
         // Histories from plain-cord bakes may predate a renderer, or have
         // no placement records at all. Preserve its pose before its first
         // rigid bake, without replacing any previously captured choices.

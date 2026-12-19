@@ -286,6 +286,21 @@ namespace Jabulba.AvatarAccessoryFitter
             return path.ToArray();
         }
 
+        // Follow the original rings by vertex identity. The first ring in
+        // the trace can change when the foremost point moves in a new pose.
+        internal static Vector3 FollowPose(Vector3 point, CordGeometry before, CordGeometry after)
+        {
+            var sections = before.Sections;
+            Distance(point, sections, out float position, before.OpenTube);
+            int start = (int)position;
+            Vector3 Movement(int ring)
+            {
+                int vertex = Array.IndexOf(before.SectionCentersByVertex, sections[ring]);
+                return vertex < 0 ? Vector3.zero : after.SectionCentersByVertex[vertex] - sections[ring];
+            }
+            return point + Vector3.Lerp(Movement(start), Movement((start + 1) % sections.Length), position - start);
+        }
+
         static float Distance(Vector3 point, Vector3[] polyline, out float position, bool open)
         {
             float best = float.PositiveInfinity;
