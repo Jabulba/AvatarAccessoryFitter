@@ -58,6 +58,14 @@ namespace Jabulba.AvatarAccessoryFitter
 
             internal SurfaceChoice(GameObject source) => Replace(source);
 
+            internal SurfaceChoice(SurfaceChoice choice)
+            {
+                source = choice.source;
+                label = choice.label;
+                includeByDefault = choice.includeByDefault;
+                overrides = new List<SurfacePieceChoice>(choice.overrides);
+            }
+
             internal SurfaceChoice(SavedSurface saved)
             {
                 source = NecklaceHistory.Resolve<GameObject>(saved.id);
@@ -166,6 +174,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void RecordSurfaceEdit(string label)
         {
+            if (surfaceDraft) return;
             Undo.IncrementCurrentGroup();
             Undo.RegisterCompleteObjectUndo(this, label);
         }
