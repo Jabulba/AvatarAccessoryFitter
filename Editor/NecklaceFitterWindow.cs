@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
@@ -62,6 +63,8 @@ namespace Jabulba.AvatarAccessoryFitter
             placement = Placement.None;
             picking = false;
             showAutomaticFit = false;
+            fitComparisonVisible = false;
+            EndShoulderDrag();
             fitter = DraftFor(ResolveNecklace(root));
             displayedSurfaceChoices = null;
             ClearCounterpartPicker();
@@ -133,8 +136,25 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawScene(SceneView view)
         {
-            if (fitter && Event.current.type == EventType.Repaint) DrawFittingSurface();
-            if (!fitter || !fitter.CordRenderer || showAutomaticFit) return;
+            if (!fitter) return;
+            bool repaint = Event.current.type == EventType.Repaint;
+            if (repaint || showAutomaticFit)
+            {
+                var preview = fitter.CaptureFittingSurface();
+                if (repaint) DrawFittingSurface(preview);
+                if (showAutomaticFit)
+                {
+                    var depth = Handles.zTest;
+                    try
+                    {
+                        Handles.zTest = CompareFunction.Always;
+                        DrawFitPreview(preview);
+                    }
+                    finally { Handles.zTest = depth; }
+                    return;
+                }
+            }
+            if (!fitter.CordRenderer) return;
             DrawPieces();
             if (Event.current.type == EventType.Repaint)
             {

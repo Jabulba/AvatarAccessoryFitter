@@ -39,6 +39,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     fit.Vertices[fit.Triangles[i + 2]], Vector3.zero, Cord);
             Cord.RemoveAll(edge => ((edge.Start + edge.End) * .5f - Origin).sqrMagnitude > extent * extent);
 
+            var exposed = fit.ExposedTriangles;
             if (minimum) Reading = fit.Clearance;
             else if (Cord.Count > 0)
             {
@@ -54,8 +55,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     triangles[3 * i + 1] = triangles[3 * i + 2] = 2 * i + 1;
                 }
                 Reading = surface.ClearanceIndex.Measure(vertices, triangles, fit.RequestedClearanceMm, out _);
+                exposed = surface.ClearanceIndex.ExposedTriangles;
             }
-            foreach (var face in surface.ClearanceIndex.ExposedTriangles)
+            foreach (var face in exposed)
                 Cut(face.A, face.B, face.C, face.Normal, Surface);
         }
 
