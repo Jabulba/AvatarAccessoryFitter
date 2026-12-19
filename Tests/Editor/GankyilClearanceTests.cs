@@ -79,6 +79,49 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AdjustedBarrelFollowsTheBackOfTheTubeWithoutChangingShape()
+        {
+            var back = fitter.Landmark(CordLandmark.Back).Value;
+            var wall = back + Vector3.back * .012f;
+            SetSurface(wall + new Vector3(-.2f, -.1f, 0), wall + new Vector3(-.2f, .1f, 0),
+                wall + new Vector3(.2f, .1f, 0), wall + new Vector3(.2f, -.1f, 0));
+            ConfirmFit();
+            var fit = fitter.PreviewAutomaticFit();
+            var clasp = fit.Clasp;
+            var destination = fit.Path[ringCount / 2];
+            Assert.That(destination.z, Is.LessThan(wall.z));
+            var cordFaces = SourceCordFaces(SourceEdges());
+            var tube = cordFaces.SelectMany(face => new[] { face.a, face.b, face.c }).ToHashSet();
+            Assert.That(clasp.SourceIndices, Is.EquivalentTo(sourceTriangles.Distinct().Except(tube)));
+            // On a symmetric, flat back support the axis still runs horizontally.
+            for (int i = 0; i < clasp.Vertices.Count; i++)
+            {
+                var expected = sourceVertices[clasp.SourceIndices[i]] + destination - back;
+                Assert.That(Vector3.Distance(clasp.Vertices[i], expected), Is.LessThanOrEqualTo(ThicknessTolerance));
+            }
+            Assert.That(clasp.Clearance.MeasuredMm, Is.EqualTo((wall.z - clasp.Vertices.Max(p => p.z)) * 1000).Within(.0001));
+            Assert.That(clasp.Clearance.RequestedMm, Is.EqualTo(1));
+            var fitted = BySourceIndex(fit);
+            for (int ring = ringCount / 2 - 1; ring <= ringCount / 2 + 1; ring++)
+            {
+                var center = fitter.CordPath[ring];
+                var indices = tube.Where(i => Vector3.Distance(sourceVertices[i], center) < .004f).ToArray();
+                Assert.That(indices.Select(i => sourceVertices[i]).Distinct().Count(), Is.EqualTo(sides));
+                foreach (int i in indices)
+                foreach (int j in indices)
+                    Assert.That(Vector3.Distance(fitted[i], fitted[j]),
+                        Is.EqualTo(Vector3.Distance(sourceVertices[i], sourceVertices[j])).Within(ThicknessTolerance));
+
+                if (ring != ringCount / 2) continue;
+                // The wall is parallel to the barrel axis. After translating
+                // this ring, its greatest z is its nearest point to the wall.
+                float nearest = indices.Max(i => sourceVertices[i].z) + (destination.z - back.z);
+                Assert.That(fit.SectionClearance(ring).MeasuredMm, Is.EqualTo((wall.z - nearest) * 1000).Within(.0001));
+            }
+            AssertOriginalSetup();
+        }
+
+        [Test]
         public void ALocalFaceShowsTheGapAndDistinguishesPermittedOverlapFromClipping()
         {
             // First preview the free drape over a distant surface. The test seam

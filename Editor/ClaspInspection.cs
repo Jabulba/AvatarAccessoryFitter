@@ -15,7 +15,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal static readonly CordPathPreview Empty = new(Array.Empty<Vector3>(), false);
 
-        internal CordPathPreview(Vector3[] points, bool closed, int breakBefore = -1)
+        internal CordPathPreview(IReadOnlyList<Vector3> points, bool closed, int breakBefore = -1)
         {
             Points = points;
             Closed = closed;
@@ -128,22 +128,30 @@ namespace Jabulba.AvatarAccessoryFitter
             return SplitAtBarrel(points, barrel, closed);
         }
 
+        // Both the inspection cut and rigid placement use the same
+        // location on the confirmed tube. Omit the missing closing span.
+        static (int a, int b, float t) BarrelLocation(Vector3 center, Vector3[] points, bool closed)
+        {
+            float distance = float.PositiveInfinity;
+            (int, int, float) nearest = default;
+            for (int i = 0; i < points.Length - (closed ? 0 : 1); i++)
+            {
+                int j = (i + 1) % points.Length;
+                var span = points[j] - points[i];
+                if (span.sqrMagnitude == 0) continue;
+                float t = Mathf.Clamp01(Vector3.Dot(center - points[i], span) / span.sqrMagnitude);
+                float squared = (center - Vector3.Lerp(points[i], points[j], t)).sqrMagnitude;
+                if (squared >= distance) continue;
+                nearest = (i, j, t);
+                distance = squared;
+            }
+            return nearest;
+        }
+
         static CordPathPreview SplitAtBarrel(Vector3[] points, NecklacePiece barrel, bool closed)
         {
             var center = barrel.Renderer.transform.TransformPoint(barrel.Bounds.center);
-            int nearest = 0;
-            float distance = float.PositiveInfinity;
-            for (int i = 0; i < points.Length - (closed ? 0 : 1); i++)
-            {
-                var a = points[i];
-                var span = points[(i + 1) % points.Length] - a;
-                if (span.sqrMagnitude == 0) continue;
-                var point = a + span * Mathf.Clamp01(Vector3.Dot(center - a, span) / span.sqrMagnitude);
-                float squared = (point - center).sqrMagnitude;
-                if (squared >= distance) continue;
-                nearest = i;
-                distance = squared;
-            }
+            int nearest = BarrelLocation(center, points, closed).a;
 
             // Cut the proposed loop at the projected ends of the barrel.
             // These are hypothetical ends and never become part of the mesh.

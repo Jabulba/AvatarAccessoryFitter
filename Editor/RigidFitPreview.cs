@@ -1,0 +1,42 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    /// <summary>One rigid part, possibly made of several islands in a renderer.
+    /// Displacement maps its posed world points to their fitted world positions.</summary>
+    public sealed class RigidFitPreview
+    {
+        public Renderer Renderer { get; }
+        public IReadOnlyList<Vector3> Vertices { get; }
+        public IReadOnlyList<int> SourceIndices { get; }
+        public IReadOnlyList<int> Triangles { get; }
+        public Matrix4x4 Displacement { get; }
+        public ClearanceReading Clearance { get; }
+        public IReadOnlyList<ClearanceReading> FaceClearances { get; }
+
+        internal RigidFitPreview(IEnumerable<NecklacePiece> pieces, Matrix4x4 displacement,
+            FittingSurfacePreview surface, float clearanceMm)
+        {
+            Displacement = displacement;
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            var indices = new List<int>();
+            foreach (var piece in pieces)
+            {
+                Renderer = piece.Renderer;
+                int start = vertices.Count;
+                triangles.AddRange(piece.Triangles.Select(i => start + i));
+                indices.AddRange(piece.SourceIndices);
+                var transform = displacement * Renderer.transform.localToWorldMatrix;
+                vertices.AddRange(piece.Vertices.Select(transform.MultiplyPoint3x4));
+            }
+            Vertices = vertices.AsReadOnly();
+            Triangles = triangles.AsReadOnly();
+            SourceIndices = indices.AsReadOnly();
+            Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
+            FaceClearances = System.Array.AsReadOnly(readings);
+        }
+    }
+}
