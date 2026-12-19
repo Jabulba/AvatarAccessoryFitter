@@ -32,9 +32,10 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var node = barrel.Renderer.transform;
             if (barrel.Renderer == cord || !histories.TryGetValue(cord, out var saved) || !saved ||
-                saved.original.Clasp?.Transform != node || SharedMesh(cord) == saved.original.Mesh)
+                !node.parent || SharedMesh(cord) == saved.original.Mesh)
                 return node.localToWorldMatrix;
-            var setup = saved.original.Clasp;
+            var setup = saved.original.PlacementFor(NecklaceHistory.Id(node));
+            if (setup == null) return node.localToWorldMatrix;
             return node.parent.localToWorldMatrix * Matrix4x4.TRS(setup.LocalPosition, setup.LocalRotation, node.localScale);
         }
 

@@ -20,6 +20,104 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             return cord;
         }
 
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void AdjustedBarrelTravelsWithTheSupportedBackRing(string model)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            var chosen = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            var cord = AdjustGankyil(chosen, model, "All");
+            var original = WorldPose(cord);
+            window.Select(chosen);
+            var back = Fitter.Landmark(CordLandmark.Back).Value;
+            // A narrow raised tab moves only the back span. Its face also
+            // supplies an independent signed distance across the barrel.
+            var wall = back + Vector3.back * .012f;
+            support.GetComponent<MeshFilter>().sharedMesh.vertices = new[]
+            {
+                wall + new Vector3(-.00005f, -.004f, 0), wall + new Vector3(-.00005f, .004f, 0),
+                wall + new Vector3(.00005f, .004f, 0), wall + new Vector3(.00005f, -.004f, 0)
+            };
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetClaspClearance(0);
+            var preview = Fitter.PreviewEditedFit();
+            var target = preview.Path[preview.Path.Count / 2];
+            Assert.That(back.z - target.z, Is.GreaterThan(.012f));
+            var shortfall = (float)preview.Clasp.Clearance.MeasuredMm + .0001f;
+            Fitter.SetClaspClearance(shortfall);
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.BakeProblem, Does.Contain("Clasp"));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(WorldPose(cord), Is.EqualTo(original));
+            Fitter.SetClaspClearance(0);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            var actual = WorldPose(cord);
+            foreach (int i in preview.Clasp.SourceIndices)
+                Assert.That(Vector3.Distance(actual[i], original[i] + target - back), Is.LessThan(.0001f));
+            var gap = (wall.z - preview.Clasp.SourceIndices.Max(i => actual[i].z)) * 1000;
+            Assert.That(gap, Is.GreaterThanOrEqualTo(0));
+            // The finite tab can only be farther than its supporting plane.
+            Assert.That(preview.Clasp.Clearance.MeasuredMm, Is.GreaterThanOrEqualTo(gap - .0001));
+        }
+
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void IgnoringAndReinstatingAPendantNeverAccumulatesEarlierDrops(string model)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            var chosen = (GameObject)PrefabUtility.InstantiatePrefab(SwingPrefab(asset, model, false));
+            AdjustGankyil(chosen, model, "All");
+            var swing = chosen.GetComponentInChildren<MeshFilter>().transform;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(chosen);
+            Fitter.AddFittingSurface(support);
+            var start = swing.position;
+            var expected = start;
+            foreach (int drop in new[] { 0, 12, 0, 18 })
+            {
+                for (int i = 0; i < Fitter.Pieces.Count; ++i)
+                {
+                    if (Fitter.Pieces[i].Renderer.transform != swing) continue;
+                    Fitter.SelectPiece(i);
+                    Fitter.AssignRole(drop == 0 ? PieceRole.Ignore : PieceRole.Pendant);
+                }
+                Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+                Fitter.SetFrontDrop(drop);
+                if (drop != 0) expected = start - Vector3.up * (drop * .001f);
+                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                Assert.That(Vector3.Distance(swing.position, expected), Is.LessThan(.00005f));
+            }
+        }
+
+        [Test]
+        public void AHiddenDetailBesideTheSwingStaysFixedWhenThePivotFollowsTheDrop()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");
+            if (!asset) Assert.Ignore("Install the split Gankyil PC fixture.");
+            var chosen = (GameObject)PrefabUtility.InstantiatePrefab(SwingPrefab(asset, "PC", false));
+            var swing = chosen.GetComponentInChildren<MeshFilter>().transform;
+            var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            detail.name = "Ignore";
+            detail.transform.SetParent(swing.parent, false);
+            detail.SetActive(false);
+            var fixedDetail = detail.transform.localToWorldMatrix;
+            var start = swing.position;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(chosen);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(12);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(Vector3.Distance(swing.position, start - Vector3.up * .012f), Is.LessThan(.00005f));
+            Assert.That(detail.transform.localToWorldMatrix, Is.EqualTo(fixedDetail));
+            Undo.PerformUndo();
+            Assert.That(swing.position, Is.EqualTo(start));
+        }
+
         [Test]
         public void AdjustedGankyilRetainsThePreviewAfterBake([Values("PC", "Mobile")] string model,
             [Values("Width", "Depth", "Rise", "All")] string adjustment)
