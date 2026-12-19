@@ -10,6 +10,8 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed class CordFitPreview
     {
         public IReadOnlyList<Vector3> Path { get; }
+        public IReadOnlyList<CordPathFinding> PathFindings => pathFindings ??= CordPathReview.Check(sections, this);
+        IReadOnlyList<CordPathFinding> pathFindings;
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
@@ -52,7 +54,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         internal CordFitPreview(Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
-            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, CordFitPreview baseline = null)
+            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, float[] rightWeights = null, float[] leftWeights = null)
         {
             fittingSurface = surface;
             this.sections = sections;
@@ -61,8 +63,8 @@ namespace Jabulba.AvatarAccessoryFitter
             SourceIndices = sourceIndices;
             Triangles = triangles;
             Path = System.Array.AsReadOnly(fitted);
-            rightShoulderWeights = baseline?.rightShoulderWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
-            leftShoulderWeights = baseline?.leftShoulderWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
+            rightShoulderWeights = rightWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
+            leftShoulderWeights = leftWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
             ExposedTriangles = surface.ClearanceIndex.ExposedTriangles;
@@ -101,16 +103,18 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal int LandmarkSection(CordLandmark landmark) => landmarkSections[(int)landmark];
 
-        internal CordFitPreview WithShoulderLifts(float rightMm, float leftMm)
+        internal CordFitPreview WithShoulderLifts(float rightMm, float leftMm, LiftSpan rightSpan, LiftSpan leftSpan)
         {
+            var right = ShoulderWeights(CordLandmark.RightShoulder, rightSpan);
+            var left = ShoulderWeights(CordLandmark.LeftShoulder, leftSpan);
             var fitted = Path.ToArray();
             for (int i = 0; i < fitted.Length; i++)
-                fitted[i].y += (rightMm * rightShoulderWeights[i] + leftMm * leftShoulderWeights[i]) * .001f;
+                fitted[i].y += (rightMm * right[i] + leftMm * left[i]) * .001f;
             return new CordFitPreview(fitted, sections, landmarkSections, fittingSurface, SourceIndices, Triangles,
-                RequestedClearanceMm, this);
+                RequestedClearanceMm, right, left);
         }
 
-        float[] ShoulderWeights(CordLandmark shoulder)
+        float[] ShoulderWeights(CordLandmark shoulder, LiftSpan span = LiftSpan.Local)
         {
             var weights = new float[Path.Count];
             int center = LandmarkSection(shoulder);
@@ -121,6 +125,7 @@ namespace Jabulba.AvatarAccessoryFitter
             bool Anchor(int index) => index == front || index == back || index == opposite;
             if (Anchor(center)) return weights;
             weights[center] = 1;
+            if (span == LiftSpan.Narrow) return weights;
             for (int step = -1; step <= 1; step += 2)
             {
                 int Next(int index) => (index + step + Path.Count) % Path.Count;

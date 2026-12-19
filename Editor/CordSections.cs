@@ -7,10 +7,12 @@ namespace Jabulba.AvatarAccessoryFitter
     internal sealed class CordSections
     {
         readonly Vector3[] path;
+        internal System.Collections.Generic.IReadOnlyList<Vector3> OriginalPath => path;
         readonly Vector3[] tangents;
         readonly (int a, int b, float t)[] positions;
         readonly Vector3[] offsets;
         internal readonly float[] Radii;
+        internal int SectionOf(int vertex) => positions[vertex].t > .5f ? positions[vertex].b : positions[vertex].a;
 
         static Vector3 Tangent(Vector3[] curve, int i)
         {

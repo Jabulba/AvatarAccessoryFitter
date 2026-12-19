@@ -40,7 +40,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         // Perform feature tests in double precision. A cord face can be much
         // smaller than either the body triangle or its world coordinates.
-        readonly struct Point
+        internal readonly struct Point
         {
             readonly double x, y, z;
             Point(double x, double y, double z) => (this.x, this.y, this.z) = (x, y, z);
@@ -65,7 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter
             public static Point Max(Point a, Point b) => new Point(Math.Max(a.x, b.x), Math.Max(a.y, b.y), Math.Max(a.z, b.z));
         }
 
-        readonly struct Triangle
+        internal readonly struct Triangle
         {
             internal readonly Point A, B, C, Normal;
             internal readonly int Piece;
