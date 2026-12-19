@@ -545,12 +545,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 // closest point is on a shared edge. Cut away only regions
                 // where a rival beats this bound throughout.
                 List<Point> region, retained;
+                HashSet<(double, double, double)> trimmed;
 
                 void Deepest(Span<Point> polygon, in Triangle face, Layer layer)
                 {
                     region ??= new List<Point>(12);
                     retained ??= new List<Point>(12);
                     region.Clear();
+                    trimmed?.Clear();
                     foreach (var p in polygon) region.Add(p);
 
                     while (region.Count > 0 && Depth < Maximum)
@@ -601,6 +603,13 @@ namespace Jabulba.AvatarAccessoryFitter
                         }
                         if (!Closer(a, origin, n, rival)) return;
 
+                        // At a medial tie two successive cuts can round
+                        // back to each other's discarded corner. Its true
+                        // nearest distance was already considered. Keep
+                        // refining the remaining corners without reusing it.
+                        trimmed ??= new HashSet<(double, double, double)>();
+                        trimmed.Add((a[0], a[1], a[2]));
+
                         // The rival wins on a convex set. Remove one whole
                         // contiguous run of dominated corners, replacing it
                         // with the chord between its two transition points.
@@ -618,13 +627,15 @@ namespace Jabulba.AvatarAccessoryFitter
                         var last = Bisect(region[(prev + 1) % size], region[prev], origin, n, rival);
                         var first = Bisect(region[(next + size - 1) % size], region[next], origin, n, rival);
                         retained.Clear();
-                        if ((first - region[next]).Squared != 0) retained.Add(first);
+                        if ((first - region[next]).Squared != 0 &&
+                            !trimmed.Contains((first[0], first[1], first[2]))) retained.Add(first);
                         for (int i = next; ; i = (i + 1) % size)
                         {
                             retained.Add(region[i]);
                             if (i == prev) break;
                         }
-                        if ((last - region[prev]).Squared != 0) retained.Add(last);
+                        if ((last - region[prev]).Squared != 0 &&
+                            !trimmed.Contains((last[0], last[1], last[2]))) retained.Add(last);
                         (region, retained) = (retained, region);
                     }
                 }
