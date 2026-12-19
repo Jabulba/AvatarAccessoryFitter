@@ -1,0 +1,401 @@
+<!doctype html>
+<!-- Throwaway prototype. How can a creator check the cord path where the clasp hides it?
+     Three Scene view options on this page, switchable with ?variant=A, B or C.
+     Local browser only. No Unity code, mesh writes, stored edits or live classifier. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check the cord path · Necklace fitter prototype</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#15171b;--panel:#25282e;--edge:#393e46;--dim:#acb4c2;--cool:#97c4ff;--ink:#eef1f7;--warn:#ffb56f;--ok:#7fe1ba;--path:#ffdd72}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+button,select{background:#31353e;border:1px solid #484f5b;color:inherit;font:inherit;cursor:pointer;padding:7px 12px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;gap:7px;line-height:1.4}
+button:hover:enabled,select:hover{background:#404753;border-color:#748093}
+:focus-visible{outline:2px solid var(--cool);outline-offset:3px}
+button:disabled{cursor:default;opacity:.46}
+button.on,button.on:enabled:hover{background:#2c4865;border-color:#698cb8;color:#e2f0ff}
+button.primary{background:#9dc7fe;border-color:#9dc7fe;color:#12263e;font-weight:650;min-width:142px}
+button.primary:enabled:hover{background:#c4e1ff}
+button.primary:disabled{background:#434952;border:1px solid #555e6a;color:#dce0e6;opacity:.65}
+h1,h2,h3,p{margin:0}h1{font-size:16px;letter-spacing:-.02em}h2{font-size:15px;font-weight:600}h3{font-size:13px}
+small,.hint{font-size:13px;color:var(--dim)}
+svg.icon{height:17px;width:17px;flex-shrink:0;vertical-align:middle}
+header,footer,.bar,.row,.tabs,.legend,.piece,.flex{display:flex;align-items:center;gap:10px}
+.space{flex:1}.wrap{flex-wrap:wrap}
+header{padding:12px 22px;background:#212429;box-shadow:0 1px 0 #0006;flex-wrap:wrap;position:relative;z-index:1;gap:16px}
+header .mark{width:34px;height:34px;color:var(--cool)}
+header .row{gap:12px}
+header .tag{color:#a3adbe;font-size:12px;font-weight:500}
+header .source{gap:6px}
+.tabs{gap:0}.tabs button{border-radius:0;margin-left:-1px}.tabs button:first-child{border-radius:5px 0 0 5px;margin-left:0}.tabs button:last-child{border-radius:0 5px 5px 0}
+.editor{display:flex;flex-direction:column;--reserved:76px;height:calc(100dvh - var(--reserved));overflow-y:auto}
+header,footer{flex-shrink:0}
+main{display:flex;flex:1 0 auto;gap:1px;background:#111317}
+.scene{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;background:#20242b}
+.grid{background:linear-gradient(#38414d30 1px,transparent 1px) center/26px 26px,linear-gradient(90deg,#38414d30 1px,transparent 1px) center/26px 26px,radial-gradient(ellipse at center,#2b313b,#1c2027 82%)}
+.bar{padding:10px 16px;min-height:52px;background:#272b32;border-bottom:1px solid #15171a;flex-wrap:wrap}
+.bar button,.bar select{font-size:13px;padding:5px 10px}
+.bar>b{font-size:14px;font-weight:600}
+.bar .vline{height:18px;border-left:1px solid #50545e;margin:0 3px}
+.canvas{flex:1;display:flex;align-items:center;justify-content:center;position:relative;min-height:340px;isolation:isolate;overflow:hidden}
+.drawing{display:block;width:100%;height:auto;max-height:60vh;overflow:hidden;user-select:none}
+svg [data-pick]{cursor:pointer}
+svg [data-pick]:hover .outline,svg [data-pick]:focus-visible .outline{stroke:white;stroke-opacity:1}
+svg [data-pick]:hover rect.titlebox{stroke:white}
+svg text{font-family:system-ui,sans-serif}
+.corner{position:absolute;top:16px;left:18px;display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px;pointer-events:none}
+.corner svg{width:78px;height:84px}
+.legend{flex-wrap:wrap;padding:12px 18px;color:#c1c7d1;font-size:12px;gap:18px}
+.legend span,.dotlabel{display:inline-flex;align-items:center;gap:7px}
+.dot{background:var(--c);border-radius:50%;width:9px;height:9px;display:inline-block;flex-shrink:0}
+.dash{width:25px;border-top:2px dashed var(--path)}
+.ring{width:11px;height:11px;border:2px solid var(--path);border-radius:50%}
+aside{background:var(--panel);width:clamp(300px,26vw,370px);flex-shrink:0}
+.section{padding:18px 19px;border-bottom:1px solid var(--edge)}
+.section:last-child{border:0}
+.section h2{margin-bottom:10px}
+.list{display:grid;gap:6px}
+.piece{width:100%;justify-content:flex-start;padding:9px 10px;font-size:14px}
+.piece .dotlabel{font-size:13px;color:var(--c)}
+.piece svg{color:#c7cdd6;width:22px;height:18px}
+.caption{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim);margin-top:10px}
+.roles{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:9px 0}
+.roles button{justify-content:flex-start;font-size:13px;padding:9px 10px}
+.choice{width:100%;text-align:left;justify-content:flex-start;padding:9px 11px;gap:12px}
+.choice svg{width:31px;height:22px;color:var(--path)}
+.choice small{display:block;font-size:12px;line-height:1.5}
+footer{min-height:76px;gap:14px;padding:12px 22px;border-top:1px solid #3b414a;background:#24282f}
+footer>svg.icon{width:22px;height:22px;color:var(--warn)}
+footer.ready>svg.icon{color:var(--ok)}footer p{font-size:13px;color:#c4cbd6;margin-top:2px}
+footer button{flex-shrink:0}
+.switch{position:fixed;left:50%;bottom:13px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:#ecf0f6;color:#172330;border-radius:50px;padding:5px;box-shadow:0 4px 18px #0009;z-index:3;font-size:14px;white-space:nowrap}
+.switch button{background:transparent;color:inherit;border:0;padding:9px;border-radius:50%}
+.switch button:hover:enabled{background:#cbd6e5}
+.switch strong{min-width:150px;text-align:center}
+.switch span{color:#546475;font-size:12px;border-right:1px solid #bcc6d2;padding-right:12px}
+.exploded .drawing{max-height:calc(100dvh - 356px);min-height:240px}
+.tray{display:flex;justify-content:center;align-items:center;gap:14px;padding:12px 18px;border-top:1px solid var(--edge);background:#25282eee;flex-wrap:wrap}
+.tray .roles{display:flex;margin:0;flex-wrap:wrap}
+.tray .pathbtn{border-color:#8e7b40;color:var(--path)}
+.tray .splitter{border-left:1px solid #535965;height:26px;margin:0 7px}
+.exploded .legend{justify-content:center;padding:7px 12px}
+.cmp .bar{justify-content:center;gap:18px}
+.cmp .bar button{background:transparent;border:none;font-size:14px;font-weight:600;padding:5px}
+.cmp .bar button.on{color:var(--cool);text-decoration:underline;text-underline-offset:5px}
+.cmp .bar .row{gap:5px}
+.cmp .canvas{min-height:152px}
+.cmp .drawing{max-height:clamp(150px,100dvh - 540px,32vh)}
+.comparison{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px 18px;background:#24272e;flex:1}
+.option{display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:0;overflow:hidden;gap:0;border:2px solid #454c57;justify-content:space-between;background:#2b3038}
+.option .row{padding:9px 14px}
+.option .grid{display:flex;align-items:center;flex:1;min-height:116px}
+.option .drawing{max-height:18vh}
+.option small{font-size:13px;padding:9px 14px}.option .row small{padding:0}
+.option.on{border-color:var(--cool)}
+.option .radio{width:15px;height:15px;border-radius:50%;border:1px solid #b0bac8}
+.option.on .radio{border:4px solid var(--cool);background:#233649}
+.compare-title{padding:13px 18px 0;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#24272e}
+@media(max-height:800px){
+ .section{padding:12px 16px}.piece{padding:7px 10px}.section h2{margin-bottom:7px}
+ .legend{padding:8px 15px}.bar{min-height:44px;padding:7px 15px}
+ footer{min-height:63px;padding:9px 18px}.corner svg{width:57px;height:63px}
+ header{padding:8px 18px}.editor{--reserved:66px}.switch{bottom:9px}
+ .choice{padding:7px 10px}.roles button{padding:7px 9px}
+}
+@media(min-width:1600px){.drawing{max-width:1350px}}
+@media(max-width:970px){
+ header{padding:10px;gap:9px}header .tag{display:none}.corner{left:10px;top:10px}.corner svg{width:55px;height:60px}
+ .tray{gap:9px}.tray .splitter{display:none}.bar{gap:7px}.bar .vline{display:none}
+ .cmp .bar{gap:8px}.legend{gap:12px}
+}
+@media(max-width:820px){
+ main{flex-direction:column}aside{width:auto;display:grid;grid-template-columns:1fr 1fr}
+ .section{padding:13px}.section:nth-child(3){grid-column:1/-1}.section:nth-child(3) .list{grid-template-columns:1fr 1fr}
+ .canvas{min-height:320px}header .source{order:3;width:100%;justify-content:center}header .tag{display:block}
+ .corner{font-size:11px}.legend{justify-content:center}.cmp .corner{display:none}.cmp .canvas{min-height:180px}
+ .comparison{gap:8px;padding:10px}.option .row{padding:7px 9px}
+}
+@media(max-width:560px){
+ body{font-size:13px}header .tag{display:none}header .mark{width:26px}
+ header button,header select{font-size:12px;padding:7px 9px}header .row{gap:5px}
+ .canvas{min-height:260px}.corner{top:6px}.corner svg{height:50px}
+ aside{display:block}.section:nth-child(3) .list{grid-template-columns:1fr}
+ .legend{font-size:11px;gap:9px}.bar{padding:8px 10px}.bar .hint{display:none}
+ footer{padding:13px;flex-wrap:wrap}footer .space{min-width:180px}footer button{width:100%}
+ .tray .roles{display:grid;grid-template-columns:1fr 1fr}.tray{gap:8px}
+ .comparison{grid-template-columns:1fr}.option .grid{min-height:90px}
+ .switch{gap:5px}.switch strong{min-width:132px}.cmp .bar{justify-content:flex-start}.cmp .bar>b,.cmp .bar>.icon{display:none}
+ .cmp .canvas{min-height:120px}.exploded .canvas{min-height:320px}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+
+// Measurements in mm from the split Gankyil FBXs, rounded to 0.001 mm.
+// Triangle counts by connected component, centers of the right half of the
+// cord rings, tube radius and barrel profile. Only the overview uses the full arc.
+const models={"PC":{"tris":[960,240],"rings":[[0.0,0.0,-0.0],[10.542,1.13,-0.82],[20.322,4.774,-2.799],[28.599,10.676,-5.911],[35.239,18.006,-9.849],[40.595,26.056,-14.326],[45.068,34.428,-19.171],[48.968,42.921,-24.297],[52.512,51.426,-29.659],[55.855,59.878,-35.229],[59.122,68.201,-41.032],[62.408,76.181,-47.288],[65.666,83.767,-54.029],[68.844,90.914,-61.27],[71.868,97.574,-69.022],[74.646,103.703,-77.287],[77.061,109.263,-86.052],[78.961,114.225,-95.29],[80.156,118.575,-104.944],[80.408,122.321,-114.915],[79.437,125.5,-125.035],[76.947,128.191,-135.032],[72.711,130.515,-144.518],[66.885,132.589,-153.187],[59.651,134.375,-160.792],[51.163,135.813,-167.057],[41.722,136.888,-171.865],[31.658,137.628,-175.277],[21.241,138.086,-177.468],[10.652,138.322,-178.645],[0.0,138.39,-179.0]],"r":1.08,"profile":[[-6.7,1.195],[-6.34,1.55],[-5.36,1.55],[-5.12,1.34],[-4.74,1.34],[-4.5,1.65],[-0.26,1.65],[0.0,1.47],[0.26,1.65],[4.5,1.65],[4.74,1.34],[5.12,1.34],[5.36,1.55],[6.34,1.55],[6.7,1.195]]},"Mobile":{"tris":[400,40],"rings":[[-0.0,0.0,0.0],[15.582,2.632,-1.657],[28.599,10.676,-5.911],[38.051,21.972,-12.033],[45.068,34.428,-19.171],[50.774,47.177,-26.951],[55.855,59.878,-35.229],[60.765,72.237,-44.101],[65.666,83.767,-54.029],[70.38,94.308,-65.082],[74.646,103.703,-77.287],[78.086,111.82,-90.615],[80.156,118.575,-104.944],[80.094,123.977,-119.97],[76.947,128.191,-135.032],[69.976,131.583,-148.965],[59.651,134.375,-160.792],[46.541,136.395,-169.643],[31.658,137.628,-175.277],[15.96,138.228,-178.171],[0.0,138.39,-179.0]],"r":1.08,"profile":[[-6.7,1.195],[-6.34,1.55],[6.34,1.55],[6.7,1.195]]}}
+
+// Only these two examples are simulated. A new example starts with a bad proposal.
+const demo={profile:[[-7,1.36],[-6.6,1.85],[-5.6,1.85],[-5.3,1.42],[-4.7,1.42],[-4.2,2],[-.45,2],[-.23,1.7],[.23,1.7],[.45,2],[4.2,2],[4.7,1.42],[5.3,1.42],[5.6,1.85],[6.6,1.85],[7,1.36]],r:1.02}
+const colors={Cord:'#57d9dd',Clasp:'#ffa76c',Pendant:'#bea3ff',Ignore:'#9ba4af'}
+const variants={A:'X-ray',B:'Lift apart',C:'Compare paths'}
+const names={tube:'Tube',barrel:'Barrel'}
+const params=new URLSearchParams(location.search)
+let variant=Object.hasOwn(variants,params.get('variant'))?params.get('variant'):'A'
+let sample=params.get('case')==='ends',platform=params.get('mesh')==='Mobile'?'Mobile':'PC'
+const fresh=ends=>({tube:'Cord',barrel:ends?'Clasp':'Cord',loop:true,pick:null,confirmed:false})
+const examples=[fresh(false),fresh(true)],historyByCase=[[],[]]
+let state=examples[+sample],undo=historyByCase[+sample],xray=true,overlay=true
+const icons={
+ mark:'M3 3c0 6 1 11 9 13 8-2 9-7 9-13M12 16v1m3 2.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M7 3l1 3m9-3-1 3',
+ undo:'M9 5 3 10l6 5M4 10h10q6 0 6 5t-5 5h-3',
+ reset:'M4 10a8 8 0 1 1 2 8M4 4v6h6',
+ left:'M14 5 7 12l7 7M8 12h13',right:'M10 5l7 7-7 7M16 12H3',
+ alert:'M12 8v5m0 4v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+ check:'M4 12l5 5L20 6',
+ view:'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M8 12h8m-4-4v8',
+ tube:'M1 8h22M1 16h22M4 16l5-8m0 8 5-8m0 8 5-8',
+ barrel:'M4 6h16l2 3v6l-2 3H4l-2-3V9ZM6 6v12m12-12v12M12 6v12',
+ loop:'M0 12h24M12 9v6',ends:'M0 12h6m12 0h6M10 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0m8 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+ lift:'M5 8l7-5 7 5m-7-4v10M3 15l9 6 9-6',
+ eye:'M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+}
+const icon=key=>`<svg aria-hidden="true" class="icon ${key}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[key]}"/></svg>`
+const dot=role=>`<i class="dot" style="--c:${colors[role]}"></i>`
+const active=on=>`class="${on?'on':''}" aria-pressed="${!!on}"`
+const roleText=role=>`<span class="dotlabel" style="--c:${colors[role]}">${dot(role)}${role}</span>`
+const pieces=['tube','barrel']
+const roleNotes={Cord:'Can bend along the path.',Clasp:'Moves with the cord and stays rigid.',Pendant:'Hangs from the cord and stays rigid.',Ignore:'Stays untouched during fitting.'}
+const roles=()=>`<div class="roles">${Object.keys(colors).map(r=>`<button data-role="${r}" title="${roleNotes[r]}" ${active(state[state.pick]===r)} ${!state.pick?'disabled':''}>${dot(r)}${r}</button>`).join('')}</div>`
+function overview(){
+  const arc=sample?[[0,0],[35,6],[71,54],[74,119],[48,135],[4,138]]:models[platform].rings
+  const points=sign=>arc.map(([x,y])=>`${sign*x},${138-y}`).join(' ')
+  return `<div class="corner"><svg viewBox="-94 -18 188 213" aria-hidden="true">
+    <path d="M${points(-1)} M${points(1)}" fill="none" stroke="${colors[state.tube]}" stroke-width="4"/>
+    ${sample?'':`<g stroke="${colors.Pendant}" fill="#2b263c" stroke-width="3"><circle cy="169" r="23"/><circle cy="169" r="15"/><path d="M0 136v12"/></g>`}
+    <rect x="-23" y="-10" width="46" height="21" rx="3" stroke="white" stroke-width="2" fill="#202832"/>
+    <path d="M-15 0h30" stroke="${colors[state.barrel]}" stroke-width="7"/></svg>
+    <div>Back of neck<br>${sample?'Sample mesh':`Split Gankyil · ${platform}`}</div></div>`
+}
+// The two visible sides of the tube are part of ONE connected piece.
+// A candidate path never changes the tube. The cutaway exposes its actual gap.
+function drawing(mode,loop=state.loop,id='main'){
+  const separated=mode==='lift',compare=mode==='compare',solid=mode==='solid'
+  const expose=mode==='xray'||compare
+  const W=1500, scale=35, model=sample?demo:models[platform]
+  const by=separated?-106:0,ty=separated?96:0,half=model.r*scale,end=108
+  const tubeColor=colors[state.tube],barrelColor=colors[state.barrel]
+  const pick=p=>compare?'':`data-pick="${p}" role="button" tabindex="0" aria-label="Select ${names[p].toLowerCase()}, currently ${state[p]}"`
+  const outline=p=>`class="outline" fill="none" stroke="#fff" stroke-width="2.5" stroke-opacity="${!compare&&state.pick===p?1:0}"`
+  const gradient=(name,c)=>`<linearGradient id="${id}${name}" x2="0%" y2="100%">
+   <stop stop-color="#0e171e"/><stop offset=".035" stop-color="${c}"/><stop offset=".14" stop-color="#294351"/>
+   <stop offset=".33" stop-color="${c}"/><stop offset=".38" stop-color="#fff"/>
+   <stop offset=".54" stop-color="${c}"/><stop offset=".83" stop-color="#1a2530"/>
+   <stop offset=".96" stop-color="${c}"/><stop offset="1" stop-color="#20242a"/></linearGradient>`
+  const lift=separated?`<path d="M-200 -35v77M200 -35v77" stroke="#93a4b7" stroke-dasharray="5 6" stroke-width="2" opacity=".72"/>`:''
+  const cordSpans=sample?[[-W,-end],[end,W]]:[[-W,W]]
+  const tube=cordSpans.map(([a,b])=>`<g transform="translate(0 ${ty})">
+     <rect x="${a}" y="${-half}" width="${b-a}" height="${half*2}" fill="url(#${id}tube)" stroke="${tubeColor}" stroke-width="2"/>
+     <rect x="${a}" y="${-half}" width="${b-a}" height="${half*2}" fill="url(#${id}braid)"/>
+     <rect x="${a-2}" y="${-half-4}" width="${b-a+4}" height="${half*2+8}" ${outline('tube')}/>
+    </g>`).join('')
+  const profile=model.profile
+  const hull=(pad=0)=>[...profile.map(([x,r])=>[x*scale,-r*scale-pad]),...profile.toReversed().map(([x,r])=>[x*scale,r*scale+pad])].map(a=>a.join(',')).join(' ')
+  const barrel=`<g ${pick('barrel')} transform="translate(0 ${by})">
+    <polygon points="${hull()}" fill="${barrelColor}" fill-opacity="${expose ? .055 : 1}" stroke="${barrelColor}" stroke-width="2.4"/>
+    <g ${expose?`mask="url(#${id}window)"`:''}>
+    ${profile.slice(1).map(([x,r],i)=>{
+      let [a,b]=profile[i]
+      const band=`${a*scale},${-b*scale} ${x*scale},${-r*scale} ${x*scale},${r*scale} ${a*scale},${b*scale}`
+      return `<polygon points="${band}" fill="url(#${id}metal)" stroke="#17202a" stroke-opacity=".6" stroke-width="1.3"/>
+       <polygon points="${band}" fill="${b>r?'#080812':'#fff'}" opacity="${b===r?0:b>r ? .45 : .24}"/>`
+    }).join('')}</g>
+    <polygon points="${hull(4)}" ${outline('barrel')}/>
+   </g>`
+  const showLine=compare||(!solid&&overlay)||separated
+  const segment=loop?`M-1500 0H1500`:`M-1500 0H-${end} M${end} 0H1500`
+  const path=showLine?`<g transform="translate(0 ${ty})" pointer-events="none">
+    <path d="${segment}" stroke="#161a21" stroke-width="7" opacity=".85"/>
+    <path d="${segment}" stroke="var(--path)" stroke-dasharray="14 8" stroke-width="3.8"/>
+    ${loop?'':[-end,end].map(x=>`<circle cx="${x}" r="12" stroke="#14191e" stroke-width="4" fill="#ffdd72"/><circle cx="${x}" r="5" fill="#242329"/>`).join('')}
+    </g>`:''
+  function label(p,x,y,at){
+    const role=state[p],c=colors[role],isSelected=state.pick===p
+    const size=innerWidth<=560?1.5:1
+    if(size>1&&p==='tube')x=-285
+    return `<g ${pick(p)} transform="translate(${x},${y}) scale(${size})">
+      <path d="M0 0V${(at-y)/size}" stroke="${isSelected?'white':'#acbacb'}" stroke-width="1.6"/>
+      <circle cy="${(at-y)/size}" r="4" fill="white" stroke="#212934" stroke-width="1.5"/>
+      <rect class="titlebox" x="-97" y="-21" width="194" height="42" rx="7" fill="#1a1e24" stroke="${isSelected?'#fff':'#526070'}" stroke-width="${isSelected?2.4:1.3}"/>
+      <text x="0" y="6" fill="#eef3fc" text-anchor="middle" font-size="18" font-weight="550">${names[p]}<tspan fill="#97a0ab">  ·  </tspan><tspan fill="${c}">${role}</tspan></text></g>`
+  }
+  const labels=compare?'':label('barrel',0,by-(separated?107:solid?105:129),by-50)+label('tube',-336,ty+(separated?85:solid?91:112),ty+26)
+  const height=separated?496:compare?225:solid?298:398
+  return `<svg class="drawing" viewBox="-500 ${-height/2} 1000 ${height}" aria-label="${mode} view of the tube and barrel">
+    <defs>${gradient('tube',tubeColor)}${gradient('metal',barrelColor)}
+    <pattern id="${id}braid" width="12" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+      <path d="M1 0V24M5 0V24" stroke="#05111b" opacity=".32" stroke-width="2"/><path d="M8 0V24" stroke="white" opacity=".32" stroke-width="1.5"/></pattern>
+    <mask id="${id}window" maskUnits="userSpaceOnUse" x="-280" y="-90" width="560" height="180">
+      <rect x="-280" y="-90" width="560" height="180" fill="white"/>
+      <rect x="-280" y="${-half-2}" width="560" height="${half*2+4}" fill="#181818"/>
+    </mask></defs>
+    ${lift}<g ${pick('tube')}>${tube}</g>${barrel}${path}${labels}
+  </svg>`
+}
+
+
+const legend=()=>`<div class="legend"><span><i class="dash"></i>Cord path</span><span><i class="ring"></i>Path end</span><span class="space"></span>${sample?'Illustrative sample':'Necklace · '+models[platform].tris.reduce((a,b)=>a+b).toLocaleString('en-US')+' triangles'}</div>`
+const pieceButtons=()=>pieces.map((p,i)=>`<button data-pick="${p}" class="piece ${state.pick===p?'on':''}" aria-pressed="${state.pick===p}" title="${sample?'Select '+p:models[platform].tris[i]+' triangles'}">${icon(p)}${names[p]}<span class="space"></span>${roleText(state[p])}</button>`).join('')
+const pathChoices=[['Closed loop','Through the clasp'],['Two ends','Stop at the clasp']]
+function VariantA(){
+  return `<div class="scene">
+   <div class="bar">${icon('view')}<b>Scene</b><span class="vline"></span><span class="hint">Back</span><span class="space"></span>
+    <div class="tabs"><button data-xray="off" ${active(!xray)}>Solid</button><button data-xray="on" ${active(xray)}>X-ray</button></div>
+    <button data-action="overlay" ${active(overlay)}>${icon('eye')}Path</button></div>
+   <div class="canvas grid">${overview()}${drawing(xray?'xray':'normal')}</div>${legend()}
+   </div><aside>
+   <div class="section"><h2>Necklace pieces</h2><div class="list">${pieceButtons()}</div>
+     <div class="caption">${sample?'Two pieces in one mesh.':`${dot('Pendant')} Pendant / Swing · separate mesh`}</div>
+   </div>
+   <div class="section"><h2>${state.pick?names[state.pick]+' role':'Assign a role'}</h2>${roles()}
+    <p class="hint">${state.pick?roleNotes[state[state.pick]]:'Select a piece in the scene or list.'}</p></div>
+   <div class="section"><h2>Cord path</h2><div class="list">
+   ${pathChoices.map(([name,note],i)=>`<button data-loop="${1-i}" aria-pressed="${state.loop===!i}" class="choice ${state.loop===!i?'on':''}">
+     ${icon(i?'ends':'loop')}<span>${name}<small>${note}</small></span></button>`).join('')}
+   </div></div></aside>`
+}
+function VariantB(){
+  return `<div class="scene exploded">
+    <div class="bar">${icon('lift')}<b>Lift apart</b><span class="vline"></span><span class="hint">The barrel moves only in this view.</span>
+    <span class="space"></span><b>${state.loop?'Closed loop':'Two ends'}</b></div>
+    <div class="canvas grid">${overview()}${drawing('lift')}</div>
+    ${legend()}
+    <div class="tray">
+      <b>${state.pick?names[state.pick]+' role':'Pick a piece'}</b>${roles()}
+      <span class="splitter"></span><button class="pathbtn" data-loop="${state.loop?0:1}">${icon(state.loop?'ends':'loop')}${state.loop?'Split path at clasp':'Join path through clasp'}</button>
+    </div>
+   </div>`
+}
+function VariantC(){
+  return `<div class="scene cmp">
+    <div class="bar">${icon('view')}<b>Piece roles</b><span class="vline"></span>
+    ${pieces.map(p=>`<div class="row"><button data-pick="${p}" ${active(state.pick===p)}>${icon(p)}${names[p]}</button>${dot(state[p])}<select data-piece="${p}" aria-label="${names[p]} role">
+      ${Object.keys(colors).map(r=>`<option ${r===state[p]?'selected':''}>${r}</option>`).join('')}</select></div>`).join('')}</div>
+    <div class="canvas grid">${overview()}${drawing('solid')}</div>
+    <div class="compare-title"><h2>Which path follows the cord?</h2><small>Both views show the same mesh inside the barrel.</small></div>
+    <div class="comparison">
+    ${pathChoices.map(([name,note],i)=>`<button data-loop="${1-i}" aria-pressed="${state.loop===!i}" class="option ${state.loop===!i?'on':''}">
+     <div class="row"><span class="radio"></span><b>${name}</b><span class="space"></span>${state.loop===!i?'<small>Selected</small>':''}</div>
+     <div class="grid">${drawing('compare',!i,'opt'+i)}</div><small>${note}</small>
+    </button>`).join('')}</div>
+   </div>`
+}
+function status(){
+  // Exercise-specific feedback. It describes the known samples, not automatic
+  // detection or validation promised by a future fitting tool.
+  if(state.tube!=='Cord')return ['The tube needs to bend','Select the tube and mark it Cord.']
+  if(state.barrel==='Cord')return ['Two pieces would bend','Select the barrel and give the rigid fastener its own role.']
+  if(state.barrel!=='Clasp')return ['The barrel is a fastener','Mark the barrel Clasp to keep it rigid and attached to the cord.']
+  if(sample===state.loop)return [sample?'The path crosses a gap':'The path stops inside a continuous tube',
+   variant==='A'&&!xray?'Switch on X-ray to check the cord inside the barrel.':'Match the yellow path to the tube. Only the path will change.']
+  if(state.confirmed)return ['Input confirmed',`The barrel stays rigid. ${sample?'The two ends stop inside the clasp.':'The cord runs through the clasp.'} No mesh was changed.`,true]
+  return ['Check the path before confirming',sample?'The path ends where the tube ends. The clasp spans the gap.':'The path follows the tube all the way through the rigid barrel.',true]
+}
+function footer(){
+  const [title,detail,ready]=status()
+  return `<footer class="${ready?'ready':''}">${icon(ready?'check':'alert')}<div class="space" role="status"><h2>${title}</h2><p>${detail}</p></div>
+   ${state.confirmed?`<button class="primary" data-action="next">${sample?'Try Split Gankyil':'Try test necklace'}${icon('right')}</button>`:`<button class="primary" data-action="confirm" ${ready?'':'disabled'}>Confirm input</button>`}</footer>`
+}
+function PrototypeSwitcher(){
+  if(window.process?.env?.NODE_ENV==='production')return ''
+  return `<nav aria-label="Prototype variants" class="switch">
+  <button data-shift="-1" title="Previous variant (←)" aria-label="Previous variant">${icon('left')}</button>
+  <span>Prototype</span><strong>${variant} · ${variants[variant]}</strong>
+  <button data-shift="1" title="Next variant (→)" aria-label="Next variant">${icon('right')}</button></nav>`
+}
+const app=document.getElementById('app')
+function render(){
+  const scroll=app.querySelector('.editor')?.scrollTop||0
+  const old=document.activeElement
+  const focusIndex=!old?.matches(':focus-visible')?-1:[...app.querySelectorAll('button,select,[tabindex]')].indexOf(old)
+  app.innerHTML=`<div class="editor">
+    <header><div class="row">${icon('mark')}<div><h1>Check the cord path</h1><div class="tag">Necklace fitter · Scene preview</div></div></div>
+    <span class="space"></span><div class="row source">
+    <div class="tabs"><button data-sample="0" ${active(!sample)}>Split Gankyil</button><button data-sample="1" ${active(sample)}>Test necklace</button></div>
+    ${sample?'<small>Synthetic</small>':`<select id="platform" aria-label="Split Gankyil mesh"><option>PC</option><option ${platform==='Mobile'?'selected':''}>Mobile</option></select>`}</div>
+    <span class="space"></span>
+    <div class="row"><button data-action="undo" ${undo.length?'':'disabled'}>${icon('undo')}Undo</button><button data-action="reset" title="Start this example again">${icon('reset')}Reset</button></div></header>
+    <main>${({A:VariantA,B:VariantB,C:VariantC})[variant]()}</main>
+    ${footer()}</div>${PrototypeSwitcher()}`
+  app.querySelector('.editor').scrollTop=scroll
+  const focus=app.querySelectorAll('button,select,[tabindex]')[focusIndex]
+  if(focus&&old.tagName===focus.tagName)focus.focus({preventScroll:true})
+}
+function link(){
+  const url=new URL(location.href)
+  url.searchParams.set('variant',variant)
+  if(sample)url.searchParams.set('case','ends')
+  else url.searchParams.delete('case')
+  if(platform==='Mobile'&&!sample)url.searchParams.set('mesh','Mobile')
+  else url.searchParams.delete('mesh')
+  try{history.replaceState(null,'',url)}catch{location.replace(url)}
+}
+function cycle(dir){
+  const keys=Object.keys(variants)
+  variant=keys[(keys.indexOf(variant)+dir+keys.length)%keys.length]
+  link();render()
+  app.querySelector('.editor').scrollTop=0
+}
+function edit(delta){
+  if(Object.entries(delta).every(([k,v])=>state[k]===v))return
+  undo.push({...state})
+  Object.assign(state,{confirmed:false},delta)
+}
+function switchCase(ends){
+  sample=ends
+  state=examples[+sample];undo=historyByCase[+sample]
+  xray=true;overlay=true;link()
+}
+app.addEventListener('click',e=>{
+  const control=e.target.closest('button,[data-pick]')
+  if(!control||control.disabled)return
+  const d=control.dataset
+  if(d.shift)return cycle(+d.shift)
+  if(d.sample)switchCase(!!+d.sample)
+  if(d.pick)state.pick=d.pick
+  if(d.role&&state.pick)edit({[state.pick]:d.role})
+  if(d.loop){edit({loop:!!+d.loop});overlay=true;xray=true}
+  if(d.xray)xray=d.xray==='on'
+  if(d.action==='overlay')overlay=!overlay
+  if(d.action==='confirm')edit({confirmed:true})
+  if(d.action==='next')switchCase(!sample)
+  if(d.action==='undo'&&undo.length)Object.assign(state,undo.pop())
+  if(d.action==='reset'){Object.assign(state,fresh(sample));undo.length=0;overlay=xray=true}
+  render()
+  if(d.action==='next'||d.sample||d.action==='reset')app.querySelector('.editor').scrollTop=0
+  if(variant==='C'&&d.pick)app.querySelector('[data-piece="'+d.pick+'"]').focus()
+})
+app.addEventListener('change',e=>{
+  const p=e.target.dataset.piece
+  if(p){state.pick=p;edit({[p]:e.target.value})}
+  if(e.target.id==='platform'){platform=e.target.value;link()}
+  render()
+})
+document.addEventListener('keydown',e=>{
+  if(e.altKey||e.metaKey||e.ctrlKey||e.target.closest('textarea,input,select,[contenteditable]'))return
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault();cycle(e.key==='ArrowLeft'?-1:1)
+  }else if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-pick]')){
+    e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+  }
+})
+render()
+
+</script>
+</body>
+</html>
