@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Throwaway prototype. How can a creator check the cord path where the clasp hides it?
-     Three Scene view options on this page, switchable with ?variant=A, B or C.
+     Four Scene view options, switchable with ?variant=A, B, C or D. D combines the original three.
      Local browser only. No Unity code, mesh writes, stored edits or live classifier. -->
 <html lang="en">
 <head>
@@ -129,6 +129,46 @@ footer button{flex-shrink:0}
  .switch{gap:5px}.switch strong{min-width:132px}.cmp .bar{justify-content:flex-start}.cmp .bar>b,.cmp .bar>.icon{display:none}
  .cmp .canvas{min-height:120px}.exploded .canvas{min-height:320px}
 }
+.hybrid .bar{gap:12px}
+.hybrid [data-action="explode"]{font-size:14px;font-weight:600;min-width:116px}
+.hybrid .assign{margin-left:auto;display:flex;align-items:center;gap:14px}
+.hybrid .roles{display:flex;gap:6px;margin:0}
+.hybrid .roles button{padding:6px 12px}
+.hybrid .canvas{min-height:205px;flex:1.5}
+.hybrid .canvas .drawing{max-height:clamp(205px,84dvh - 369px,39vh)}
+.hybrid .compare-title{padding:11px 18px 0}
+.hybrid .legend{padding:0}
+.hybrid .option .drawing{max-height:16vh}
+.hybrid .option .grid{min-height:97px}
+.hybrid .option>small{padding:6px 14px}
+.hybrid .option .row{min-height:39px}
+.hybrid .option.on small{color:#d5eaff}
+@media(max-width:970px){
+  .hybrid .bar .hint{display:none}
+  .hybrid .bar{gap:8px}
+  .hybrid .roles button{padding:6px 9px}
+}
+@media(max-width:720px){
+  .hybrid .bar .hint{display:inline}
+  .hybrid .assign{width:100%;gap:6px;flex-wrap:wrap}
+  .hybrid .roles{flex:1;gap:4px}
+  .hybrid .roles button{padding:6px;flex:1;justify-content:center;font-size:12px;gap:5px}
+  .hybrid .corner{display:none}
+  .hybrid .canvas{min-height:165px}
+  .hybrid .option .row{font-size:13px;padding:6px}
+  .hybrid .option .row small{display:none}
+  .hybrid .compare-title{padding:10px 11px 0}
+}
+@media(max-width:560px){
+  .hybrid .assign b{width:100%;font-size:12px}
+  .hybrid .roles button{padding:5px 3px}
+  .hybrid .canvas{min-height:142px}
+  .hybrid .comparison{gap:7px}
+  .hybrid .option .row{min-height:31px;padding:5px 9px}
+  .hybrid .option .grid{min-height:65px}
+  .hybrid .option>small{padding:4px 10px}
+  .hybrid .legend{display:none}
+}
 </style>
 </head>
 <body>
@@ -143,14 +183,14 @@ const models={"PC":{"tris":[960,240],"rings":[[0.0,0.0,-0.0],[10.542,1.13,-0.82]
 // Only these two examples are simulated. A new example starts with a bad proposal.
 const demo={profile:[[-7,1.36],[-6.6,1.85],[-5.6,1.85],[-5.3,1.42],[-4.7,1.42],[-4.2,2],[-.45,2],[-.23,1.7],[.23,1.7],[.45,2],[4.2,2],[4.7,1.42],[5.3,1.42],[5.6,1.85],[6.6,1.85],[7,1.36]],r:1.02}
 const colors={Cord:'#57d9dd',Clasp:'#ffa76c',Pendant:'#bea3ff',Ignore:'#9ba4af'}
-const variants={A:'X-ray',B:'Lift apart',C:'Compare paths'}
+const variants={A:'X-ray',B:'Lift apart',C:'Compare paths',D:'Inspect & compare'}
 const names={tube:'Tube',barrel:'Barrel'}
 const params=new URLSearchParams(location.search)
-let variant=Object.hasOwn(variants,params.get('variant'))?params.get('variant'):'A'
+let variant=Object.hasOwn(variants,params.get('variant'))?params.get('variant'):'D'
 let sample=params.get('case')==='ends',platform=params.get('mesh')==='Mobile'?'Mobile':'PC'
 const fresh=ends=>({tube:'Cord',barrel:ends?'Clasp':'Cord',loop:true,pick:null,confirmed:false})
 const examples=[fresh(false),fresh(true)],historyByCase=[[],[]]
-let state=examples[+sample],undo=historyByCase[+sample],xray=true,overlay=true
+let state=examples[+sample],undo=historyByCase[+sample],xray=true,overlay=true,explode=false
 const icons={
  mark:'M3 3c0 6 1 11 9 13 8-2 9-7 9-13M12 16v1m3 2.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M7 3l1 3m9-3-1 3',
  undo:'M9 5 3 10l6 5M4 10h10q6 0 6 5t-5 5h-3',
@@ -185,10 +225,11 @@ function overview(){
 // The two visible sides of the tube are part of ONE connected piece.
 // A candidate path never changes the tube. The cutaway exposes its actual gap.
 function drawing(mode,loop=state.loop,id='main'){
-  const separated=mode==='lift',compare=mode==='compare',solid=mode==='solid'
-  const expose=mode==='xray'||compare
+  const inspect=mode==='inspect'
+  const separated=mode==='lift'||(inspect&&explode),compare=mode==='compare',solid=mode==='solid'
+  const expose=mode==='xray'||compare||(inspect&&!explode)
   const W=1500, scale=35, model=sample?demo:models[platform]
-  const by=separated?-106:0,ty=separated?96:0,half=model.r*scale,end=108
+  const ty=inspect?44:separated?96:0, by=inspect?(explode?-113:ty):separated?-106:0,half=model.r*scale,end=108
   const tubeColor=colors[state.tube],barrelColor=colors[state.barrel]
   const pick=p=>compare?'':`data-pick="${p}" role="button" tabindex="0" aria-label="Select ${names[p].toLowerCase()}, currently ${state[p]}"`
   const outline=p=>`class="outline" fill="none" stroke="#fff" stroke-width="2.5" stroke-opacity="${!compare&&state.pick===p?1:0}"`
@@ -197,7 +238,7 @@ function drawing(mode,loop=state.loop,id='main'){
    <stop offset=".33" stop-color="${c}"/><stop offset=".38" stop-color="#fff"/>
    <stop offset=".54" stop-color="${c}"/><stop offset=".83" stop-color="#1a2530"/>
    <stop offset=".96" stop-color="${c}"/><stop offset="1" stop-color="#20242a"/></linearGradient>`
-  const lift=separated?`<path d="M-200 -35v77M200 -35v77" stroke="#93a4b7" stroke-dasharray="5 6" stroke-width="2" opacity=".72"/>`:''
+  const lift=inspect&&explode?`<path d="M-200 -48V0M200 -48V0" stroke="#9cadbf" stroke-dasharray="5 5" stroke-width="2"/>`:separated?`<path d="M-200 -35v77M200 -35v77" stroke="#93a4b7" stroke-dasharray="5 6" stroke-width="2" opacity=".72"/>`:''
   const cordSpans=sample?[[-W,-end],[end,W]]:[[-W,W]]
   const tube=cordSpans.map(([a,b])=>`<g transform="translate(0 ${ty})">
      <rect x="${a}" y="${-half}" width="${b-a}" height="${half*2}" fill="url(#${id}tube)" stroke="${tubeColor}" stroke-width="2"/>
@@ -217,7 +258,7 @@ function drawing(mode,loop=state.loop,id='main'){
     }).join('')}</g>
     <polygon points="${hull(4)}" ${outline('barrel')}/>
    </g>`
-  const showLine=compare||(!solid&&overlay)||separated
+  const showLine=inspect||compare||(!solid&&overlay)||separated
   const segment=loop?`M-1500 0H1500`:`M-1500 0H-${end} M${end} 0H1500`
   const path=showLine?`<g transform="translate(0 ${ty})" pointer-events="none">
     <path d="${segment}" stroke="#161a21" stroke-width="7" opacity=".85"/>
@@ -226,16 +267,19 @@ function drawing(mode,loop=state.loop,id='main'){
     </g>`:''
   function label(p,x,y,at){
     const role=state[p],c=colors[role],isSelected=state.pick===p
-    const size=innerWidth<=560?1.5:1
-    if(size>1&&p==='tube')x=-285
+    const size=inspect?(innerWidth<=560?1.48:1.12):innerWidth<=560?1.5:1
+    if(size>1&&p==='tube')x=inspect?-320:-285
+    const dx=inspect&&explode&&p==='barrel'?(174-x)/size:0
     return `<g ${pick(p)} transform="translate(${x},${y}) scale(${size})">
-      <path d="M0 0V${(at-y)/size}" stroke="${isSelected?'white':'#acbacb'}" stroke-width="1.6"/>
-      <circle cy="${(at-y)/size}" r="4" fill="white" stroke="#212934" stroke-width="1.5"/>
+      <path fill="none" d="M0 0H${dx}V${(at-y)/size}" stroke="${isSelected?'white':'#acbacb'}" stroke-width="1.6"/>
+      <circle cx="${dx}" cy="${(at-y)/size}" r="4" fill="white" stroke="#212934" stroke-width="1.5"/>
       <rect class="titlebox" x="-97" y="-21" width="194" height="42" rx="7" fill="#1a1e24" stroke="${isSelected?'#fff':'#526070'}" stroke-width="${isSelected?2.4:1.3}"/>
       <text x="0" y="6" fill="#eef3fc" text-anchor="middle" font-size="18" font-weight="550">${names[p]}<tspan fill="#97a0ab">  ·  </tspan><tspan fill="${c}">${role}</tspan></text></g>`
   }
-  const labels=compare?'':label('barrel',0,by-(separated?107:solid?105:129),by-50)+label('tube',-336,ty+(separated?85:solid?91:112),ty+26)
-  const height=separated?496:compare?225:solid?298:398
+  const labels=inspect
+    ?(explode?label('barrel',innerWidth<=560?339:366,by-25,by-4):label('barrel',0,by-124,by-48))+label('tube',-344,ty+93,ty+28)
+    :compare?'':label('barrel',0,by-(separated?107:solid?105:129),by-50)+label('tube',-336,ty+(separated?85:solid?91:112),ty+26)
+  const height=inspect?388:separated?496:compare?225:solid?298:398
   return `<svg class="drawing" viewBox="-500 ${-height/2} 1000 ${height}" aria-label="${mode} view of the tube and barrel">
     <defs>${gradient('tube',tubeColor)}${gradient('metal',barrelColor)}
     <pattern id="${id}braid" width="12" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
@@ -288,11 +332,28 @@ function VariantC(){
       ${Object.keys(colors).map(r=>`<option ${r===state[p]?'selected':''}>${r}</option>`).join('')}</select></div>`).join('')}</div>
     <div class="canvas grid">${overview()}${drawing('solid')}</div>
     <div class="compare-title"><h2>Which path follows the cord?</h2><small>Both views show the same mesh inside the barrel.</small></div>
-    <div class="comparison">
-    ${pathChoices.map(([name,note],i)=>`<button data-loop="${1-i}" aria-pressed="${state.loop===!i}" class="option ${state.loop===!i?'on':''}">
+    ${pathComparison(pathChoices)}
+   </div>`
+}
+function pathComparison(choices){
+  return `<div class="comparison">
+    ${choices.map(([name,note],i)=>`<button data-loop="${1-i}" aria-pressed="${state.loop===!i}" class="option ${state.loop===!i?'on':''}">
      <div class="row"><span class="radio"></span><b>${name}</b><span class="space"></span>${state.loop===!i?'<small>Selected</small>':''}</div>
      <div class="grid">${drawing('compare',!i,'opt'+i)}</div><small>${note}</small>
-    </button>`).join('')}</div>
+    </button>`).join('')}</div>`
+}
+function VariantD(){
+  return `<div class="scene hybrid">
+    <div class="bar">
+      <button data-action="explode" ${active(explode)} title="Lift the barrel off the cord in the preview">${icon('lift')}Explode</button>
+      <span class="hint">${explode?'Barrel lifted for inspection':'X-ray through barrel'}</span>
+      <div class="assign"><b>${state.pick?names[state.pick]+' role':'Pick a piece'}</b>${roles()}</div>
+    </div>
+    <div class="canvas grid">${overview()}${drawing('inspect')}</div>
+    <div class="compare-title"><h2>Which path follows the cord?</h2>
+      <div class="legend"><span><i class="dash"></i>Cord path</span><span><i class="ring"></i>Path end</span></div>
+    </div>
+    ${pathComparison([['Join path through clasp','Closed loop'],['Split path at clasp','Two ends']])}
    </div>`
 }
 function status(){
@@ -330,7 +391,7 @@ function render(){
     ${sample?'<small>Synthetic</small>':`<select id="platform" aria-label="Split Gankyil mesh"><option>PC</option><option ${platform==='Mobile'?'selected':''}>Mobile</option></select>`}</div>
     <span class="space"></span>
     <div class="row"><button data-action="undo" ${undo.length?'':'disabled'}>${icon('undo')}Undo</button><button data-action="reset" title="Start this example again">${icon('reset')}Reset</button></div></header>
-    <main>${({A:VariantA,B:VariantB,C:VariantC})[variant]()}</main>
+    <main>${({A:VariantA,B:VariantB,C:VariantC,D:VariantD})[variant]()}</main>
     ${footer()}</div>${PrototypeSwitcher()}`
   app.querySelector('.editor').scrollTop=scroll
   const focus=app.querySelectorAll('button,select,[tabindex]')[focusIndex]
@@ -372,11 +433,17 @@ app.addEventListener('click',e=>{
   if(d.loop){edit({loop:!!+d.loop});overlay=true;xray=true}
   if(d.xray)xray=d.xray==='on'
   if(d.action==='overlay')overlay=!overlay
+  if(d.action==='explode')explode=!explode
   if(d.action==='confirm')edit({confirmed:true})
   if(d.action==='next')switchCase(!sample)
   if(d.action==='undo'&&undo.length)Object.assign(state,undo.pop())
-  if(d.action==='reset'){Object.assign(state,fresh(sample));undo.length=0;overlay=xray=true}
+  if(d.action==='reset'){Object.assign(state,fresh(sample));undo.length=0;overlay=xray=true;explode=false}
   render()
+  if(d.action==='explode'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const barrel=app.querySelector('.canvas [data-pick="barrel"]')
+    const offset=barrel.transform.baseVal[0].matrix.f
+    barrel.animate([{transform:'translateY('+(explode?44:-113)+'px)'},{transform:'translateY('+offset+'px)'}],{duration:180,easing:'ease-out'})
+  }
   if(d.action==='next'||d.sample||d.action==='reset')app.querySelector('.editor').scrollTop=0
   if(variant==='C'&&d.pick)app.querySelector('[data-piece="'+d.pick+'"]').focus()
 })
