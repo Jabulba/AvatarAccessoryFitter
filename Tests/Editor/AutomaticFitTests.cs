@@ -561,6 +561,39 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ARearPatchInAnOffCenterClaspGapCannotSupportTheTube()
+        {
+            var center = fitter.CordPath[36];
+            tube.triangles = tube.triangles.Where((_, i) => i / 48 < 34 || i / 48 >= 38).ToArray();
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = center;
+            clasp.transform.localRotation = Quaternion.AngleAxis(135, Vector3.up);
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            body.transform.position = Vector3.forward;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var free = fitter.PreviewAutomaticFit();
+            // Looking towards the back, this patch projects strictly between
+            // the rims (x = 48.7 and 63.5 mm). Only the clasp spans it.
+            body.transform.position = Vector3.zero;
+            support.vertices = new[]
+            {
+                new Vector3(.055f, -.01f, -.1f), new Vector3(.055f, .01f, -.1f),
+                new Vector3(.058f, .01f, -.1f), new Vector3(.058f, -.01f, -.1f)
+            };
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path, Is.EqualTo(free.Path));
+            Assert.That(fit.Clasp.Vertices, Is.EqualTo(free.Clasp.Vertices));
+            Assert.That(Vector3.Distance(fit.Path[0], fit.Path[^1]), Is.EqualTo(.020884f).Within(.0001f));
+        }
+
+        [Test]
         public void ASplitClaspCarriesEachRealRimWithItAndLeavesTheGapOpen()
         {
             var full = tube.triangles;

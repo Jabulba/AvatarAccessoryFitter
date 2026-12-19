@@ -151,7 +151,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 int locked = Index(Front);
                 bool frontGap = open && (locked == 0 || locked == path.Length - 1);
                 bool Locked(int i) => i == locked || frontGap && (i == 0 || i == path.Length - 1);
-                ClearSides(result, Locked);
+                ClearSides(result, Locked, open);
                 Conform(result, radii, clearance, Locked, Index(RightShoulder), Index(LeftShoulder), open);
             }
             return result;
@@ -160,57 +160,97 @@ namespace Jabulba.AvatarAccessoryFitter
             // number of rings or any extra guides on that side.
             void FitArc(int start, int end, int step, Vector3 mid, Vector3 shoulder, Vector3 outwards)
             {
-                int count = (step * (end - start) + path.Length) % path.Length;
-                if (count == 0)
-                {
-                    // A shoulder can be the rim itself. No tube lies
-                    // between the two marks to sample or smooth.
-                    result[start] = mid;
-                    return;
-                }
-                int At(int i) => (start + step * i + path.Length) % path.Length;
-                var length = new float[count + 1];
-                for (int i = 1; i <= count; i++)
-                    length[i] = length[i - 1] + Vector3.Distance(path[At(i - 1)], path[At(i)]);
-
                 var delta = shoulder - mid;
-                // Sample at a fixed spacing in angle so that the bending
-                // penalty is independent of guides and mesh tessellation.
-                var curve = new Vector3[Samples + 1];
-                var contact = new Vector3[Samples + 1];
-                var axes = new Vector3[Samples + 1];
-                int span = 1;
-                for (int i = 0; i <= Samples; i++)
+                Vector3 Point(float fraction)
                 {
-                    float angle = Mathf.PI * .5f * i / Samples;
+                    float angle = Mathf.PI * .5f * fraction;
                     float s = Mathf.Sin(angle);
-                    // Horizontal tangents at both the bottom of the U and
-                    // the shoulder crest. The support can lift either side.
-                    var point = mid + right * (s * Vector3.Dot(right, delta))
+                    return mid + right * (s * Vector3.Dot(right, delta))
                         + Vector3.up * (s * s * delta.y)
                         + forward * ((1 - Mathf.Cos(angle)) * Vector3.Dot(forward, delta));
-                    var axis = s > .8f ? Vector3.up : outwards;
-                    float distance = length[count] * ((float)i / Samples);
-                    while (span < count && length[span] < distance) span++;
-                    float t = Mathf.InverseLerp(length[span - 1], length[span], distance);
-                    float radius = Mathf.Lerp(radii[At(span - 1)], radii[At(span)], t);
-                    contact[i] = Support(point, axis, radius + clearance) ?? point;
-                    curve[i] = point;
-                    axes[i] = axis;
                 }
-                Smooth(curve, contact, axes, outwards);
-                for (int i = 0; i <= count; i++)
+
+                if (open && step * (end - start) < 0)
                 {
-                    float sample = length[i] / length[count] * Samples;
-                    int left = Mathf.Min(Samples - 1, (int)sample);
-                    result[At(i)] = Vector3.Lerp(curve[left], curve[left + 1], sample - left);
+                    // The clasp interrupts this quadrant between marks.
+                    // Reserve a chord for its fixed opening and distribute
+                    // the remaining angle by the lengths of real tubing.
+                    int near = step > 0 ? path.Length - 1 : 0;
+                    int far = step > 0 ? 0 : path.Length - 1;
+                    float Length(int a, int b)
+                    {
+                        float length = 0;
+                        for (int i = a; i != b; i += step)
+                            length += Vector3.Distance(path[i], path[i + step]);
+                        return length;
+                    }
+                    float first = Length(start, near), second = Length(far, end);
+                    float share = first + second == 0 ? .5f : first / (first + second);
+                    float gap = Vector3.Distance(path[near], path[far]);
+                    float low = 0, high = 1;
+                    for (int i = 0; i < 20; i++)
+                    {
+                        float width = (low + high) * .5f;
+                        float a = (1 - width) * share;
+                        if (Vector3.Distance(Point(a), Point(a + width)) < gap) low = width;
+                        else high = width;
+                    }
+                    float from = (1 - high) * share;
+                    FitSpan(start, near, 0, from);
+                    FitSpan(far, end, from + high, 1);
+                }
+                else FitSpan(start, end, 0, 1);
+
+                void FitSpan(int a, int b, float from, float to)
+                {
+                    int count = (step * (b - a) + path.Length) % path.Length;
+                    if (count == 0)
+                    {
+                        // A shoulder can be the rim itself.
+                        result[a] = Point(from);
+                        return;
+                    }
+                    int At(int i) => (a + step * i + path.Length) % path.Length;
+                    var length = new float[count + 1];
+                    for (int i = 1; i <= count; i++)
+                        length[i] = length[i - 1] + Vector3.Distance(path[At(i - 1)], path[At(i)]);
+
+                    // Sample at a fixed spacing in angle so that the bending
+                    // penalty is independent of guides and mesh tessellation.
+                    var curve = new Vector3[Samples + 1];
+                    var contact = new Vector3[Samples + 1];
+                    var axes = new Vector3[Samples + 1];
+                    int span = 1;
+                    for (int i = 0; i <= Samples; i++)
+                    {
+                        float fraction = Mathf.Lerp(from, to, (float)i / Samples);
+                        var point = Point(fraction);
+                        var axis = Mathf.Sin(Mathf.PI * .5f * fraction) > .8f ? Vector3.up : outwards;
+                        float distance = length[count] * ((float)i / Samples);
+                        while (span < count && length[span] < distance) span++;
+                        float t = Mathf.InverseLerp(length[span - 1], length[span], distance);
+                        float radius = Mathf.Lerp(radii[At(span - 1)], radii[At(span)], t);
+                        contact[i] = Support(point, axis, radius + clearance) ?? point;
+                        curve[i] = point;
+                        axes[i] = axis;
+                    }
+                    Smooth(curve, contact, axes, outwards, from == 0, to == 1);
+                    for (int i = 0; i <= count; i++)
+                    {
+                        float sample = length[i] / length[count] * Samples;
+                        int left = Mathf.Min(Samples - 1, (int)sample);
+                        result[At(i)] = Vector3.Lerp(curve[left], curve[left + 1], sample - left);
+                    }
                 }
             }
         }
 
+        static int Neighbor(int i, int count, bool open) =>
+            open ? Mathf.Clamp(i, 0, count - 1) : (i + count) % count;
+
         // Check the transition between depth and vertical supports. Neither
         // direction alone sees a wide neck running through the shoulder mark.
-        void ClearSides(Vector3[] curve, System.Func<int, bool> locked)
+        void ClearSides(Vector3[] curve, System.Func<int, bool> locked, bool open)
         {
             int n = curve.Length;
             var shifts = new float[n];
@@ -230,7 +270,7 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int i = 0; i < n; i++)
             {
                 if (locked(i) || Mathf.Abs(Vector3.Dot(curve[i] - center, right)) < reach * .2f) continue;
-                float mean = (shifts[(i + n - 1) % n] + shifts[(i + 1) % n]) * .5f;
+                float mean = (shifts[Neighbor(i - 1, n, open)] + shifts[Neighbor(i + 1, n, open)]) * .5f;
                 shifts[i] = Mathf.Max(shifts[i], mean);
             }
             for (int i = 0; i < n; i++)
@@ -288,8 +328,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     if (locked(i) || ((i == rightShoulder || i == leftShoulder) && weights[i] == 0)) continue;
                     var shift = changes[i] * .375f
-                        + (changes[(i + n - 1) % n] + changes[(i + 1) % n]) * .25f
-                        + (changes[(i + n - 2) % n] + changes[(i + 2) % n]) * .0625f;
+                        + (changes[Neighbor(i - 1, n, open)] + changes[Neighbor(i + 1, n, open)]) * .25f
+                        + (changes[Neighbor(i - 2, n, open)] + changes[Neighbor(i + 2, n, open)]) * .0625f;
                     curve[i] = nominal[i] + Vector3.ClampMagnitude(curve[i] + shift - nominal[i], reach * .25f);
                 }
             }
@@ -297,7 +337,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // Minimise changes in tangent (squared second differences) subject
         // to contact. Reflect the curve at the ends for horizontal tangents.
-        void Smooth(Vector3[] curve, Vector3[] contact, Vector3[] axes, Vector3 outwards)
+        void Smooth(Vector3[] curve, Vector3[] contact, Vector3[] axes, Vector3 outwards, bool atMid, bool atShoulder)
         {
             var shoulder = curve[Samples];
             float crest = Mathf.Max(curve[0].y, shoulder.y);
@@ -310,8 +350,9 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int pass = 0; pass < 160; pass++)
             for (int i = 1; i < Samples; i++)
             {
-                var prev = i == 1 ? curve[1] : curve[i - 2];
-                var next = i == Samples - 1 ? Vector3.Reflect(curve[i] - shoulder, forward) + shoulder : curve[i + 2];
+                var prev = i == 1 ? (atMid ? curve[1] : 2 * curve[0] - curve[1]) : curve[i - 2];
+                var next = i == Samples - 1 ? (atShoulder ? Vector3.Reflect(curve[i] - shoulder, forward) + shoulder
+                    : 2 * shoulder - curve[i]) : curve[i + 2];
                 var smooth = (4 * (curve[i - 1] + curve[i + 1]) - prev - next) / 6;
                 var bridge = curve[i] + Vector3.ProjectOnPlane(smooth - curve[i], right);
                 float lift = Vector3.Dot(contact[i] - bridge, axes[i]);
