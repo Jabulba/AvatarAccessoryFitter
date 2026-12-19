@@ -204,6 +204,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
+        [SerializeField] internal string generatedFile, necklaceName;
         [SerializeField] internal float requestedClearanceMm;
         [SerializeField] internal bool overrideClaspClearance, overridePendantClearance;
         [SerializeField] internal float claspClearanceMm, pendantClearanceMm;
@@ -217,6 +218,11 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal PieceAssignment[] pieces;
         [SerializeField] internal ClaspPathChoice claspPath;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
+
+        // Bind deletion to the exact standalone mesh written by Bake. A GUID
+        // alone survives replacing the asset while keeping its .meta file.
+        internal static string FileStamp(string guid, string path) =>
+            guid + "/" + Hash128.Compute(System.IO.File.ReadAllBytes(path));
 
         public Mesh Mesh => setup.Mesh;
         public string MeshGuid => meshGuid;
@@ -302,6 +308,8 @@ namespace Jabulba.AvatarAccessoryFitter
         FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview) => new()
         {
             meshGuid = meshGuid,
+            necklaceName = necklace.name,
+            generatedFile = FitVersion.FileStamp(meshGuid, AssetDatabase.GUIDToAssetPath(meshGuid)),
             setup = CaptureSetup(owner, preview),
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,

@@ -104,6 +104,14 @@ Select the same necklace in its saved scene. Under **Retained fits**, choose **S
 
 **Restore Original** returns the necklace to its setup before the first bake, including its original mesh, adjustments, placement and prefab overrides. Later edits to unrelated properties remain in place. If a placement, scale, slider or explicit prefab override has changed, review the affected properties. A missing or unfamiliar mesh also requires confirmation. **Cancel** keeps your edits. **Proceed** restores the saved overrides and keeps inherited fields linked to the current prefab. If a part has changed parents, put it back under its saved parent first so the local coordinates apply correctly. Undo or redo the change in one step. Both actions keep the retained fits and generated files.
 
+### Manage generated meshes
+
+Choose **Manage Generated Meshes** for a project snapshot. Refresh it after changing assignments. Each row names the necklace and retained version. **Active** means the fitter verified that version on its own loaded renderer. Live assignments include inactive objects, unsaved scenes and the open Prefab Mode contents. Saved dependencies under `Assets` are listed separately. For example, a scene can still depend indirectly on a mesh through a prefab even if the instance overrides the mesh.
+
+Choose **Select for deletion** on a verified generated mesh. **Cancel** keeps the file and references. **Delete Anyway** permanently removes the file, including when a necklace still wears it. Check other fields, packages, files outside the scan and code that loads assets. Even an empty report cannot rule out lost Undo or Redo. The fitter rechecks the selection before deleting. It protects original setups, mixed asset files and files it cannot match to the original bake, including versions saved before this check was available.
+
+A deleted fit remains listed as missing. Check the reported broken references and open affected scenes to inspect their objects. Select the original necklace and choose **Restore Original** to recover its pre-fit setup. Review the missing assignment warning before proceeding. Other objects that shared the deleted mesh need their own repairs.
+
 ## Editor tests
 
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.
