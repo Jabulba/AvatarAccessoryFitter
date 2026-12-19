@@ -375,5 +375,25 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(gap, Is.GreaterThanOrEqualTo(.001f));
             Assert.That(Vector3.Dot(fit.Path[24] - hit, normal), Is.EqualTo(.00208f).Within(.0001f));
         }
+
+        [Test]
+        public void GrazingASeamDoesNotExtendItsPlanePastTheOuterEdge()
+        {
+            // A narrow fold rises from the chest towards the front of the cord.
+            // Its tip is 20 micrometres off the locked projection line.
+            var points = support.vertices.ToList();
+            points.AddRange(new[]
+            {
+                new Vector3(-.00002f, -.01f, .115f), new Vector3(.00002f, -.01f, .128f),
+                new Vector3(.00002f, .01f, .128f), new Vector3(-.00002f, .01f, .115f)
+            });
+            support.vertices = points.ToArray();
+            support.triangles = support.triangles.Concat(new[] { 4, 5, 6, 4, 6, 7 }).ToArray();
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.PreviewAutomaticFit().Path;
+            Assert.That(path[0].z, Is.EqualTo(.13008f).Within(.0001f));
+            Assert.That(path.Max(p => p.z), Is.LessThan(.1302f));
+        }
     }
 }

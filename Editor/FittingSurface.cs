@@ -89,10 +89,10 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool TryGetOutermostPoint(Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity) =>
             TryGetOutermostPoint(outward, out point, out _, maxDistance);
 
-        internal bool TryGetOutermostPoint(Ray outward, out Vector3 point, out Vector3 normal, float maxDistance)
+        internal bool TryGetOutermostPoint(Ray outward, out Vector3 point, out FittingSurfaceTriangle support, float maxDistance)
         {
             var triangles = Triangles;
-            normal = default;
+            support = default;
             float farthest = -1;
             for (int i = 0; i < triangles.Count; i++)
             {
@@ -113,7 +113,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (distance >= 0 && distance <= maxDistance && distance > farthest)
                 {
                     farthest = distance;
-                    normal = face.Normal;
+                    support = face;
                 }
             }
             point = farthest >= 0 ? outward.GetPoint(farthest) : default;

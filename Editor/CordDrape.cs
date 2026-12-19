@@ -37,11 +37,21 @@ namespace Jabulba.AvatarAccessoryFitter
             if (vertical) origin -= direction * reach;
             float range = reach * (vertical ? 1.5f : 2f);
             if (!surface.TryGetOutermostPoint(new Ray(origin, direction),
-                    out var hit, out var normal, range)) return null;
+                    out var hit, out var face, range)) return null;
             // Convert the full perpendicular radius and gap into travel
             // along the projection ray, including on steep support.
-            float incidence = Mathf.Abs(Vector3.Dot(normal, direction));
-            return incidence > 0 ? hit + direction * (offset / incidence) : null;
+            float incidence = Mathf.Abs(Vector3.Dot(face.Normal, direction));
+            if (incidence == 0) return null;
+            // At grazing incidence, extending the supporting plane beyond
+            // the triangle can put the cord metres past a millimetre seam.
+            float travel = offset / incidence;
+            if (travel > 0)
+            {
+                float extent = Mathf.Max(Vector3.Dot(face.A - hit, direction),
+                    Mathf.Max(Vector3.Dot(face.B - hit, direction), Vector3.Dot(face.C - hit, direction)));
+                travel = Mathf.Min(travel, extent + offset);
+            }
+            return hit + direction * travel;
         }
 
         Vector3 Shoulder(Vector3 mark, float offset)
