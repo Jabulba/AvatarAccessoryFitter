@@ -242,7 +242,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!AssetDatabase.IsValidFolder(Output + "/Editor")) AssetDatabase.CreateFolder(Output, "Editor");
             var owner = MeshOwner;
             var existing = For(cord);
-            var original = existing ? existing.original : CaptureSetup(owner, preview);
+            var before = CaptureSetup(owner, preview);
+            var original = existing ? existing.original : before;
+            var prior = existing ? existing.versions.Select(v => v.Setup).ToArray() : null;
             string assetPath = AssetDatabase.GenerateUniqueAssetPath(Output + "/Cord.asset");
             AssetDatabase.CreateAsset(mesh, assetPath);
             if (!AssetDatabase.Contains(mesh)) throw new InvalidOperationException("Check the generated mesh folder is writable.");
@@ -294,6 +296,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 else
                 {
+                    record.original = original.WithMissingPlacements(before);
+                    for (int i = 0; i < prior.Length; i++)
+                        record.versions[i].setup = prior[i].WithMissingPlacements(before);
                     EditorUtility.SetDirty(record);
                     AssetDatabase.SaveAssetIfDirty(record);
                 }
@@ -307,7 +312,12 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 Undo.FlushUndoRecordObjects();
                 Undo.RevertAllDownToGroup(group);
-                if (existing) record.versions.Remove(version);
+                if (existing)
+                {
+                    record.versions.Remove(version);
+                    record.original = original;
+                    for (int i = 0; i < prior.Length; i++) record.versions[i].setup = prior[i];
+                }
                 else if (AssetDatabase.Contains(record)) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(record));
                 else DestroyImmediate(record);
                 throw;
