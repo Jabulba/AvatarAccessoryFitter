@@ -96,6 +96,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var selected = (GameObject)EditorGUILayout.ObjectField("Necklace", fitter.Necklace, typeof(GameObject), true);
             if (selected != fitter.Necklace && !EditorUtility.IsPersistent(selected)) Select(selected);
             DrawHistoryControls();
+            DrawGeneratedMeshes();
             DrawPieceControls();
             DrawClaspInspection();
             if (fitter.CordRenderer) DrawPathControls();
