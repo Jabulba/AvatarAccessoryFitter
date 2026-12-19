@@ -45,6 +45,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] Vector3 localPosition, localScale;
         [SerializeField] Quaternion localRotation;
 
+        internal string TransformId => id;
         public Transform Transform => NecklaceHistory.Resolve<Transform>(id);
         public Vector3 LocalPosition => localPosition;
         public Quaternion LocalRotation => localRotation;
@@ -63,6 +64,7 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed class CordSetup
     {
         [SerializeReference] Placement pendant, pivot, clasp;
+        [SerializeField] Placement[] candidates;
         [SerializeField] Mesh mesh;
         [SerializeField] Bounds localBounds;
         [SerializeField] SetupOverride[] overrides;
@@ -90,8 +92,19 @@ namespace Jabulba.AvatarAccessoryFitter
 
         string[] Paths(string id) => overrides.Where(o => o.targetId == id).Select(o => o.Path).ToArray();
 
+        internal IEnumerable<(string label, Placement part)> ActiveParts()
+        {
+            if (pendant != null) yield return ("Pendant", pendant);
+            if (pivot != null) yield return ("Swing pivot", pivot);
+            if (clasp != null) yield return ("Clasp", clasp);
+        }
+
+        internal Placement PlacementFor(string id) =>
+            ActiveParts().Select(pair => pair.part).FirstOrDefault(p => p.TransformId == id) ??
+            candidates?.FirstOrDefault(p => p.TransformId == id);
+
         internal CordSetup(GameObject root, Renderer cord, Component owner, Transform pendantRoot = null,
-            Transform swingPivot = null, Transform claspRoot = null)
+            Transform swingPivot = null, Transform claspRoot = null, IEnumerable<Transform> external = null)
         {
             mesh = NecklaceFitter.SharedMesh(cord);
             localBounds = cord.localBounds;
@@ -109,6 +122,9 @@ namespace Jabulba.AvatarAccessoryFitter
             pendant = Capture(pendantRoot);
             pivot = Capture(swingPivot);
             clasp = Capture(claspRoot);
+            // A creator can assign a role to a previously ignored renderer.
+            // Remember the candidate poses now, but restore only used ones.
+            candidates = external?.Distinct().Where(t => !targets.Contains(t)).Select(Capture).ToArray();
             for (var t = cord.transform; t; t = t.parent)
             {
                 targets.Add(t);
@@ -181,6 +197,14 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal CordSetup original;
         [SerializeField] internal List<FitVersion> versions = new();
 
+        internal IEnumerable<(string label, Placement part)> RigidParts(CordSetup setup)
+        {
+            var seen = new HashSet<string>();
+            foreach (var (label, part) in versions.SelectMany(v => v.Setup.ActiveParts()))
+                if (seen.Add(part.TransformId) && setup.PlacementFor(part.TransformId) is Placement placement)
+                    yield return (label, placement);
+        }
+
         internal Mesh SourceFor(Mesh assigned) =>
             assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) ? original.Mesh : assigned;
 
@@ -208,9 +232,18 @@ namespace Jabulba.AvatarAccessoryFitter
             [SerializeField] internal SurfacePieceChoice[] overrides;
         }
 
+        IEnumerable<Transform> PlacementCandidates()
+        {
+            foreach (var renderer in pieces.Select(p => p.Renderer).Distinct())
+            {
+                if (renderer == cord) continue;
+                for (var node = renderer.transform; node && node != necklace.transform; node = node.parent)
+                    yield return node;
+            }
+        }
+
         CordSetup CaptureSetup(Component owner, CordFitPreview preview) => new(necklace, cord, owner,
-            PendantRoot(preview), preview.SwingPivot, preview.Clasp != null && preview.Clasp.Renderer != cord
-                ? preview.Clasp.Renderer.transform : null);
+            PendantRoot(preview), preview.SwingPivot, ClaspRoot(preview), PlacementCandidates());
 
         FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview) => new()
         {

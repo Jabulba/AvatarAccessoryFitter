@@ -46,13 +46,20 @@ namespace Jabulba.AvatarAccessoryFitter
         // assigned. Account for that version's translation in the same frame.
         Vector3 BakedPendantOffset()
         {
-            if (!histories.TryGetValue(cord, out var saved) || !saved || saved.original.Pendant == null)
-                return Vector3.zero;
+            if (!histories.TryGetValue(cord, out var saved) || !saved) return Vector3.zero;
             var assigned = SharedMesh(cord);
-            var fitted = saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup.Pendant;
-            var root = fitted?.Transform;
-            if (!root || !root.parent) return Vector3.zero;
-            return root.parent.TransformVector(fitted.LocalPosition - saved.original.Pendant.LocalPosition);
+            var setup = saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
+            var renderer = pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer;
+            if (setup == null || !renderer || renderer == cord) return Vector3.zero;
+            var offset = Vector3.zero;
+            foreach (var (_, fitted) in saved.RigidParts(setup))
+            {
+                var root = fitted.Transform;
+                var original = saved.original.PlacementFor(fitted.TransformId);
+                if (original != null && root && root.parent && renderer.transform.IsChildOf(root))
+                    offset += root.parent.TransformVector(fitted.LocalPosition - original.LocalPosition);
+            }
+            return offset;
         }
 
         // A threaded section can be off center. Keep the existing shoulder

@@ -182,8 +182,15 @@ namespace Jabulba.AvatarAccessoryFitter
             if (preview.Pendant == null || preview.Pendant.Renderer == cord) return null;
             var pivot = preview.SwingPivot;
             if (!pivot) return preview.Pendant.Renderer.transform;
-            return NecklacePiece.AuthoredSwing(pivot) && pivot.parent != necklace.transform ? pivot.parent : pivot;
+            // Move the scale control only if it belongs solely to the
+            // pendant. A sibling marked Ignore must keep its world pose.
+            return NecklacePiece.AuthoredSwing(pivot) && pivot.parent != necklace.transform &&
+                !pieces.Any(p => p.Role != PieceRole.Pendant && p.Renderer.transform.IsChildOf(pivot.parent))
+                ? pivot.parent : pivot;
         }
+
+        Transform ClaspRoot(CordFitPreview preview) =>
+            preview.Clasp != null && preview.Clasp.Renderer != cord ? preview.Clasp.Renderer.transform : null;
 
         void PlaceRigidParts(CordFitPreview preview)
         {
@@ -195,8 +202,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (PrefabUtility.IsPartOfPrefabInstance(root))
                     PrefabUtility.RecordPrefabInstancePropertyModifications(root);
             }
-            if (preview.Clasp == null || preview.Clasp.Renderer == cord) return;
-            var node = preview.Clasp.Renderer.transform;
+            var node = ClaspRoot(preview);
+            if (!node) return;
             var target = preview.Clasp.RendererToWorld;
             Undo.RecordObject(node, "Bake necklace");
             node.SetPositionAndRotation(target.MultiplyPoint3x4(Vector3.zero), target.rotation);
