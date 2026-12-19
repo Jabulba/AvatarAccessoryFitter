@@ -169,6 +169,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             FindSavedSource();
             ReadSignatures(out sourceSignature, out poseSignature);
+            rightShoulderLiftMm = leftShoulderLiftMm = 0;
             pieces.Clear();
             tracedPiece = selectedPiece = -1;
             roleCorrectionBarrel = -1;

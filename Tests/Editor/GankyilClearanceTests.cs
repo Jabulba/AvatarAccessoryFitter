@@ -136,6 +136,67 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ABlendShapePoseChangeRetainsAShoulderLift()
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1), new Vector3(1, -.5f, 1),
+                new Vector3(1, -.5f, -1));
+            ConfirmFit();
+            var shoulder = CordLandmark.RightShoulder;
+            fitter.SetShoulderLift(shoulder, .3f);
+            var initial = fitter.PreviewAutomaticFit();
+
+            renderer.SetBlendShapeWeight(blendShapes[0], 30);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var posed = fitter.PreviewAutomaticFit();
+            Assert.That(posed.Vertices, Is.Not.EqualTo(initial.Vertices));
+            Assert.That(fitter.ShoulderLiftMm(shoulder), Is.EqualTo(.3f));
+            var mark = fitter.Landmark(shoulder).Value;
+            var path = fitter.CordPath;
+            int section = Enumerable.Range(0, path.Count).OrderBy(i => (path[i] - mark).sqrMagnitude).First();
+            Assert.That(fitter.PreviewEditedFit().Path[section].y,
+                Is.EqualTo(posed.Path[section].y + .0003f).Within(.00001f));
+        }
+
+        [Test]
+        public void EachShoulderLiftsAndResetsWithoutMovingTheOppositeShoulderOrAttachment()
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1), new Vector3(1, -.5f, 1),
+                new Vector3(1, -.5f, -1));
+            ConfirmFit();
+            var baseline = fitter.PreviewAutomaticFit();
+            var posedPath = fitter.CordPath;
+            var front = fitter.Landmark(CordLandmark.Front).Value;
+            foreach (var shoulder in new[] { CordLandmark.LeftShoulder, CordLandmark.RightShoulder })
+            {
+                var mark = fitter.Landmark(shoulder).Value;
+                var opposite = fitter.Landmark(shoulder == CordLandmark.LeftShoulder
+                    ? CordLandmark.RightShoulder : CordLandmark.LeftShoulder).Value;
+                int index = Enumerable.Range(0, posedPath.Count).OrderBy(i => (posedPath[i] - mark).sqrMagnitude).First();
+                fitter.SetShoulderLift(shoulder, .3f);
+                var edited = fitter.PreviewEditedFit();
+                var expected = baseline.Path[index] + Vector3.up * .0003f;
+                Assert.That(Vector3.Distance(edited.Path[index], expected), Is.LessThan(.00001f));
+                AssertRingMotion(mark, Vector3.up * .0003f);
+                AssertRingMotion(front, Vector3.zero);
+                AssertRingMotion(opposite, Vector3.zero);
+                AssertOriginalSetup();
+                fitter.SetShoulderLift(shoulder, 0);
+                Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(baseline.Vertices));
+
+                void AssertRingMotion(Vector3 center, Vector3 displacement)
+                {
+                    var indices = Enumerable.Range(0, baseline.SourceIndices.Count)
+                        .Where(i => Vector3.Distance(sourceVertices[baseline.SourceIndices[i]], center) < .004f)
+                        .ToArray();
+                    Assert.That(indices.Length, Is.GreaterThanOrEqualTo(sides));
+                    foreach (int vertex in indices)
+                        Assert.That(Vector3.Distance(edited.Vertices[vertex], baseline.Vertices[vertex] + displacement),
+                            Is.LessThanOrEqualTo(ThicknessTolerance));
+                }
+            }
+        }
+
+        [Test]
         public void EverySourceRingKeepsItsAdjustedProfileAfterBending()
         {
             var edges = SourceEdges();
