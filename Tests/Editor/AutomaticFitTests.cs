@@ -532,5 +532,111 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(gap, Is.GreaterThanOrEqualTo(.001f));
             Assert.That(Vector3.Dot(fit.Path[24] - hit, normal), Is.EqualTo(.00208f).Within(.0001f));
         }
+
+        [Test]
+        public void GrazingASeamDoesNotExtendItsPlanePastTheOuterEdge()
+        {
+            // A narrow fold rises from the chest towards the front of the cord.
+            // Its tip is 20 micrometres off the locked projection line.
+            var points = support.vertices.ToList();
+            points.AddRange(new[]
+            {
+                new Vector3(-.00002f, -.01f, .115f), new Vector3(.00002f, -.01f, .128f),
+                new Vector3(.00002f, .01f, .128f), new Vector3(-.00002f, .01f, .115f)
+            });
+            support.vertices = points.ToArray();
+            support.triangles = support.triangles.Concat(new[] { 4, 5, 6, 4, 6, 7 }).ToArray();
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.PreviewAutomaticFit().Path;
+            Assert.That(path[0].z, Is.EqualTo(.13008f).Within(.0001f));
+            Assert.That(path.Max(p => p.z), Is.LessThan(.1302f));
+        }
+
+        [Test]
+        public void AHighRearCollarCarriesTheBackOverItsEdgeWithoutDoublingBack()
+        {
+            AddNeckAndShoulders(.05f);
+            int index = support.vertexCount;
+            support.vertices = support.vertices.Concat(new[]
+            {
+                new Vector3(.018f, -.02f, -.145f), new Vector3(.008f, -.02f, -.145f),
+                new Vector3(.008f, .03f, -.145f), new Vector3(.018f, .03f, -.145f)
+            }).ToArray();
+            support.triangles = support.triangles.Concat(new[] { 0, 1, 2, 0, 2, 3 }.Select(i => index + i)).ToArray();
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.PreviewAutomaticFit().Path;
+            Assert.That(path.Min(p => p.z), Is.InRange(-.148f, -.147f));
+            Assert.That(path[48].z, Is.LessThan(-.14f));
+            for (int i = 25; i < 72; i++)
+                Assert.That(Vector3.Angle(path[i] - path[i - 1], path[i + 1] - path[i]),
+                    Is.LessThan(75), $"Turn at ring {i}");
+        }
+
+        [Test]
+        public void TheDrapeClearsAWideNeckBetweenChestAndShoulderSupports()
+        {
+            AddNeckAndShoulders(.05f);
+            // The sides of the neck are outside the marked shoulder positions.
+            // Vertical rays alone can hit the shoulder inside this cylinder.
+            const int sides = 64;
+            const float radius = .095f;
+            var points = support.vertices.ToList();
+            var indices = support.triangles.ToList();
+            int start = points.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                var axis = Quaternion.AngleAxis(360f * i / sides, Vector3.up) * Vector3.forward;
+                points.Add(radius * axis - .01f * Vector3.up);
+                points.Add(radius * axis + .15f * Vector3.up);
+                int a = start + 2 * i;
+                int b = start + 2 * ((i + 1) % sides);
+                indices.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
+            }
+            support.vertices = points.ToArray();
+            support.triangles = indices.ToArray();
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < fit.Triangles.Count; i++)
+            {
+                var a = fit.Vertices[fit.Triangles[i]];
+                var b = fit.Vertices[fit.Triangles[i % 3 == 2 ? i - 2 : i + 1]];
+                for (int j = 0; j <= 4; j++)
+                {
+                    var p = Vector3.Lerp(a, b, j / 4f);
+                    if (p.y < -.01f || p.y > .15f) continue;
+                    nearest = Mathf.Min(nearest, new Vector2(p.x, p.z).magnitude);
+                }
+            }
+            Assert.That(nearest, Is.GreaterThan(radius));
+            Assert.That(fit.Path[24].x, Is.InRange(.097f, .105f));
+            Assert.That(Vector3.Distance(fit.Path[0], new Vector3(0, 0, .11708f)), Is.LessThan(.0001f));
+        }
+
+        [Test]
+        public void AShallowLoopStillReachesTheBackAndBothShoulderCrests()
+        {
+            // The necklace starts at the right chest depth but is too shallow
+            // for this body. Its shoulder marks initially sit over empty space.
+            loop.transform.position = Vector3.forward * .12f;
+            AddNeckAndShoulders(.05f);
+            var vertices = support.vertices;
+            for (int i = 0; i < 4; i++) vertices[i].z = .195f;
+            for (int i = 4; i < 8; i++) vertices[i].z = -.215f;
+            support.vertices = vertices;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.PreviewAutomaticFit().Path;
+            Assert.That(path[48].z, Is.EqualTo(-.21708f).Within(.0001f));
+            Assert.That(path[24].z, Is.InRange(-.03f, .045f));
+            Assert.That(path[24].y, Is.EqualTo(.05208f).Within(.0001f));
+            Assert.That(path[72].y, Is.EqualTo(.03208f).Within(.0001f));
+            for (int i = 1; i < path.Count - 1; i++)
+                Assert.That(Vector3.Angle(path[i] - path[i - 1], path[i + 1] - path[i]),
+                    Is.LessThan(75), $"Turn at ring {i}");
+        }
     }
 }

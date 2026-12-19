@@ -91,10 +91,48 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool TryGetOutermostPoint(Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity) =>
             TryGetOutermostPoint(outward, out point, out _, maxDistance);
 
-        internal bool TryGetOutermostPoint(Ray outward, out Vector3 point, out Vector3 normal, float maxDistance)
+        // Drape queries lie in horizontal or vertical slices. Index each
+        // triangle in every slab it crosses so repeated probes over a large
+        // avatar only inspect faces near the ray.
+        sealed class Slices
+        {
+            const int Count = 128;
+            readonly List<FittingSurfaceTriangle>[] slabs = new List<FittingSurfaceTriangle>[Count];
+            readonly int axis;
+            readonly float start, scale;
+
+            internal Slices(IReadOnlyList<FittingSurfaceTriangle> triangles, int axis)
+            {
+                this.axis = axis;
+                float lo = float.PositiveInfinity, hi = float.NegativeInfinity;
+                foreach (var t in triangles)
+                {
+                    lo = Mathf.Min(lo, Mathf.Min(t.A[axis], Mathf.Min(t.B[axis], t.C[axis])));
+                    hi = Mathf.Max(hi, Mathf.Max(t.A[axis], Mathf.Max(t.B[axis], t.C[axis])));
+                }
+                start = lo;
+                scale = hi > lo ? Count / (hi - lo) : 0;
+                for (int i = 0; i < Count; i++) slabs[i] = new List<FittingSurfaceTriangle>();
+                foreach (var t in triangles)
+                {
+                    int a = Bin(t.A), b = Bin(t.B), c = Bin(t.C);
+                    int first = Mathf.Min(a, Mathf.Min(b, c)), last = Mathf.Max(a, Mathf.Max(b, c));
+                    for (int i = first; i <= last; i++) slabs[i].Add(t);
+                }
+            }
+
+            int Bin(Vector3 p) => Mathf.Clamp((int)((p[axis] - start) * scale), 0, Count - 1);
+            internal List<FittingSurfaceTriangle> At(Vector3 p) => slabs[Bin(p)];
+        }
+
+        Slices horizontal, vertical;
+
+        internal bool TryGetOutermostPoint(Ray outward, out Vector3 point, out FittingSurfaceTriangle support, float maxDistance)
         {
             var triangles = Triangles;
-            normal = default;
+            if (outward.direction.y == 0) triangles = (horizontal ??= new Slices(Triangles, 1)).At(outward.origin);
+            else if (outward.direction.x == 0) triangles = (vertical ??= new Slices(Triangles, 0)).At(outward.origin);
+            support = default;
             float farthest = -1;
             for (int i = 0; i < triangles.Count; i++)
             {
@@ -115,7 +153,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (distance >= 0 && distance <= maxDistance && distance > farthest)
                 {
                     farthest = distance;
-                    normal = face.Normal;
+                    support = face;
                 }
             }
             point = farthest >= 0 ? outward.GetPoint(farthest) : default;
