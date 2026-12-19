@@ -10,6 +10,41 @@ namespace Jabulba.AvatarAccessoryFitter
         CordFitPreview displayedFit;
         int selectedSection = -1;
 
+        public void SetAutomaticFitVisible(bool visible)
+        {
+            displayedFit = visible && placement == Placement.None ? fitter.PreviewAutomaticFit() : null;
+            showAutomaticFit = displayedFit != null;
+            selectedSection = -1;
+            Refresh();
+        }
+
+        public void CommitCordClearance(float millimeters)
+        {
+            fitter.SetCordClearance(millimeters);
+            Refresh();
+        }
+
+        public void SelectAutomaticFitSection(int section)
+        {
+            selectedSection = section;
+            Refresh();
+        }
+
+        public void ShowMinimumClearance()
+        {
+            selectedSection = -1;
+            Refresh();
+        }
+
+        public ClearanceReading? VisibleSceneClearance
+        {
+            get
+            {
+                var fit = showAutomaticFit ? fitter.PreviewAutomaticFit() : null;
+                return fit == null ? null : Inspect(fit).Reading;
+            }
+        }
+
         void DrawFitControls()
         {
             var problem = fitter.AutomaticFitProblem;
@@ -19,22 +54,14 @@ namespace Jabulba.AvatarAccessoryFitter
             using (new EditorGUI.DisabledScope(!ready))
             {
                 if (GUILayout.Button(showAutomaticFit ? "Hide automatic fit" : "Preview automatic fit"))
-                {
-                    showAutomaticFit = !showAutomaticFit;
-                    selectedSection = -1;
-                    Refresh();
-                }
+                    SetAutomaticFitVisible(!showAutomaticFit);
             }
             if (!showAutomaticFit) return;
             EditorGUILayout.HelpBox("White clears the minimum. Amber permits overlap. Red needs more room. " +
                 "The original necklace stays in place.", MessageType.Info);
             EditorGUI.BeginChangeCheck();
             float requested = EditorGUILayout.DelayedFloatField("Cord clearance (mm)", fitter.RequestedClearanceMm);
-            if (EditorGUI.EndChangeCheck())
-            {
-                fitter.SetCordClearance(requested);
-                Refresh();
-            }
+            if (EditorGUI.EndChangeCheck()) CommitCordClearance(requested);
             EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
             if (displayedFit != null) DrawClearanceReview(displayedFit);
         }
@@ -54,95 +81,144 @@ namespace Jabulba.AvatarAccessoryFitter
                     Handles.DrawLine(a, b);
                 }
             }
-            var worst = fit.Clearance;
-            var style = new GUIStyle(EditorStyles.whiteBoldLabel) { normal = { textColor = worst.Color } };
-            Handles.color = worst.Color;
-            Handles.Label(worst.OutsidePoint, "Cord  " + worst.Label, style);
-            var selected = Inspect(fit, out _);
-            Handles.color = selected.Color;
-            Handles.DrawWireDisc(selected.OutsidePoint, SceneView.currentDrawingSceneView.camera.transform.forward,
-                HandleUtility.GetHandleSize(selected.OutsidePoint) * .05f);
+            var section = Inspect(fit);
+            if (section.Reading is not ClearanceReading reading) return;
+            Handles.color = reading.Color;
+            if (selectedSection == section.Index)
+                foreach (var edge in section.Cord) Handles.DrawAAPolyLine(3, edge.Start, edge.End);
+            string label = selectedSection == section.Index ? $"Cord section {section.Index + 1}" : "Cord";
+            Handles.Label(reading.OutsidePoint, label + "  " + reading.Label,
+                new GUIStyle(EditorStyles.whiteBoldLabel) { normal = { textColor = reading.Color } });
+            Handles.DrawWireDisc(reading.OutsidePoint, SceneView.currentDrawingSceneView.camera.transform.forward,
+                HandleUtility.GetHandleSize(reading.OutsidePoint) * .05f);
         }
 
-        ClearanceReading Inspect(CordFitPreview fit, out int section)
-        {
-            if (selectedSection >= 0 && selectedSection < fit.Path.Count)
-            {
-                section = selectedSection;
-                return fit.SectionClearance(section);
-            }
-            section = fit.NearestSection(fit.Clearance.OutsidePoint);
-            return fit.Clearance;
-        }
+        CordClearanceSection Inspect(CordFitPreview fit) =>
+            fit.InspectSection(selectedSection >= 0 && selectedSection < fit.Path.Count ? selectedSection : -1);
 
         void DrawClearanceReview(CordFitPreview fit)
         {
             EditorGUILayout.LabelField("Cord  " + fit.Clearance.Label, EditorStyles.wordWrappedLabel);
-            var reading = Inspect(fit, out int section);
+            var section = Inspect(fit);
             EditorGUI.BeginChangeCheck();
-            int choice = EditorGUILayout.IntSlider("Inspect section", section + 1, 1, fit.Path.Count);
-            if (EditorGUI.EndChangeCheck())
-            {
-                selectedSection = choice - 1;
-                Refresh();
-            }
-            if (GUILayout.Button("Show minimum")) { selectedSection = -1; Refresh(); }
-            EditorGUILayout.LabelField(reading.Label, EditorStyles.wordWrappedLabel);
-            var bounds = GUILayoutUtility.GetRect(100, 158, GUILayout.ExpandWidth(true));
-            if (Event.current.type != EventType.Repaint) return;
+            int choice = EditorGUILayout.IntSlider("Inspect section", section.Index + 1, 1, fit.Path.Count);
+            if (EditorGUI.EndChangeCheck()) SelectAutomaticFitSection(choice - 1);
+            if (GUILayout.Button("Show minimum")) ShowMinimumClearance();
 
-            // Slice the posed outside through the witness along the measured
-            // gap. The two reference lines share the same millimetre scale.
+            section = Inspect(fit);
+            string location = selectedSection == section.Index ? $"Section {section.Index + 1}" : "Overall minimum";
+            string diagnostic = section.Reading?.Label ?? "No cord outside crosses this section.";
+            EditorGUILayout.LabelField(location + "  " + diagnostic, EditorStyles.wordWrappedLabel);
+            var bounds = GUILayoutUtility.GetRect(100, 158, GUILayout.ExpandWidth(true));
+            if (Event.current.type == EventType.Repaint && section.Reading is ClearanceReading reading)
+                DrawClearanceMagnifier(bounds, section, reading);
+        }
+
+        static void DrawClearanceMagnifier(Rect bounds, CordClearanceSection section, ClearanceReading reading)
+        {
             EditorGUI.DrawRect(bounds, new Color(.1f, .1f, .1f));
-            GUI.BeginGroup(bounds);
-            var across = reading.OutsidePoint - reading.SurfacePoint;
-            var up = across.sqrMagnitude > 0 ? across / across.magnitude * Mathf.Sign(reading.MeasuredMm)
-                : reading.SurfaceNormal;
-            int count = fit.Path.Count;
-            var tangent = fit.Path[(section + 1) % count] - fit.Path[(section + count - 1) % count];
-            var right = Vector3.Cross(up, tangent).normalized;
-            var normal = Vector3.Cross(right, up);
-            float low = Mathf.Min(0, reading.MeasuredMm, reading.RequestedMm);
-            float high = Mathf.Max(0, reading.MeasuredMm + 2.5f, reading.RequestedMm);
-            float scale = 110 / (high - low);
-            float Y(float mm) => 12 + (high - mm) * scale;
-            Vector3 Plot(Vector3 point)
+            using var group = new GUI.GroupScope(bounds);
+            var plot = new Rect(4, 4, bounds.width - 8, 112);
+            if (plot.width <= 0) return;
+
+            var normal = section.Normal;
+            var gap = reading.OutsidePoint - reading.SurfacePoint;
+            var outward = reading.MeasuredMm == 0 ? reading.SurfaceNormal : (gap * 1000).normalized *
+                (reading.MeasuredMm < 0 ? -1 : 1);
+            var up = Vector3.ProjectOnPlane(outward, normal).normalized;
+            if (up == Vector3.zero) up = Vector3.Cross(normal, Vector3.right).normalized;
+            if (up == Vector3.zero) up = Vector3.up;
+            var right = Vector3.Cross(up, normal).normalized;
+
+            Vector2 Coordinates(Vector3 point)
             {
-                var relative = (point - reading.OutsidePoint) * 1000;
-                return new Vector3(bounds.width * .5f + scale * Vector3.Dot(relative, right),
-                    Y(reading.MeasuredMm + Vector3.Dot(relative, up)));
+                var relative = (point - section.Origin) * 1000;
+                return new Vector2(Vector3.Dot(relative, right), -Vector3.Dot(relative, up));
             }
+
+            var low = new Vector2(-1, -1);
+            var high = new Vector2(1, 1);
+            foreach (var edge in section.Cord)
+            {
+                low = Vector2.Min(low, Vector2.Min(Coordinates(edge.Start), Coordinates(edge.End)));
+                high = Vector2.Max(high, Vector2.Max(Coordinates(edge.Start), Coordinates(edge.End)));
+            }
+            var outside = Coordinates(reading.OutsidePoint);
+            var witness = Coordinates(reading.SurfacePoint);
+            bool inPlane = Mathf.Abs(Vector3.Dot(reading.SurfacePoint - section.Origin, normal)) < .000001f;
+            if (inPlane)
+            {
+                var target = Coordinates(reading.SurfacePoint + outward * (reading.RequestedMm * .001f));
+                low = Vector2.Min(low, Vector2.Min(witness, target));
+                high = Vector2.Max(high, Vector2.Max(witness, target));
+            }
+            float scale = .92f * Mathf.Min(plot.height / (high.y - low.y), plot.width / (high.x - low.x));
+            Vector2 Plot(Vector2 p) => plot.center + scale * (p - (high + low) * .5f);
+
             var green = new Color(.35f, 1, .65f);
             var blue = new Color(.35f, .7f, 1);
-            EditorGUI.DrawRect(new Rect(0, Y(0) - 1, bounds.width, 2), green);
-            for (int x = 0; x < bounds.width; x += 9)
-                EditorGUI.DrawRect(new Rect(x, Y(reading.RequestedMm) - 1, 5, 2), blue);
-            using var scope = new Handles.DrawingScope(reading.Color, Matrix4x4.identity);
-            var plane = new Plane(normal, reading.OutsidePoint);
-            for (int i = 0; i < fit.Triangles.Count; i += 3)
+            using var scope = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
+            void Draw(Vector3 a, Vector3 b, Color color, bool dotted = false)
             {
-                Vector3? start = null;
-                for (int j = 0; j < 3; j++)
-                {
-                    var a = fit.Vertices[fit.Triangles[i + j]];
-                    var b = fit.Vertices[fit.Triangles[i + (j + 1) % 3]];
-                    float da = plane.GetDistanceToPoint(a), db = plane.GetDistanceToPoint(b);
-                    if ((da >= 0) == (db >= 0)) continue;
-                    var hit = Plot(Vector3.Lerp(a, b, da / (da - db)));
-                    if (start.HasValue) Handles.DrawAAPolyLine(2, start.Value, hit);
-                    start = hit;
-                }
+                var start = Plot(Coordinates(a));
+                var delta = Plot(Coordinates(b)) - start;
+                float from = 0, to = 1;
+                if (!Clip(start.x, delta.x, plot.xMin, plot.xMax, ref from, ref to) ||
+                    !Clip(start.y, delta.y, plot.yMin, plot.yMax, ref from, ref to)) return;
+                Handles.color = color;
+                if (dotted) Handles.DrawDottedLine(start + delta * from, start + delta * to, 4);
+                else Handles.DrawAAPolyLine(2, start + delta * from, start + delta * to);
             }
-            EditorGUI.DrawRect(new Rect(bounds.width * .5f - 3, Y(reading.MeasuredMm) - 3, 6, 6), reading.Color);
-            void Key(float x, string text, Color color)
+
+            foreach (var edge in section.Surface)
+                Draw(edge.Start, edge.End, green);
+            foreach (var edge in section.Surface)
+            {
+                var projected = Vector3.ProjectOnPlane(edge.FaceNormal, normal);
+                // Intersect the parallel face at the requested signed
+                // distance with this plane. Preserve the finite face ends.
+                if (projected.sqrMagnitude < .000001f) continue;
+                var shift = projected * (reading.RequestedMm * .001f / projected.sqrMagnitude);
+                Draw(edge.Start + shift, edge.End + shift, blue, true);
+            }
+            foreach (var edge in section.Cord)
+                Draw(edge.Start, edge.End, reading.Color);
+
+            void Mark(Vector2 p, Color color)
+            {
+                var pixel = Plot(p);
+                EditorGUI.DrawRect(new Rect(pixel.x - 2, pixel.y - 2, 4, 4), color);
+            }
+
+            Mark(outside, reading.Color);
+            if (inPlane)
+            {
+                Mark(witness, green);
+                var minimum = reading.SurfacePoint + outward * (reading.RequestedMm * .001f);
+                var across = Vector3.Cross(normal, up) / (scale * 1000);
+                Draw(minimum - across * 8, minimum + across * 8, blue, true);
+            }
+            else
+                GUI.Label(new Rect(4, 116, bounds.width - 8, 18), "Closest surface point is outside this cut.",
+                    EditorStyles.miniLabel);
+
+            void Key(float x, string label, Color color)
             {
                 var style = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = color } };
-                GUI.Label(new Rect(x, 134, 100, 18), text, style);
+                GUI.Label(new Rect(x, 134, 100, 18), label, style);
             }
             Key(4, "Cord outside", reading.Color);
             Key(bounds.width * .34f, "Surface", green);
             Key(bounds.width * .66f, "Minimum", blue);
-            GUI.EndGroup();
+        }
+
+        static bool Clip(float start, float delta, float low, float high, ref float from, ref float to)
+        {
+            if (delta == 0) return start >= low && start <= high;
+            float a = (low - start) / delta, b = (high - start) / delta;
+            from = Mathf.Max(from, Mathf.Min(a, b));
+            to = Mathf.Min(to, Mathf.Max(a, b));
+            return from <= to;
         }
     }
 }

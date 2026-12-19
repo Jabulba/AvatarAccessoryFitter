@@ -44,7 +44,7 @@ Automatic fitting currently supports closed loops. You can still review a cord w
 
 Check the front, side and back in the Scene view. The rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
 
-The cord aims for **+1 mm** from its exterior at support. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview. This step shows the cord only.
+At support, the cord aims for the requested clearance from its exterior. The default is **+1 mm**. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview. This step shows the cord only.
 
 ### Inspect cord clearance
 
@@ -52,7 +52,7 @@ The cord aims for **+1 mm** from its exterior at support. The projection samples
 
 The Scene view marks the minimum on the cord. White **+** or **=** means a gap or contact meets the request. Amber **~** marks permitted overlap. Red **!** shows a shortfall. For example, a measured −0.8 mm at a −0.5 mm minimum is 0.3 mm short. A free span with more room than requested passes.
 
-Use **Inspect section** to move the circle around the cord. The magnifier cuts the fitted mesh through the measured point and shows the local fitting surface in green and the requested minimum in dashed blue. **Show minimum** returns to the tightest point. Check open hems and overlapping layers in the Scene view. Distance signs follow the selected meshes’ outward winding, and an open edge has no enclosed volume beyond its rim.
+Use **Inspect section** to move the circle around the cord and measure the outside in that cross-section. The magnifier shows the fitted cord edge, the captured fitting surface where it crosses the cut in green and the requested offset in dashed blue. When the closest surface point lies outside the cut, the reading still gives the measured three-dimensional distance. **Show minimum** moves the circle and magnifier to the overall tightest point, including points between sections. Check open hems and overlapping layers in the Scene view. Distance signs follow the selected meshes’ outward winding, and an open edge has no enclosed volume beyond its rim.
 
 ## Editor tests
 
@@ -61,5 +61,7 @@ In a disposable test project with Unity Test Framework installed, include `com.j
 The optional Gankyil tests use the split model imports at `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`. Check both shapes with Read/Write disabled. Select the barrel, assign Cord, then correct it to Clasp. Inspect the continuous tube under the barrel, the ornament and the bail. Undo and redo the correction and verify that the path stays put.
 
 For a manual repair check, try a loop with a 4 mm rise halfway between the front and right shoulder. Clear the path and mark the four level landmarks. The resulting proposal should miss the rise by 4 mm, appear red and prevent confirmation. Add a guide at the top of the rise. Inspect the corrected span and verify that Undo restores the flat proposal and Redo restores the rise. Check the back and the closing span as well.
+
+For a manual clearance check, preview a loop over a sloped support with a finite rim and a free span. Enter **−0.5 mm**, then Undo and check the signed diagnostics and Scene colors. Move **Inspect section** from the rim to the free span and check that the Scene circle follows the cut. Compare the green slope and rim in the magnifier with the Scene mesh, then click **Show minimum** and check that the circle returns to the overall minimum.
 
 See the [fitting glossary](GLOSSARY.md) and [necklace fitting spec](https://github.com/Jabulba/AvatarAccessoryFitter/issues/18) for terminology and planned workflow.

@@ -27,24 +27,31 @@ namespace Jabulba.AvatarAccessoryFitter
             return nearest;
         }
 
-        public ClearanceReading SectionClearance(int section)
+        readonly FittingSurfacePreview fittingSurface;
+        readonly float[] radii;
+        CordClearanceSection inspectedSection;
+        int inspectedIndex = int.MinValue;
+
+        public ClearanceReading SectionClearance(int section) => InspectSection(section).Reading
+            ?? throw new System.InvalidOperationException("This section does not cross the fitted cord.");
+
+        internal CordClearanceSection InspectSection(int section)
         {
-            var target = Path[section];
-            ClearanceReading? worst = null;
-            var closest = Clearance;
-            foreach (var reading in FaceClearances)
-            {
-                if ((target - reading.OutsidePoint).sqrMagnitude < (target - closest.OutsidePoint).sqrMagnitude)
-                    closest = reading;
-                if ((!worst.HasValue || reading.MeasuredMm < worst.Value.MeasuredMm) &&
-                    NearestSection(reading.OutsidePoint) == section) worst = reading;
-            }
-            return worst ?? closest;
+            if (section < -1 || section >= Path.Count)
+                throw new System.ArgumentOutOfRangeException(nameof(section));
+            if (section == inspectedIndex) return inspectedSection;
+            bool minimum = section == -1;
+            int index = minimum ? NearestSection(Clearance.OutsidePoint) : section;
+            inspectedSection = new CordClearanceSection(this, fittingSurface, index, radii[index], minimum);
+            inspectedIndex = section;
+            return inspectedSection;
         }
 
         internal CordFitPreview(Vector3[] path, CordSections sections, Vector3[] marks, FittingSurfacePreview surface,
             IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm)
         {
+            fittingSurface = surface;
+            radii = sections.Radii;
             RequestedClearanceMm = clearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
