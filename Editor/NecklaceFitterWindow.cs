@@ -32,11 +32,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void OnEnable()
         {
-            if (!fitter)
-            {
-                fitter = CreateInstance<NecklaceFitter>();
-                fitter.hideFlags = HideFlags.HideAndDontSave;
-            }
+            if (!fitter) fitter = DraftFor(null);
             SceneView.duringSceneGui += DrawScene;
             Undo.undoRedoPerformed += Refresh;
         }
@@ -50,7 +46,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void OnDestroy()
         {
-            if (fitter) DestroyImmediate(fitter);
+            DisposeDrafts();
         }
 
         void Refresh()
@@ -59,11 +55,13 @@ namespace Jabulba.AvatarAccessoryFitter
             SceneView.RepaintAll();
         }
 
-        void Select(GameObject root)
+        public void Select(GameObject root)
         {
+            if (root && (EditorUtility.IsPersistent(root) || !root.scene.isLoaded)) return;
             placement = Placement.None;
             picking = false;
-            fitter.SelectNecklace(root);
+            fitter = DraftFor(root);
+            ClearCounterpartPicker();
             Refresh();
         }
 
@@ -79,6 +77,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 EditorGUILayout.HelpBox("Cord path confirmed.", MessageType.Info);
             using (new EditorGUI.DisabledScope(fitter.PathProblem != null || fitter.PathConfirmed))
                 if (GUILayout.Button("Confirm path")) fitter.ConfirmPath();
+            if (fitter.Necklace) DrawCounterpartControls();
             EditorGUILayout.EndScrollView();
         }
 

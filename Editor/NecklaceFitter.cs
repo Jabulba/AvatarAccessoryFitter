@@ -45,7 +45,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
         public bool PathConfirmed => PathProblem == null && confirmed;
 
-        static Mesh SharedMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skinned
+        internal static Mesh SharedMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skinned
             ? skinned.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
 
         void RefreshCord()

@@ -499,7 +499,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, guide)), Is.LessThan(.000001f));
         }
 
-        static Mesh PlainLoop(int rings = 48, int sides = 6)
+        internal static Mesh PlainLoop(int rings = 48, int sides = 6)
         {
             Vector3[] vertices = new Vector3[rings * sides];
             int[] triangles = new int[vertices.Length * 6];
