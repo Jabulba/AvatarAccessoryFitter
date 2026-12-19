@@ -147,6 +147,19 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Undo.PerformUndo();
             Assert.That(window.VisibleClaspClearance.Value.RequestedMm, Is.EqualTo(1));
 
+            // A 0.9998 mm gap displays as +1 mm. A front adjustment
+            // cannot cure a shortfall beneath this fixed rear clasp.
+            surface.transform.position = Vector3.down * .0000398f;
+            window.RequestFrontDrop(20);
+            var request = window.RequestedPlacement;
+            Assert.That(request.Clearance.Passes, Is.True);
+            Assert.That(request.Clasp.Clearance.MeasuredMm, Is.EqualTo(.9998).Within(.00005));
+            Assert.That(window.PlacementExplanation, Does.Contain("Clasp +1 mm"));
+            Assert.That(window.ProposedPlacement, Is.Null);
+            window.AcceptPlacement();
+            Assert.That(review.FrontDropMm, Is.Zero);
+            surface.transform.position = Vector3.zero;
+
             seam.vertices = System.Array.ConvertAll(seam.vertices, p => p + Vector3.up * .00176f);
             window.CommitClaspClearance(-.5f);
             Assert.That(window.VisibleClaspClearance.Value.Label, Does.Contain("-0.8 mm").And.Contain("0.3 mm short"));

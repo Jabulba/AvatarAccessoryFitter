@@ -190,6 +190,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             FindSavedSources();
             ReadSignatures(out sourceSignature, out poseSignature);
+            frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
+            horizontalUnlocked = false;
             rightShoulderLiftMm = leftShoulderLiftMm = 0;
             rightShoulderSpan = leftShoulderSpan = LiftSpan.Local;
             pieces.Clear();

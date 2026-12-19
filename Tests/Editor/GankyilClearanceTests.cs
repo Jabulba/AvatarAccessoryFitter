@@ -96,7 +96,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var path = workflow.CordPath;
                 int center = Enumerable.Range(0, path.Count).OrderBy(i => (path[i] - mark).sqrMagnitude).First();
                 int neighbor = (center + 1) % path.Count;
-                var automatic = workflow.PreviewAutomaticFit();
+                workflow.SetDrapeWidth(8);
+                var automatic = workflow.PreviewEditedFit();
                 window.CommitShoulderLift(shoulder, 9);
                 workflow.SetLiftSpan(shoulder, LiftSpan.Narrow);
                 window.SelectAutomaticFitSection(neighbor);
@@ -107,6 +108,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
                 window.SetFitComparisonVisible(true);
                 var proposed = window.PreviewCorrection(shoulder);
+                Assert.That(proposed.Path.Select(v => v.x), Is.EqualTo(automatic.Path.Select(v => v.x)));
                 Assert.That(proposed.Pendant.Vertices, Is.EqualTo(current.Pendant.Vertices));
                 Assert.That(proposed.Clasp.Vertices, Is.EqualTo(current.Clasp.Vertices));
                 Assert.That(proposed.Path[center], Is.EqualTo(current.Path[center]));
@@ -307,10 +309,124 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void BlockedDropNeedsAChoiceBeforeMovingTheCordPendantAndOffsetPivot()
+        {
+            var control = new GameObject("Pendant").transform;
+            control.SetParent(necklace.transform, false);
+            var pivot = new GameObject("Swing").transform;
+            pivot.SetParent(control, false);
+            pivot.position = pendant.position + new Vector3(.002f, -.001f, .003f);
+            pendant.SetParent(pivot, true);
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1),
+                new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1));
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                window.Select(necklace);
+                var workflow = window.Workflow;
+                workflow.AddFittingSurface(fittingSurface);
+                Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
+                window.SetAutomaticFitVisible(true);
+                workflow.SetCordClearance(-.5f);
+                workflow.SetPendantClearance(1);
+                workflow.SetClaspClearance(2);
+                workflow.SetDrapeWidth(8);
+                var free = workflow.PreviewEditedFit();
+                // A horizontal shelf lies 12 mm below the pendant. At +1 mm
+                // the nearest legal drop is 11 mm, regardless of depth.
+                float shelf = free.Pendant.Vertices.Min(v => v.y) - .012f;
+                fittingSurface.transform.position = Vector3.up * (shelf + .5f);
+                var before = workflow.PreviewEditedFit();
+                window.BeginFrontDrag(FrontHandle.Drop);
+                window.UpdateFrontDrag(20);
+                window.EndFrontDrag();
+                Assert.That(window.RequestedPlacement.Front.y, Is.EqualTo(before.Front.y - .020f).Within(.00001));
+                Assert.That(window.RequestedPlacement.Pendant.Clearance.Passes, Is.False);
+                Assert.That(window.PlacementExplanation, Does.Contain("Pendant"));
+                var proposal = window.ProposedPlacement;
+                Assert.That(proposal.Front.y, Is.EqualTo(before.Front.y - .011f).Within(.00001));
+                Assert.That(proposal.Front.x, Is.EqualTo(before.Front.x).Within(.00001));
+                Assert.That(proposal.Pendant.Vertices.Min(v => v.y) - shelf, Is.EqualTo(.001f).Within(.00001f));
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(before.Vertices));
+                window.DeclinePlacement();
+                Assert.That(window.ProposedPlacement, Is.Null);
+                Assert.That(workflow.FrontDropMm, Is.Zero);
+                Assert.That(workflow.PreviewEditedFit().Pendant.Vertices, Is.EqualTo(before.Pendant.Vertices));
+
+                window.RequestFrontDrop(20);
+                proposal = window.ProposedPlacement;
+                window.AcceptPlacement();
+                var accepted = workflow.PreviewEditedFit();
+                Assert.That(accepted.Vertices, Is.EqualTo(proposal.Vertices));
+                Assert.That(accepted.Pendant.Vertices, Is.EqualTo(proposal.Pendant.Vertices));
+                Assert.That(accepted.Clasp.Vertices, Is.EqualTo(proposal.Clasp.Vertices));
+                Assert.That(accepted.Clearance.Passes && accepted.Clasp.Clearance.Passes && accepted.Pendant.Clearance.Passes, Is.True);
+                void CheckShelf(IReadOnlyList<Vector3> outside, ClearanceReading reading, float request)
+                {
+                    double minimum = ((double)outside.Min(v => v.y) - fittingSurface.transform.TransformPoint(surface.vertices[0]).y) * 1000;
+                    Assert.That(minimum, Is.GreaterThanOrEqualTo(request));
+                    Assert.That(reading.RequestedMm, Is.EqualTo(request));
+                    Assert.That(reading.MeasuredMm, Is.EqualTo(minimum).Within(.0001));
+                }
+                CheckShelf(accepted.Vertices, accepted.Clearance, -.5f);
+                CheckShelf(accepted.Clasp.Vertices, accepted.Clasp.Clearance, 2);
+                CheckShelf(accepted.Pendant.Vertices, accepted.Pendant.Clearance, 1);
+                Assert.That(accepted.SwingPivot, Is.SameAs(pivot));
+                var shift = accepted.Front - before.Front;
+                Assert.That(Vector3.Distance(accepted.SwingPivotToWorld.Value.MultiplyPoint3x4(Vector3.zero),
+                    pivot.position + shift), Is.LessThan(ThicknessTolerance));
+                for (int i = 0; i < accepted.Pendant.Vertices.Count; i++)
+                    Assert.That(Vector3.Distance(accepted.Pendant.Vertices[i], before.Pendant.Vertices[i] + shift),
+                        Is.LessThan(ThicknessTolerance));
+                AssertRingProfiles(accepted);
+                Undo.PerformUndo();
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(before.Vertices));
+            }
+            finally { Object.DestroyImmediate(window); }
+        }
+
+        [Test]
+        public void WidthDragShapesTheLoadedDrapeWithoutShiftingThePendantOrStretchingAnyRing()
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1),
+                new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1));
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                window.Select(necklace);
+                var workflow = window.Workflow;
+                workflow.AddFittingSurface(fittingSurface);
+                Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
+                window.SetAutomaticFitVisible(true);
+                window.BeginFrontDrag(FrontHandle.Drop);
+                window.UpdateFrontDrag(20);
+                window.EndFrontDrag();
+                var automatic = workflow.PreviewAutomaticFit();
+                Assert.That(automatic.Front.y, Is.EqualTo(fitter.CordPath[0].y - .02f).Within(.00001));
+                window.BeginFrontDrag(FrontHandle.Width);
+                window.UpdateFrontDrag(4);
+                window.UpdateFrontDrag(8);
+                window.EndFrontDrag();
+                var wider = workflow.PreviewEditedFit();
+                var shifts = wider.Path.Zip(automatic.Path, (b, a) => b.x - a.x).ToArray();
+                Assert.That(shifts.Max(), Is.EqualTo(.008f).Within(.00001));
+                Assert.That(shifts.Min(), Is.EqualTo(-.008f).Within(.00001));
+                for (int i = ringCount / 4; i <= ringCount * 3 / 4; i++)
+                    Assert.That(wider.Path[i], Is.EqualTo(automatic.Path[i]));
+                Assert.That(wider.Pendant.Vertices, Is.EqualTo(automatic.Pendant.Vertices));
+                Assert.That(wider.Clasp.Vertices, Is.EqualTo(automatic.Clasp.Vertices));
+                Assert.That(workflow.DrapeWidthMm, Is.EqualTo(8));
+                Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
+                AssertRingProfiles(wider);
+                Undo.PerformUndo();
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(automatic.Vertices));
+            }
+            finally { Object.DestroyImmediate(window); }
+        }
+
+        [Test]
         public void EverySourceRingKeepsItsAdjustedProfileAfterBending()
         {
-            var ringIndices = SourceRings(sourceVertices, sourceTriangles, ringCount, sides);
-            var cordIndices = ringIndices.SelectMany(r => r).ToArray();
             var front = fitter.CordPath[0];
             var chest = front + Vector3.forward * .012f;
             SetSurface(chest + new Vector3(-.2f, -.1f, 0), chest + new Vector3(.2f, -.1f, 0),
@@ -318,6 +434,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             ConfirmFit();
             var fit = fitter.PreviewAutomaticFit();
             Assert.That(fit.Path[0].z - front.z, Is.GreaterThan(.012f));
+            AssertRingProfiles(fit);
+        }
+
+        void AssertRingProfiles(CordFitPreview fit)
+        {
+            var ringIndices = SourceRings(sourceVertices, sourceTriangles, ringCount, sides);
+            var cordIndices = ringIndices.SelectMany(r => r).ToArray();
             Assert.That(fit.SourceIndices, Is.EquivalentTo(cordIndices));
 
             var fitted = BySourceIndex(fit);

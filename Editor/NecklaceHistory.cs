@@ -205,7 +205,8 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
         [SerializeField] internal float requestedClearanceMm;
-        [SerializeField] internal float frontDropMm;
+        [SerializeField] internal float frontDropMm, horizontalShiftMm, drapeWidthMm;
+        [SerializeField] internal bool horizontalUnlocked;
         [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
         [SerializeField] internal LiftSpan rightShoulderSpan, leftShoulderSpan;
         [SerializeField] internal double measuredClearanceMm;
@@ -220,6 +221,9 @@ namespace Jabulba.AvatarAccessoryFitter
         public CordSetup Setup => setup;
         public float RequestedClearanceMm => requestedClearanceMm;
         public float FrontDropMm => frontDropMm;
+        public float DrapeWidthMm => drapeWidthMm;
+        public float HorizontalShiftMm => horizontalShiftMm;
+        public bool LockHorizontalPosition => !horizontalUnlocked;
         public LiftSpan RightShoulderSpan => rightShoulderSpan;
         public LiftSpan LeftShoulderSpan => leftShoulderSpan;
         public float RightShoulderLiftMm => rightShoulderLiftMm;
@@ -297,6 +301,9 @@ namespace Jabulba.AvatarAccessoryFitter
             setup = CaptureSetup(owner, preview),
             requestedClearanceMm = requestedClearanceMm,
             frontDropMm = frontDropMm,
+            drapeWidthMm = drapeWidthMm,
+            horizontalShiftMm = horizontalShiftMm,
+            horizontalUnlocked = horizontalUnlocked,
             rightShoulderSpan = rightShoulderSpan,
             leftShoulderSpan = leftShoulderSpan,
             rightShoulderLiftMm = rightShoulderLiftMm,
