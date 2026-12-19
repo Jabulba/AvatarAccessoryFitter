@@ -95,11 +95,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
             Assert.That(window.SwitchToFit(Fitter.FitVersions[2]), Is.True, Fitter.HistoryProblem);
             Assert.That(Fitter.Pieces.Where(p => p.Renderer.transform == swing).Select(p => p.Role),
-                Is.All.EqualTo(PieceRole.Ignore));
+                Is.Not.Empty.And.All.EqualTo(PieceRole.Ignore));
             CheckPosition(swing.position, start - Vector3.up * .012f);
             Assert.That(window.SwitchToFit(Fitter.FitVersions[1]), Is.True, Fitter.HistoryProblem);
             Assert.That(Fitter.Pieces.Where(p => p.Renderer.transform == swing).Select(p => p.Role),
-                Is.All.EqualTo(PieceRole.Pendant));
+                Is.Not.Empty.And.All.EqualTo(PieceRole.Pendant));
             Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
             CheckPosition(swing.position, start);
         }

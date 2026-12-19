@@ -15,7 +15,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             public string path, modelPath, rootId;
             public string[] overrides;
             public Vector3 pivot, pendant;
-            public Vector3[] original, first, second;
+            public Vector3[] original, first, second, ornament;
         }
 
         bool keepSceneForRestart;
@@ -59,6 +59,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.SwitchToFit(one), Is.True, Fitter.HistoryProblem);
             Assert.That(cord.sharedMesh, Is.EqualTo(one.Mesh));
             CheckPose(cord, saved.first);
+            CheckParts(saved, model, cord, pivot, new Vector3(.002f, -.012f, 0), 2, -.5f, 1.5f);
             Assert.That(Fitter.LockHorizontalPosition, Is.False);
             Assert.That(Fitter.HorizontalShiftMm, Is.EqualTo(2));
             Assert.That(Fitter.DrapeWidthMm, Is.EqualTo(8));
@@ -69,13 +70,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.PendantClearanceOverrideMm, Is.EqualTo(1.5f));
             Assert.That(Fitter.ClaspClearanceOverrideMm, Is.EqualTo(-.5f));
             Assert.That(Fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3f));
-            Assert.That(Fitter.Pieces.Select(p => p.Role), Is.EquivalentTo(one.Roles));
+            Assert.That(Fitter.Pieces.Single(p => p.Role == PieceRole.Cord).Renderer, Is.SameAs(cord));
+            Assert.That(Fitter.Pieces.Single(p => p.Role == PieceRole.Clasp).Renderer, Is.SameAs(cord));
+            Assert.That(Fitter.Pieces.Where(p => p.Renderer.transform == pivot).Select(p => p.Role),
+                Is.Not.Empty.And.All.EqualTo(PieceRole.Pendant));
             Assert.That(Fitter.CaptureFittingSurface().Selections.Single().Source.name, Is.EqualTo("Shirt"));
             Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
             Assert.That(window.SwitchToFit(two), Is.True, Fitter.HistoryProblem);
             Assert.That(cord.sharedMesh, Is.EqualTo(two.Mesh));
             CheckPose(cord, saved.second);
             CheckPosition(pivot.position, saved.pivot - .018f * Vector3.up);
+            CheckParts(saved, model, cord, pivot, -.018f * Vector3.up, 3, 3, 3);
             Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(initial + 10));
             Assert.That(Fitter.FrontDropMm, Is.EqualTo(18));
             Assert.That(Fitter.LockHorizontalPosition, Is.True);
@@ -91,26 +96,30 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             foreach (var target in new Component[] { pendant, pivot, cord })
                 PrefabUtility.RecordPrefabInstancePropertyModifications(target);
             var moved = pivot.position;
+            var handEdits = Overrides(root);
+            var sorting = PrefabUtility.GetPropertyModifications(root).Single(o => o.propertyPath == "m_SortingOrder");
+            var expectedOverrides = saved.overrides.Append(Modification(sorting)).ToArray();
             Assert.That(window.RestoreOriginal(), Is.False);
             Assert.That(Fitter.HistoryProblem, Does.Contain("Pendant").And.Contain("pivot"));
             Assert.That(cord.sharedMesh, Is.EqualTo(two.Mesh));
             Assert.That(pivot.position, Is.EqualTo(moved));
+            Assert.That(Overrides(root), Is.EquivalentTo(handEdits));
             Assert.That(window.RestoreOriginal(overwriteEdits: true), Is.True, Fitter.HistoryProblem);
             Assert.That(AssetDatabase.GetAssetPath(cord.sharedMesh), Is.EqualTo(saved.modelPath));
             CheckPose(cord, saved.original);
             CheckPosition(pendant.position, saved.pendant);
             CheckPosition(pivot.position, saved.pivot);
+            CheckParts(saved, model, cord, pivot, Vector3.zero, 1, 1, 1);
             Assert.That(cord.sortingOrder, Is.EqualTo(42));
-            var expectedOverrides = saved.overrides.Append("Necklace/m_SortingOrder/42");
-            Assert.That(Overrides(root).Except(expectedOverrides), Is.Empty);
-            Assert.That(expectedOverrides.Except(Overrides(root)), Is.Empty);
+            Assert.That(Overrides(root), Is.EquivalentTo(expectedOverrides));
             Undo.PerformUndo();
             Assert.That(cord.sharedMesh, Is.EqualTo(two.Mesh));
             Assert.That(pivot.position, Is.EqualTo(moved));
+            Assert.That(Overrides(root), Is.EquivalentTo(handEdits));
             CheckPose(cord, saved.second);
             Undo.PerformRedo();
             CheckPose(cord, saved.original);
-            Assert.That(Overrides(root), Is.EquivalentTo(saved.overrides.Append("Necklace/m_SortingOrder/42")));
+            Assert.That(Overrides(root), Is.EquivalentTo(expectedOverrides));
             Assert.That(window.SwitchToFit(one), Is.True, Fitter.HistoryProblem);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             Assert.That(Fitter.FitVersions.Count, Is.EqualTo(3));
@@ -162,10 +171,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 path = scene.path, modelPath = AssetDatabase.GetAssetPath(cord.sharedMesh),
                 rootId = GlobalObjectId.GetGlobalObjectIdSlow(root).ToString(),
                 pivot = pivot.position, pendant = pivot.parent.position,
-                original = WorldPose(cord), overrides = Overrides(root)
+                original = WorldPose(cord), overrides = Overrides(root),
+                ornament = pivot.GetComponent<MeshFilter>().sharedMesh.vertices.Select(pivot.TransformPoint).ToArray()
             };
             Fitter.AddFittingSurface(support);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetCordClearance(2);
             Fitter.SetFrontDrop(12);
             Fitter.SetLockHorizontalPosition(false);
             Fitter.SetHorizontalShift(2);
@@ -178,6 +189,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             cord.SetBlendShapeWeight(0, cord.GetBlendShapeWeight(0) + 10);
             PrefabUtility.RecordPrefabInstancePropertyModifications(cord);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetCordClearance(3);
             Fitter.SetFrontDrop(18);
             Fitter.SetHorizontalShift(0);
             Fitter.SetLockHorizontalPosition(true);
@@ -192,7 +204,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         static string[] Overrides(GameObject root) => PrefabUtility.GetPropertyModifications(root)
-            .Select(p => $"{p.target.name}/{p.propertyPath}/{p.value}").ToArray();
+            .Select(Modification).ToArray();
+
+        static string Modification(PropertyModification change)
+        {
+            string Id(Object target) => target ? GlobalObjectId.GetGlobalObjectIdSlow(target).ToString() : "";
+            return $"{Id(change.target)}/{change.propertyPath}/{change.value}/{Id(change.objectReference)}";
+        }
 
         static void CheckPosition(Vector3 actual, Vector3 expected) =>
             Assert.That(Vector3.Distance(actual, expected), Is.LessThanOrEqualTo(.0001f));
@@ -202,7 +220,28 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var pose = WorldPose(cord);
             Assert.That(pose.Length, Is.EqualTo(expected.Length));
             for (int i = 0; i < pose.Length; i++) CheckPosition(pose[i], expected[i]);
-            Assert.That((pose.Min(p => p.y) + .5) * 1000, Is.GreaterThanOrEqualTo(1));
+        }
+
+        void CheckParts(SavedScene saved, string model, SkinnedMeshRenderer cord, Transform pivot,
+            Vector3 movement, float cordMm, float claspMm, float pendantMm)
+        {
+            if (movement != Vector3.zero)
+            {
+                Assert.That(Fitter.RequestedClearanceMm, Is.EqualTo(cordMm));
+                Assert.That(Fitter.RequestedClaspClearanceMm, Is.EqualTo(claspMm));
+                Assert.That(Fitter.RequestedPendantClearanceMm, Is.EqualTo(pendantMm));
+            }
+            var posed = WorldPose(cord);
+            var triangles = cord.sharedMesh.triangles;
+            var tube = SourceRings(saved.original, triangles, model).SelectMany(r => r).ToArray();
+            var barrel = triangles.Distinct().Except(tube);
+            // For this horizontal plane the lowest vertex gives the exact minimum.
+            Assert.That((tube.Min(i => posed[i].y) + .5) * 1000, Is.GreaterThanOrEqualTo(cordMm));
+            Assert.That((barrel.Min(i => posed[i].y) + .5) * 1000, Is.GreaterThanOrEqualTo(claspMm));
+            var ornament = pivot.GetComponent<MeshFilter>().sharedMesh.vertices.Select(pivot.TransformPoint).ToArray();
+            Assert.That((ornament.Min(v => v.y) + .5) * 1000, Is.GreaterThanOrEqualTo(pendantMm));
+            Assert.That(ornament.Length, Is.EqualTo(saved.ornament.Length));
+            for (int i = 0; i < ornament.Length; i++) CheckPosition(ornament[i], saved.ornament[i] + movement);
         }
     }
 }

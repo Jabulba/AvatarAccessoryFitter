@@ -101,31 +101,32 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var targets = new HashSet<Component> { owner, root, renderer.transform };
                 foreach (var part in parts) targets.Add(part.Transform);
-                foreach (var target in targets) RestoreInheritance(setup, target);
+                foreach (var target in targets.Where(t => PrefabUtility.GetCorrespondingObjectFromSource(t)).ToArray())
+                {
+                    RestorePrefabProperties(setup, target);
+                    targets.Remove(target);
+                }
                 Undo.RecordObjects(targets.ToArray(), action);
-                root.SetLocalPositionAndRotation(setup.RootPosition, setup.RootRotation);
-                root.localScale = setup.RootScale;
-                renderer.transform.SetLocalPositionAndRotation(setup.LocalPosition, setup.LocalRotation);
-                renderer.transform.localScale = setup.LocalScale;
-                foreach (var part in parts)
+                void Place(Transform target, Vector3 position, Quaternion rotation, Vector3 scale)
                 {
-                    var target = part.Transform;
-                    target.SetLocalPositionAndRotation(part.LocalPosition, part.LocalRotation);
-                    target.localScale = part.LocalScale;
+                    if (!targets.Contains(target)) return;
+                    target.SetLocalPositionAndRotation(position, rotation);
+                    target.localScale = scale;
                 }
-                if (owner is SkinnedMeshRenderer skinned)
+                Place(root, setup.RootPosition, setup.RootRotation, setup.RootScale);
+                Place(renderer.transform, setup.LocalPosition, setup.LocalRotation, setup.LocalScale);
+                foreach (var part in parts) Place(part.Transform, part.LocalPosition, part.LocalRotation, part.LocalScale);
+                if (targets.Contains(owner))
                 {
-                    if (skinned.sharedMesh != setup.Mesh) skinned.sharedMesh = setup.Mesh;
-                    if (!PrefabUtility.GetCorrespondingObjectFromSource(skinned) ||
-                        setup.MeshOwnerOverrides.Any(path => path.StartsWith("m_AABB.") || path == "m_DirtyAABB"))
+                    if (owner is SkinnedMeshRenderer skinned)
+                    {
+                        skinned.sharedMesh = setup.Mesh;
                         skinned.localBounds = setup.LocalBounds;
-                    for (int i = 0; i < setup.BlendShapeWeights.Count; i++)
-                        skinned.SetBlendShapeWeight(i, setup.BlendShapeWeights[i]);
+                        for (int i = 0; i < setup.BlendShapeWeights.Count; i++)
+                            skinned.SetBlendShapeWeight(i, setup.BlendShapeWeights[i]);
+                    }
+                    else ((MeshFilter)owner).sharedMesh = setup.Mesh;
                 }
-                else ((MeshFilter)owner).sharedMesh = setup.Mesh;
-                foreach (var target in targets)
-                    if (PrefabUtility.IsPartOfPrefabInstance(target))
-                        PrefabUtility.RecordPrefabInstancePropertyModifications(target);
 
                 DiscoverPieces();
                 if (version != null) LoadChoices(version);
@@ -141,25 +142,34 @@ namespace Jabulba.AvatarAccessoryFitter
             finally { Undo.IncrementCurrentGroup(); }
         }
 
-        // Recording an assignment equal to the prefab still leaves an override.
-        // Clear only the fitting properties the chosen setup inherited.
-        static void RestoreInheritance(CordSetup setup, Component target)
+        // Revert inherited fields before replaying the recorded overrides. Writing a
+        // whole Vector3 or Bounds would also override axes changed on the prefab.
+        static void RestorePrefabProperties(CordSetup setup, Component target)
         {
-            var source = PrefabUtility.GetCorrespondingObjectFromSource(target);
-            if (!source) return;
-            using var instance = new SerializedObject(target);
+            bool FittingField(string path) => path == "m_Mesh" || path == "m_DirtyAABB" ||
+                path.StartsWith("m_AABB.") || path.StartsWith("m_BlendShapeWeights.") ||
+                path.StartsWith("m_LocalPosition.") || path.StartsWith("m_LocalRotation.") || path.StartsWith("m_LocalScale.");
 
+            string id = Id(target);
+            var saved = setup.Overrides.Where(o => o.targetId == id && FittingField(o.Path)).ToDictionary(o => o.Path);
+            using var instance = new SerializedObject(target);
             foreach (var change in SetupOverride.Capture(target))
             {
-                string path = change.Path;
-                if (path != "m_Mesh" && path != "m_DirtyAABB" && !path.StartsWith("m_AABB.") &&
-                    !path.StartsWith("m_BlendShapeWeights.") && !path.StartsWith("m_LocalPosition.") &&
-                    !path.StartsWith("m_LocalRotation.") && !path.StartsWith("m_LocalScale.")) continue;
-                if (setup.Overrides.Any(o => o.targetId == change.targetId && o.Path == path)) continue;
-                var property = instance.FindProperty(path);
+                if (!FittingField(change.Path) || saved.ContainsKey(change.Path)) continue;
+                var property = instance.FindProperty(change.Path);
                 if (property != null && property.prefabOverride)
                     PrefabUtility.RevertPropertyOverride(property, InteractionMode.UserAction);
             }
+            instance.Update();
+            foreach (var change in saved.Values.OrderByDescending(o => o.Path.EndsWith(".Array.size")))
+            {
+                var property = instance.FindProperty(change.Path);
+                if (change.Path == "m_Mesh") property.objectReferenceValue = setup.Mesh;
+                else if (change.Path == "m_DirtyAABB") property.boolValue = change.Value == "1";
+                else if (change.Path.EndsWith(".Array.size")) property.intValue = int.Parse(change.Value);
+                else property.floatValue = float.Parse(change.Value, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            instance.ApplyModifiedProperties();
         }
 
         void LoadChoices(FitVersion version)

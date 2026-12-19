@@ -193,6 +193,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Undo.PerformRedo();
                 Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
             }
+            Assert.That(window.SwitchToFit(Fitter.FitVersions[0]), Is.True, Fitter.HistoryProblem);
+            CheckPosition(clasp.transform.position, original - .008f * Vector3.up);
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            CheckPosition(clasp.transform.position, original);
         }
 
         [Test]
@@ -254,7 +258,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.SetFrontDrop(12.5f);
             Fitter.SetClaspClearance(-.5f);
             Fitter.SetPendantClearance(1);
+            var shirt = support.GetComponent<MeshFilter>().sharedMesh;
+            shirt.vertices = shirt.vertices.Concat(new[] {
+                new Vector3(2, -.1f, 0), new Vector3(2, -.1f, 1), new Vector3(3, -.1f, 0)
+            }).ToArray();
+            shirt.triangles = shirt.triangles.Concat(new[] { 4, 5, 6 }).ToArray();
+            EditorUtility.SetDirty(shirt);
+            AssetDatabase.SaveAssetIfDirty(shirt);
             Fitter.UseOnlySurfacePiece(0, 0);
+            var guide = Vector3.Lerp(Fitter.CordPath[6], Fitter.CordPath[7], .4f);
+            Fitter.AddGuide(guide);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             window.CommitShoulderLift(CordLandmark.LeftShoulder, 8);
             Assert.That(Fitter.PreviewEditedFit().PathFindings.Any(f => f.Kind == CordPathIssue.Kink), Is.True);
             var filter = first.GetComponent<MeshFilter>();
@@ -324,7 +338,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.SwitchToFit(Fitter.FitVersions[0]), Is.True, Fitter.HistoryProblem);
             Assert.That(reopened.sharedMesh, Is.EqualTo(firstMesh));
             Assert.That(reopened.transform.localScale, Is.EqualTo(initialScale));
-            Assert.That(Fitter.CaptureFittingSurface().Selections.Single().Source.name, Is.EqualTo("Shirt"));
+            var selection = Fitter.CaptureFittingSurface().Selections.Single();
+            Assert.That(selection.Source.name, Is.EqualTo("Shirt"));
+            Assert.That(selection.Pieces.Select(p => p.Included), Is.EqualTo(new[] { true, false }));
+            CheckPosition(reopened.transform.TransformPoint(Fitter.FitVersions[0].Guides.Single()), guide);
+            Assert.That(Fitter.CordPath.Any(p => Vector3.Distance(p, guide) < .0001f), Is.True);
             Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
             Assert.That(Fitter.FrontDropMm, Is.EqualTo(12.5f));
             Assert.That(Fitter.ClaspClearanceOverrideMm, Is.EqualTo(-.5f));
@@ -337,6 +355,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(reopened.sharedMesh, Is.EqualTo(secondMesh));
             Assert.That(reopened.transform.localScale, Is.EqualTo(Vector3.one));
             Assert.That(Fitter.FrontDropMm, Is.EqualTo(-2.5f));
+            Assert.That(Fitter.CaptureFittingSurface().Selections.Single().Pieces.Select(p => p.Included),
+                Is.EqualTo(new[] { true, true }));
             Assert.That(Fitter.ClaspClearanceOverrideMm, Is.Null);
             Assert.That(Fitter.PendantClearanceOverrideMm, Is.Null);
             Assert.That(Fitter.RequestedClearanceMm, Is.EqualTo(3));
@@ -510,6 +530,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
             Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(replacement));
             Assert.That(Fitter.OriginalSetup.MeshOverride, Is.True);
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(owner.sharedMesh, Is.SameAs(replacement));
+            Assert.That(new SerializedObject(owner).FindProperty("m_Mesh").prefabOverride, Is.True);
+            Undo.PerformUndo();
+            Assert.That(owner.sharedMesh, Is.SameAs(version.Mesh));
             Assert.That(Fitter.OriginalSetup.TransformOverrides, Does.Contain("m_LocalScale.x"));
             Undo.PerformUndo();
             Assert.That(owner.sharedMesh, Is.EqualTo(replacement));
@@ -525,6 +550,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.PathConfirmed, Is.False);
             Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(replacement));
             Assert.That(Fitter.FitVersions.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void RestoreKeepsInheritedAxesWhenThePrefabChangesAfterBake()
+        {
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            string path = AssetDatabase.GetAssetPath(prefab);
+            using (var contents = new PrefabUtility.EditPrefabContentsScope(path))
+                contents.prefabContentsRoot.transform.localScale = new Vector3(2, 2, 1.25f);
+            var expected = new Vector3(1.1f, .95f, 1.25f);
+            Assert.That(first.transform.localScale, Is.EqualTo(expected));
+            Assert.That(window.RestoreOriginal(), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("scale"));
+            Assert.That(window.RestoreOriginal(overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(first.transform.localScale, Is.EqualTo(expected));
+            Assert.That(new SerializedObject(first.transform).FindProperty("m_LocalScale.z").prefabOverride, Is.False);
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(source));
         }
 
         [Test]
