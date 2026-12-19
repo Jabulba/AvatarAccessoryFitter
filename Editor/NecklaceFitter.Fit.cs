@@ -209,8 +209,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitter
     {
-        Hash128 fitSignature;
-        CordFitPreview automaticFit;
+        sealed class AutomaticFitCache
+        {
+            internal Hash128 Signature;
+            internal CordFitPreview Fit;
+        }
+
+        readonly AutomaticFitCache automatic = new();
 
         [SerializeField] float requestedClearanceMm = 1;
         public float RequestedClearanceMm => requestedClearanceMm;
@@ -227,7 +232,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public CordFitPreview PreviewAutomaticFit() => PreviewAutomaticFit(CaptureFittingSurface());
 
-        internal CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface)
+        internal CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface) =>
+            PreviewAutomaticFit(surface, automatic);
+
+        CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface, AutomaticFitCache cache)
         {
             if (AutomaticFitProblem != null || !surface.HasUsableSurface) return null;
             // Scene repaints reuse a fit until the actual pose or input changes.
@@ -248,7 +256,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var triangles = tube.Triangles.ToArray();
             signature.Append(indices);
             signature.Append(triangles);
-            if (automaticFit != null && fitSignature == signature) return automaticFit;
+            if (cache.Fit != null && cache.Signature == signature) return cache.Fit;
             Vector3[] World(Vector3[] local) => local.Select(transform.MultiplyPoint3x4).ToArray();
             var sourcePath = World(path);
             var centers = geometry.SectionCentersByVertex.Length > 0
@@ -257,10 +265,10 @@ namespace Jabulba.AvatarAccessoryFitter
             var marks = World(landmarks);
             if (OpenCord) PrepareOpenMarks(sourcePath, marks);
             var pendant = PendantAt(marks[(int)CordLandmark.Front], surface, pivot);
-            automaticFit = CordFitPreview.Project(this, sections, surface, System.Array.AsReadOnly(indices),
+            cache.Fit = CordFitPreview.Project(this, sections, surface, System.Array.AsReadOnly(indices),
                 System.Array.AsReadOnly(triangles), marks, pendant, FrontDropMm, HorizontalShiftMm);
-            fitSignature = signature;
-            return automaticFit;
+            cache.Signature = signature;
+            return cache.Fit;
         }
     }
 }

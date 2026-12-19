@@ -14,10 +14,24 @@ namespace Jabulba.AvatarAccessoryFitter
         int inspectedPiece;
         Vector3[] fittingSurfaceLines = {};
 
+        NecklaceFitter SurfaceWorkflow => proposedSurfaces ? proposedSurfaces : fitter;
+
+        public void ReplaceFittingSurface(int index, GameObject replacement)
+        {
+            SurfaceWorkflow.ReplaceFittingSurface(index, replacement);
+            Refresh();
+        }
+
+        public void SetSurfacePieceIncluded(int surfaceIndex, int pieceIndex, bool included)
+        {
+            SurfaceWorkflow.SetSurfacePieceIncluded(surfaceIndex, pieceIndex, included);
+            Refresh();
+        }
+
         public void AddSelectedFittingSurfaces()
         {
             foreach (var selected in Selection.gameObjects)
-                fitter.AddFittingSurface(selected);
+                SurfaceWorkflow.AddFittingSurface(selected);
             Refresh();
         }
 
@@ -31,10 +45,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
             if (Event.current.type == EventType.Layout || displayedSurfaceChoices == null)
             {
-                var surface = fitter.CaptureFittingSurface();
+                var surface = SurfaceWorkflow.CaptureFittingSurface();
                 displayedSurfaceChoices = surface.Selections;
                 hasSurface = surface.HasUsableSurface;
-                displayedFit = showAutomaticFit ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(surface)) : null;
+                displayedFit = showAutomaticFit && !proposedSurfaces ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(surface)) : null;
             }
             if (displayedSurfaceChoices.Count == 0)
                 EditorGUILayout.HelpBox("Select the fitting mesh in the Scene view or Hierarchy and add it.",
@@ -47,13 +61,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 var replacement = (GameObject)EditorGUILayout.ObjectField(label,
                     selection.Source, typeof(GameObject), true);
                 if (replacement && replacement != selection.Source)
-                {
-                    fitter.ReplaceFittingSurface(i, replacement);
-                    Refresh();
-                }
+                    ReplaceFittingSurface(i, replacement);
                 if (GUILayout.Button("Remove", GUILayout.ExpandWidth(false)))
                 {
-                    fitter.RemoveFittingSurface(i);
+                    SurfaceWorkflow.RemoveFittingSurface(i);
                     Refresh();
                 }
                 EditorGUILayout.EndHorizontal();
@@ -78,13 +89,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 int selected = EditorGUILayout.Popup(0, labels);
                 if (selected > 0)
                 {
-                    fitter.RepairSurfacePiece(index, issue, available[selected - 1]);
+                    SurfaceWorkflow.RepairSurfacePiece(index, issue, available[selected - 1]);
                     Refresh();
                 }
             }
             if (GUILayout.Button("Remove choice", GUILayout.ExpandWidth(false)))
             {
-                fitter.RemoveUnresolvedSurfacePiece(index, issue);
+                SurfaceWorkflow.RemoveUnresolvedSurfacePiece(index, issue);
                 Refresh();
             }
         }
@@ -107,7 +118,7 @@ namespace Jabulba.AvatarAccessoryFitter
             using (new EditorGUI.DisabledScope(selection.Unresolved.Count > 0))
                 if (GUILayout.Button("Include whole mesh"))
                 {
-                    fitter.IncludeWholeSurface(index);
+                    SurfaceWorkflow.IncludeWholeSurface(index);
                     Refresh();
                 }
             for (int j = 0; j < selection.Pieces.Count; j++)
@@ -117,15 +128,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 using var disabled = new EditorGUI.DisabledScope(!piece.Usable);
                 string label = $"Piece {j + 1}" + (piece.Usable ? "" : " (unusable)");
                 bool include = EditorGUILayout.ToggleLeft(label, piece.Included);
-                if (include != piece.Included)
-                {
-                    fitter.SetSurfacePieceIncluded(index, j, include);
-                    Refresh();
-                }
+                if (include != piece.Included) SetSurfacePieceIncluded(index, j, include);
                 using (new EditorGUI.DisabledScope(selection.Unresolved.Count > 0))
                     if (GUILayout.Button("Only", GUILayout.Width(55)))
                     {
-                        fitter.UseOnlySurfacePiece(index, j);
+                        SurfaceWorkflow.UseOnlySurfacePiece(index, j);
                         Refresh();
                     }
                 bool inspecting = inspectedSurface == selection.Source && inspectedPiece == j;
@@ -138,7 +145,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        void DrawFittingSurface(FittingSurfacePreview preview)
+        void DrawFittingSurface(FittingSurfacePreview preview, Matrix4x4? placement = null)
         {
             var triangles = preview.Triangles;
             if (inspectedSurface)
@@ -148,7 +155,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     var piece = selected.Pieces[inspectedPiece];
                     if (!piece.Usable) continue;
                     var bounds = piece.Bounds;
-                    using var locating = new Handles.DrawingScope(Color.yellow, Matrix4x4.identity);
+                    using var locating = new Handles.DrawingScope(Color.yellow, placement ?? Matrix4x4.identity);
                     Handles.DrawWireCube(bounds.center, bounds.size);
                     Handles.Label(bounds.center, $"{selected.Label} · Piece {inspectedPiece + 1}" +
                         (piece.Included ? "" : " (excluded)"));
@@ -170,7 +177,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Handles.zTest = CompareFunction.Always;
             try
             {
-                using var drawing = new Handles.DrawingScope(new Color(.35f, 1f, .65f, .4f), Matrix4x4.identity);
+                using var drawing = new Handles.DrawingScope(new Color(.35f, 1f, .65f, .4f), placement ?? Matrix4x4.identity);
                 if (fittingSurfaceLines.Length > 0) Handles.DrawLines(fittingSurfaceLines);
             }
             finally
