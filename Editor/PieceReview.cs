@@ -129,6 +129,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var shape = CordTrace.Signature(mesh);
                 source.Append(ref shape);
                 if (renderer is not SkinnedMeshRenderer skinned) continue;
+                pose.Append(CordSkin.InfluenceLimit(skinned));
                 for (int i = 0; i < mesh.blendShapeCount; ++i)
                     pose.Append(skinned.GetBlendShapeWeight(i));
                 foreach (var bone in skinned.bones)
@@ -167,7 +168,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DiscoverPieces()
         {
-            FindSavedSource();
+            FindSavedSources();
             ReadSignatures(out sourceSignature, out poseSignature);
             rightShoulderLiftMm = leftShoulderLiftMm = 0;
             pieces.Clear();

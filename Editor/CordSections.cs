@@ -57,17 +57,18 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        public Vector3[] Bend(Vector3[] target)
+        public Vector3[] Bend(Vector3[] target, out Quaternion[] vertexTurns)
         {
             var turns = new Quaternion[path.Length];
             for (int i = 0; i < path.Length; i++)
                 turns[i] = Quaternion.FromToRotation(tangents[i], Tangent(target, i));
+            vertexTurns = new Quaternion[positions.Length];
             var vertices = new Vector3[positions.Length];
             for (int j = 0; j < vertices.Length; j++)
             {
                 var (a, b, t) = positions[j];
-                vertices[j] = Vector3.Lerp(target[a], target[b], t)
-                    + Quaternion.Slerp(turns[a], turns[b], t) * offsets[j];
+                vertexTurns[j] = Quaternion.Slerp(turns[a], turns[b], t);
+                vertices[j] = Vector3.Lerp(target[a], target[b], t) + vertexTurns[j] * offsets[j];
             }
             return vertices;
         }

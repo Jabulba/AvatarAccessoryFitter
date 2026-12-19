@@ -10,6 +10,7 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed class CordFitPreview
     {
         public IReadOnlyList<Vector3> Path { get; }
+        internal IReadOnlyList<Quaternion> VertexTurns { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
@@ -63,7 +64,8 @@ namespace Jabulba.AvatarAccessoryFitter
             Path = System.Array.AsReadOnly(fitted);
             rightShoulderWeights = baseline?.rightShoulderWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
             leftShoulderWeights = baseline?.leftShoulderWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
-            Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
+            Vertices = System.Array.AsReadOnly(sections.Bend(fitted, out var turns));
+            VertexTurns = turns;
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
             ExposedTriangles = surface.ClearanceIndex.ExposedTriangles;
             FaceClearances = System.Array.AsReadOnly(readings);

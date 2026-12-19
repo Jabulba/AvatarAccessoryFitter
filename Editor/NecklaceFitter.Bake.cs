@@ -9,36 +9,29 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public sealed partial class NecklaceFitter
     {
-        NecklaceHistory SelectedHistory => For(cord ? cord : fittedRenderer);
+        NecklaceHistory SelectedHistory => cord ? For(cord) : histories.Count == 1 ? histories.Values.Single() : null;
         public CordSetup OriginalSetup => SelectedHistory?.original;
         public IReadOnlyList<FitVersion> FitVersions =>
             (IReadOnlyList<FitVersion>)SelectedHistory?.versions ?? Array.Empty<FitVersion>();
 
         // Keep the fitting draft on its source across repeated bakes, Undo and Redo.
-        NecklaceHistory history;
-        Renderer fittedRenderer;
-        void FindSavedSource()
+        readonly Dictionary<Renderer, NecklaceHistory> histories = new();
+
+        void FindSavedSources()
         {
-            history = null;
-            fittedRenderer = null;
+            histories.Clear();
             if (!necklace || string.IsNullOrEmpty(necklace.scene.path)) return;
             foreach (var renderer in necklace.GetComponentsInChildren<Renderer>(true))
             {
                 var saved = For(renderer);
-                if (!saved || saved.rendererId != Id(renderer)) continue;
-                var assigned = SharedMesh(renderer);
-                if (assigned && !saved.versions.Any(v => v.Mesh == assigned)) continue;
-                history = saved;
-                fittedRenderer = renderer;
-                break;
+                if (saved && saved.rendererId == Id(renderer)) histories.Add(renderer, saved);
             }
         }
 
         Mesh SourceMesh(Renderer renderer)
         {
             var current = SharedMesh(renderer);
-            return history && renderer == fittedRenderer && history.original.Mesh && current && history.versions.Any(v => v.Mesh == current)
-                ? history.original.Mesh : current;
+            return histories.TryGetValue(renderer, out var saved) && saved ? saved.SourceFor(current) : current;
         }
 
         public string BakeProblem => ValidateBake(out _);
@@ -48,7 +41,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             preview = null;
             if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before baking.";
-            preview = PreviewAutomaticFit();
+            preview = PreviewEditedFit();
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before baking.";
             if (pieces.Any(piece => piece.Role == PieceRole.Clasp || piece.Role == PieceRole.Pendant))
                 return "This bake supports a plain cord. It cannot yet save a clasp or pendant's placement.";
@@ -101,6 +94,9 @@ namespace Jabulba.AvatarAccessoryFitter
         void ShapeCord(Mesh mesh, CordFitPreview preview)
         {
             var vertices = mesh.vertices;
+            var normals = mesh.normals;
+            var tangents = mesh.tangents;
+            var toWorld = cord.transform.localToWorldMatrix;
             var skin = cord is SkinnedMeshRenderer skinned ? CordSkin.Matrices(skinned, mesh) : null;
             for (int i = 0; i < preview.Vertices.Count; i++)
             {
@@ -108,17 +104,32 @@ namespace Jabulba.AvatarAccessoryFitter
                 Vector3 target = cord.transform.InverseTransformPoint(preview.Vertices[i]);
                 var delta = target - geometry.Surface[i];
                 vertices[index] += skin == null ? delta : skin[index].inverse.MultiplyVector(delta);
+                // Transport authored shading, including any splits at UV seams,
+                // by the same world-space turn as the corresponding section.
+                if (normals.Length != 0 || tangents.Length != 0)
+                {
+                    var frame = skin == null ? toWorld : toWorld * skin[index];
+                    var rotation = Matrix4x4.Rotate(preview.VertexTurns[i]);
+                    var deformation = frame.inverse * rotation * frame;
+                    if (normals.Length != 0)
+                        normals[index] = deformation.inverse.transpose.MultiplyVector(normals[index]).normalized;
+                    if (tangents.Length != 0)
+                    {
+                        var tangent = deformation.MultiplyVector(tangents[index]).normalized;
+                        tangents[index] = new Vector4(tangent.x, tangent.y, tangent.z, tangents[index].w);
+                    }
+                }
                 if (!float.IsFinite(vertices[index].sqrMagnitude))
                     throw new InvalidOperationException("Check the cord scale, bone weights and fitting pose.");
             }
             mesh.vertices = vertices;
+            if (normals.Length != 0) mesh.normals = normals;
+            if (tangents.Length != 0) mesh.tangents = tangents;
             mesh.RecalculateBounds();
         }
 
-        ClearanceReading CheckAssignment(CordFitPreview preview)
+        ClearanceReading CheckAssignment(CordFitPreview preview, Vector3[] pose)
         {
-            var pose = cord is SkinnedMeshRenderer skinned
-                ? NecklacePiece.CapturePose(skinned) : SharedMesh(cord).vertices;
             var world = preview.SourceIndices.Select(i => cord.transform.TransformPoint(pose[i])).ToArray();
             // Half the thickness budget at each endpoint bounds the change
             // in distance between any two points on a cross-section.
@@ -137,7 +148,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!AssetDatabase.IsValidFolder(Output + "/Editor")) AssetDatabase.CreateFolder(Output, "Editor");
             var owner = MeshOwner;
             var existing = For(cord);
-            var original = existing ? existing.original : new CordSetup(cord, owner);
+            var original = existing ? existing.original : new CordSetup(necklace, cord, owner);
             string assetPath = AssetDatabase.GenerateUniqueAssetPath(Output + "/Cord.asset");
             AssetDatabase.CreateAsset(mesh, assetPath);
             if (!AssetDatabase.Contains(mesh)) throw new InvalidOperationException("Check the generated mesh folder is writable.");
@@ -151,12 +162,31 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 Undo.RecordObject(owner, "Bake necklace");
-                if (owner is SkinnedMeshRenderer renderer) renderer.sharedMesh = mesh;
-                else ((MeshFilter)owner).sharedMesh = mesh;
+                Vector3[] pose;
+                if (owner is SkinnedMeshRenderer renderer)
+                {
+                    var bounds = renderer.localBounds;
+                    renderer.sharedMesh = mesh;
+                    pose = NecklacePiece.CapturePose(renderer);
+                    // Skinned culling uses root bone coordinates. Retain the
+                    // creator's animation envelope as well as the new shape.
+                    var root = renderer.rootBone ? renderer.rootBone : renderer.transform;
+                    var toRoot = root.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
+                    var fitted = new Bounds(toRoot.MultiplyPoint3x4(pose[0]), Vector3.zero);
+                    foreach (var vertex in pose) fitted.Encapsulate(toRoot.MultiplyPoint3x4(vertex));
+                    fitted.Expand(.00002f);
+                    bounds.Encapsulate(fitted);
+                    renderer.localBounds = bounds;
+                }
+                else
+                {
+                    ((MeshFilter)owner).sharedMesh = mesh;
+                    pose = mesh.vertices;
+                }
                 if (PrefabUtility.IsPartOfPrefabInstance(owner))
                     PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 Undo.FlushUndoRecordObjects();
-                var reading = CheckAssignment(preview);
+                var reading = CheckAssignment(preview, pose);
                 version = CaptureVersion(owner, AssetDatabase.AssetPathToGUID(assetPath));
                 version.measuredClearanceMm = reading.MeasuredMm;
                 record.versions.Add(version);
@@ -174,8 +204,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (!AssetDatabase.Contains(record) || EditorUtility.IsDirty(record))
                     throw new InvalidOperationException("Check the version history folder is writable.");
-                history = record;
-                fittedRenderer = cord;
+                histories[cord] = record;
                 Undo.CollapseUndoOperations(group);
                 return version;
             }

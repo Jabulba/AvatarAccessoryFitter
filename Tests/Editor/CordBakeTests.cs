@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
@@ -16,6 +17,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         Mesh source;
         GameObject prefab, first, second, support;
         string[] existingFiles;
+        readonly HashSet<string> generatedIds = new();
+
+        FitVersion Bake()
+        {
+            var version = window.Bake();
+            if (version != null) generatedIds.Add(version.MeshGuid);
+            return version;
+        }
+
+        IEnumerable<string> FixtureHistories()
+        {
+            string sceneId = AssetDatabase.AssetPathToGUID(folder + "/Scene.unity");
+            if (string.IsNullOrEmpty(sceneId)) return System.Array.Empty<string>();
+            return AssetDatabase.FindAssets("t:NecklaceHistory")
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(path => path.Contains(sceneId));
+        }
 
         [SetUp]
         public void SetUp()
@@ -65,10 +83,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             if (previous.isLoaded) SceneManager.SetActiveScene(previous);
             else EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             EditorSceneManager.CloseScene(scene, true);
-            if (existingFiles != null)
-                foreach (var path in AssetDatabase.GetAllAssetPaths().Except(existingFiles)
-                    .Where(path => path.StartsWith("Assets/AvatarAccessoryFitter/") && path.EndsWith(".asset")))
-                    AssetDatabase.DeleteAsset(path);
+            foreach (var path in FixtureHistories().ToArray()) AssetDatabase.DeleteAsset(path);
+            foreach (var id in generatedIds)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(id);
+                if (!string.IsNullOrEmpty(path)) AssetDatabase.DeleteAsset(path);
+            }
+            generatedIds.Clear();
             AssetDatabase.DeleteAsset(folder);
         }
 
@@ -83,7 +104,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             int components = scene.GetRootGameObjects().Sum(root => root.GetComponentsInChildren<Component>(true).Length);
 
             window.SetAutomaticFitVisible(true);
-            var version = window.Bake();
+            var version = Bake();
             Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
             var filter = first.GetComponent<MeshFilter>();
             var baked = filter.sharedMesh;
@@ -121,15 +142,18 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void SecondBakeUndoesAsOneChangeAndBothVersionsRetainTheirOwnChoicesAfterReopening()
         {
             Fitter.SetCordClearance(2);
+            window.CommitShoulderLift(CordLandmark.LeftShoulder, .3f);
             var filter = first.GetComponent<MeshFilter>();
             var initialScale = first.transform.localScale;
-            var one = Fitter.Bake();
+            var one = Bake();
             Assert.That(one, Is.Not.Null, Fitter.LastBakeError);
             var firstMesh = filter.sharedMesh;
             first.transform.localScale = Vector3.one;
             PrefabUtility.RecordPrefabInstancePropertyModifications(first.transform);
             Fitter.SetCordClearance(3);
-            var two = Fitter.Bake();
+            window.CommitShoulderLift(CordLandmark.RightShoulder, 1.3f);
+            var edited = Fitter.PreviewEditedFit();
+            var two = Bake();
             Assert.That(two, Is.Not.Null, Fitter.LastBakeError);
             var secondMesh = filter.sharedMesh;
             Assert.That(AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(firstMesh)),
@@ -149,14 +173,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var path = scene.path;
             if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             EditorSceneManager.CloseScene(scene, true);
+            var historyPath = FixtureHistories().Single();
+            Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(historyPath));
+            AssetDatabase.ImportAsset(historyPath, ImportAssetOptions.ForceUpdate);
             scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.Select((GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id));
+            var reopened = Fitter.CordRenderer.GetComponent<MeshFilter>();
+            Assert.That(reopened.sharedMesh, Is.EqualTo(secondMesh));
+            Assert.That(new SerializedObject(reopened).FindProperty("m_Mesh").prefabOverride, Is.True);
+            var positions = reopened.sharedMesh.vertices.Select(reopened.transform.TransformPoint).ToArray();
+            for (int i = 0; i < edited.Vertices.Count; i++)
+                Assert.That(Vector3.Distance(positions[edited.SourceIndices[i]], edited.Vertices[i]),
+                    Is.LessThanOrEqualTo(.0001f));
+            Assert.That((positions.Min(v => v.y) + .5) * 1000, Is.GreaterThanOrEqualTo(edited.RequestedClearanceMm));
             Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(source));
             Assert.That(Fitter.OriginalSetup.LocalScale, Is.EqualTo(initialScale));
             Assert.That(Fitter.OriginalSetup.MeshOverride, Is.False);
             Assert.That(Fitter.FitVersions.Select(v => v.Mesh), Is.EqualTo(new[] { firstMesh, secondMesh }));
             Assert.That(Fitter.FitVersions.Select(v => v.RequestedClearanceMm), Is.EqualTo(new[] { 2, 3 }));
+            Assert.That(Fitter.FitVersions.Select(v => v.LeftShoulderLiftMm), Is.EqualTo(new[] { .3f, .3f }));
+            Assert.That(Fitter.FitVersions.Select(v => v.RightShoulderLiftMm), Is.EqualTo(new[] { 0f, 1.3f }));
             Assert.That(Fitter.FitVersions[0].SurfaceObjects.Single().name, Is.EqualTo("Shirt"));
             Assert.That(Fitter.FitVersions[1].Roles, Is.EqualTo(new[] { PieceRole.Cord }));
             Assert.That(Fitter.FitVersions[1].Landmarks.Count, Is.EqualTo(4));
@@ -168,7 +205,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             var filter = first.GetComponent<MeshFilter>();
             Fitter.Mark(CordLandmark.Front, Fitter.CordPath[0]);
-            Assert.That(Fitter.Bake(), Is.Null);
+            Assert.That(Bake(), Is.Null);
             Assert.That(Fitter.BakeProblem, Does.Contain("onfirm"));
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             first.transform.localScale = Vector3.one;
@@ -180,7 +217,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 new Vector3(.003f, -.003f, .08f)
             };
             Assert.That(Fitter.PreviewAutomaticFit().Clearance.MeasuredMm, Is.EqualTo(.96).Within(.0001));
-            Assert.That(Fitter.Bake(), Is.Null);
+            Assert.That(Bake(), Is.Null);
             Assert.That(Fitter.BakeProblem, Does.Contain("0.96"));
             Assert.That(filter.sharedMesh, Is.EqualTo(source));
 
@@ -190,7 +227,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 filter.sharedMesh = transient;
                 Fitter.SetCordClearance(.5f);
                 Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
-                Assert.That(Fitter.Bake(), Is.Null);
+                Assert.That(Bake(), Is.Null);
                 Assert.That(Fitter.BakeProblem, Does.Contain("original"));
                 Assert.That(filter.sharedMesh, Is.EqualTo(transient));
                 Assert.That(Fitter.OriginalSetup, Is.Null);
@@ -200,13 +237,16 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally { Object.DestroyImmediate(transient); }
         }
 
-        [Test]
-        public void ActiveShapeAndPosedBonesAreAppliedOnceAndRemainEditable()
+        [TestCase(SkinQuality.Auto)]
+        [TestCase(SkinQuality.Bone1)]
+        public void ActiveShapeAndPosedBonesAreAppliedOnceAndRemainEditable(SkinQuality quality)
         {
             var skinned = new GameObject("Custom cord").AddComponent<SkinnedMeshRenderer>();
             var bone = new GameObject("Support").transform;
             bone.SetParent(skinned.transform, false);
-            bone.localRotation = Quaternion.Euler(2, 4, 0);
+            skinned.quality = quality;
+            bool oneBone = quality == SkinQuality.Bone1 || QualitySettings.skinWeights == SkinWeights.OneBone;
+            bone.localRotation = oneBone ? Quaternion.Euler(60, 40, 0) : Quaternion.Euler(2, 4, 0);
             skinned.transform.localScale = new Vector3(1.15f, .9f, 1.1f);
             var mesh = Object.Instantiate(source);
             mesh.bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity };
@@ -222,13 +262,43 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             skinned.bones = new[] { skinned.transform, bone };
             skinned.rootBone = skinned.transform;
             skinned.SetBlendShapeWeight(0, 35);
+            var initial = new Mesh();
+            skinned.BakeMesh(initial, true);
+            initial.RecalculateBounds();
+            var originalBounds = initial.bounds;
+            skinned.localBounds = originalBounds;
+            Object.DestroyImmediate(initial);
+            var model = PrefabUtility.SaveAsPrefabAsset(skinned.gameObject, folder + "/Skinned.prefab");
+            Object.DestroyImmediate(skinned.gameObject);
+            skinned = ((GameObject)PrefabUtility.InstantiatePrefab(model)).GetComponent<SkinnedMeshRenderer>();
+            bone = skinned.bones[1];
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             window.Select(skinned.gameObject);
             Fitter.AddFittingSurface(support);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
-            var fit = Fitter.PreviewAutomaticFit();
-            Assert.That(Fitter.Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Fitter.SetShoulderLift(CordLandmark.RightShoulder, 12);
+            var fit = Fitter.PreviewEditedFit();
+            var camera = new GameObject("Detail camera").AddComponent<Camera>();
+            camera.orthographic = true;
+            camera.aspect = 1;
+            camera.orthographicSize = .0005f;
+            camera.transform.position = fit.Vertices.OrderByDescending(point => point.y).First() - Vector3.forward;
+            var planes = GeometryUtility.CalculateFrustumPlanes(camera);
+            Assert.That(GeometryUtility.TestPlanesAABB(planes, skinned.bounds), Is.False, $"Camera {camera.transform.position:F6}, bounds {skinned.bounds}");
+            var before = mesh.vertices.Select(v => skinned.transform.TransformPoint(
+                oneBone ? v : .6f * v + .4f * (bone.localRotation * v))).ToArray();
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             var baked = skinned.sharedMesh;
+            bool OverridesBounds() => new SerializedObject(skinned).FindProperty("m_AABB").prefabOverride;
+            Assert.That(GeometryUtility.TestPlanesAABB(planes, skinned.bounds), Is.True);
+            Assert.That(OverridesBounds(), Is.True);
+            Undo.PerformUndo();
+            Assert.That(skinned.sharedMesh, Is.EqualTo(mesh));
+            Assert.That(skinned.localBounds, Is.EqualTo(originalBounds));
+            Assert.That(OverridesBounds(), Is.False);
+            Undo.PerformRedo();
+            Assert.That(skinned.sharedMesh, Is.EqualTo(baked));
+            Assert.That(OverridesBounds(), Is.True);
             Assert.That(Fitter.OriginalSetup.BlendShapeWeights, Is.EqualTo(new[] { 35f }));
             Assert.That(skinned.GetBlendShapeWeight(0), Is.EqualTo(35));
             Assert.That(baked, Is.Not.EqualTo(mesh));
@@ -237,17 +307,28 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(baked.GetBlendShapeName(0), Is.EqualTo("Lift"));
             Assert.That(baked.GetBlendShapeFrameCount(0), Is.EqualTo(2));
             Assert.That(baked.GetBlendShapeFrameWeight(0, 0), Is.EqualTo(50));
-            var frame = new Vector3[baked.vertexCount];
-            baked.GetBlendShapeFrameVertices(0, 0, frame, null, null);
-            Assert.That(frame, Is.EqualTo(deltas));
+            for (int i = 0; i < mesh.GetBlendShapeFrameCount(0); i++)
+            {
+                var expected = new Vector3[mesh.vertexCount];
+                var frame = new Vector3[baked.vertexCount];
+                mesh.GetBlendShapeFrameVertices(0, i, expected, null, null);
+                baked.GetBlendShapeFrameVertices(0, i, frame, null, null);
+                Assert.That(frame, Is.EqualTo(expected));
+                Assert.That(baked.GetBlendShapeFrameWeight(0, i), Is.EqualTo(mesh.GetBlendShapeFrameWeight(0, i)));
+            }
             var pose = new Mesh();
             try
             {
                 skinned.BakeMesh(pose, true);
                 var positions = pose.vertices.Select(skinned.transform.TransformPoint).ToArray();
+                Assert.That(positions.All(skinned.bounds.Contains), Is.True);
                 for (int i = 0; i < fit.Vertices.Count; i++)
                     Assert.That(Vector3.Distance(positions[fit.SourceIndices[i]], fit.Vertices[i]),
                         Is.LessThanOrEqualTo(.0001f));
+                for (int i = 0; i < positions.Length; i++)
+                for (int j = i - i % 8; j < i; j++)
+                    Assert.That(Vector3.Distance(positions[i], positions[j]),
+                        Is.EqualTo(Vector3.Distance(before[i], before[j])).Within(.0001f));
                 skinned.SetBlendShapeWeight(0, 85);
                 skinned.BakeMesh(pose, true);
                 Assert.That(skinned.transform.TransformPoint(pose.vertices[0]).y - positions[0].y,
@@ -262,10 +343,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 for (int i = 0; i < original.Vertices.Count; i++)
                 {
                     var local = vertices[original.SourceIndices[i]] + Vector3.up * .0204f;
-                    var adjusted = .6f * local + .4f * (bone.localRotation * local);
+                    var adjusted = oneBone ? local : .6f * local + .4f * (bone.localRotation * local);
                     Assert.That(Vector3.Distance(original.Vertices[i], adjusted), Is.LessThanOrEqualTo(.0001f));
                 }
-                Assert.That(Fitter.Bake(), Is.Not.Null, Fitter.LastBakeError);
+                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
                 Assert.That(Fitter.FitVersions.Select(v => v.Setup.BlendShapeWeights[0]), Is.EqualTo(new[] { 35f, 85f }));
             }
             finally { Object.DestroyImmediate(pose); }
@@ -280,7 +361,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             owner.sharedMesh = replacement;
             PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
-            var version = Fitter.Bake();
+            var version = Bake();
             Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
             Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(replacement));
             Assert.That(Fitter.OriginalSetup.MeshOverride, Is.True);
@@ -291,7 +372,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(version.Mesh)), Is.True);
             Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(replacement));
             Assert.That(Fitter.FitVersions.Single().MeshGuid, Is.Not.Empty);
-            var newFit = Fitter.Bake();
+            var newFit = Bake();
             Assert.That(newFit, Is.Not.Null, Fitter.LastBakeError);
             Assert.That(AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(newFit.Mesh)), Is.True);
             window.Select(second);
@@ -308,7 +389,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             try
             {
                 SceneManager.MoveGameObjectToScene(support, unsaved);
-                Assert.That(Fitter.Bake(), Is.Null);
+                Assert.That(Bake(), Is.Null);
                 Assert.That(Fitter.BakeProblem, Does.Contain("Save").And.Contain("scene"));
                 Assert.That(Fitter.OriginalSetup, Is.Null);
                 Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
@@ -320,10 +401,207 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void CollapsedScaleCannotProduceAnEditableCord()
         {
             first.transform.localScale = new Vector3(1, 0, 1);
-            Assert.That(Fitter.Bake(), Is.Null);
+            Assert.That(Bake(), Is.Null);
             Assert.That(Fitter.BakeProblem, Does.Contain("scale"));
             Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
             Assert.That(Fitter.FitVersions, Is.Empty);
+        }
+
+        [Test]
+        public void CounterpartRemainsDiscoverableAfterEitherBake()
+        {
+            source.name = "Cord";
+            var mobile = Object.Instantiate(source);
+            mobile.name = "Cord";
+            AssetDatabase.CreateFolder(folder, "PC");
+            AssetDatabase.CreateFolder(folder, "Mobile");
+            Assert.That(AssetDatabase.MoveAsset(folder + "/Cord.asset", folder + "/PC/Cord.asset"), Is.Empty);
+            AssetDatabase.CreateAsset(mobile, folder + "/Mobile/Cord.asset");
+            second.GetComponent<MeshFilter>().sharedMesh = mobile;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(second.GetComponent<MeshFilter>());
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Assert.That(window.CounterpartSuggestion, Is.SameAs(second));
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(window.CounterpartSuggestion, Is.SameAs(second));
+            window.Select(second);
+            Assert.That(window.CounterpartSuggestion, Is.SameAs(first));
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(window.CounterpartSuggestion, Is.SameAs(first));
+        }
+
+        [Test]
+        public void EachRendererInTheAssemblyKeepsItsOwnSource()
+        {
+            var root = new GameObject("Two alternative cords");
+            first.transform.SetParent(root.transform);
+            second.transform.SetParent(root.transform);
+            second.transform.localPosition = Vector3.right;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(root);
+            Fitter.AddFittingSurface(support);
+            void ChooseCord(GameObject chosen, GameObject ignored)
+            {
+                int IndexOf(GameObject obj) => Fitter.Pieces.ToList().FindIndex(piece => piece.Renderer.gameObject == obj);
+                Fitter.SelectPiece(IndexOf(ignored));
+                Fitter.AssignRole(PieceRole.Ignore);
+                Fitter.SelectPiece(IndexOf(chosen));
+                Fitter.AssignRole(PieceRole.Cord);
+                Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            }
+
+            ChooseCord(first, second);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            ChooseCord(second, first);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(root);
+            Fitter.AddFittingSurface(support);
+            ChooseCord(second, first);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(Fitter.FitVersions.Count, Is.EqualTo(2));
+            ChooseCord(first, second);
+            Assert.That(Fitter.FitVersions.Count, Is.EqualTo(1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TwoBakesKeepTheModelAndAssemblyOverridesIndependent(bool nested)
+        {
+            var path = folder + "/Loop.obj";
+            var indices = source.triangles;
+            System.IO.File.WriteAllLines(path, source.vertices
+                .Select(v => System.FormattableString.Invariant($"v {v.x:R} {v.y:R} {v.z:R}"))
+                .Concat(Enumerable.Range(0, indices.Length / 3).Select(i =>
+                    $"f {indices[i * 3] + 1} {indices[i * 3 + 1] + 1} {indices[i * 3 + 2] + 1}")));
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var inherited = model.GetComponentInChildren<MeshFilter>().sharedMesh;
+            var assembly = model;
+            if (nested)
+            {
+                var root = new GameObject("Necklace assembly");
+                var child = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                child.transform.SetParent(root.transform);
+                child.transform.localPosition = Vector3.up * .008f;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(child.transform);
+                assembly = PrefabUtility.SaveAsPrefabAsset(root, folder + "/Nested.prefab");
+                Object.DestroyImmediate(root);
+            }
+            var selected = (GameObject)PrefabUtility.InstantiatePrefab(assembly);
+            var other = (GameObject)PrefabUtility.InstantiatePrefab(assembly);
+            var owner = selected.GetComponentInChildren<MeshFilter>();
+            var renderer = owner.GetComponent<MeshRenderer>();
+            selected.transform.localScale = new Vector3(1.2f, .95f, 1);
+            renderer.sortingOrder = 37;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(selected.transform);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(selected);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var one = Bake();
+            Assert.That(one, Is.Not.Null, Fitter.LastBakeError);
+            var original = Fitter.OriginalSetup;
+            Assert.That(original.RootScale, Is.EqualTo(selected.transform.localScale));
+            Assert.That(original.Overrides.Any(o => o.Target == selected.transform &&
+                o.Path == "m_LocalScale.x" && o.Value == "1.2"), Is.True);
+            Assert.That(original.Overrides.Any(o => o.Target == renderer &&
+                o.Path == "m_SortingOrder" && o.Value == "37"), Is.True);
+            bool HasOverride() => new SerializedObject(owner).FindProperty("m_Mesh").prefabOverride;
+            Assert.That(HasOverride(), Is.True);
+            Undo.PerformUndo();
+            Assert.That(HasOverride(), Is.False);
+            Assert.That(owner.sharedMesh, Is.EqualTo(inherited));
+            Undo.PerformRedo();
+            Assert.That(owner.sharedMesh, Is.EqualTo(one.Mesh));
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, .5f);
+            var two = Bake();
+            Assert.That(two, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(two.MeshGuid, Is.Not.EqualTo(one.MeshGuid));
+            Undo.PerformUndo();
+            Assert.That(owner.sharedMesh, Is.EqualTo(one.Mesh));
+            Assert.That(HasOverride(), Is.True);
+            Undo.PerformRedo();
+            Assert.That(owner.sharedMesh, Is.EqualTo(two.Mesh));
+            Assert.That(HasOverride(), Is.True);
+            Assert.That(renderer.sortingOrder, Is.EqualTo(37));
+            Assert.That(selected.transform.localScale.x, Is.EqualTo(1.2f));
+            if (nested) Assert.That(selected.transform.GetChild(0).localPosition.y, Is.EqualTo(.008f));
+            Assert.That(other.GetComponentInChildren<MeshFilter>().sharedMesh, Is.EqualTo(inherited));
+            Assert.That(assembly.GetComponentInChildren<MeshFilter>().sharedMesh, Is.EqualTo(inherited));
+            Assert.That(model.GetComponentInChildren<MeshFilter>().sharedMesh, Is.EqualTo(inherited));
+        }
+
+        [Test]
+        public void AFailedSavedShapeCheckRollsBackTheAssignmentAndKeepsThePreviousUndo()
+        {
+            var owner = first.GetComponent<MeshFilter>();
+            // The high local origin gives the base mesh 0.24 mm steps in
+            // height. The world-space preview is near zero and remains precise.
+            source.vertices = source.vertices.Select(v => v + Vector3.up * 2048).ToArray();
+            first.transform.localScale = Vector3.one;
+            first.transform.position = Vector3.down * 2048;
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 3.7f);
+            var before = AssetDatabase.GetAllAssetPaths();
+            Assert.That(Fitter.BakeProblem, Is.Null);
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.LastBakeError, Does.Contain("position and thickness"));
+            Assert.That(owner.sharedMesh, Is.EqualTo(source));
+            Assert.That(new SerializedObject(owner).FindProperty("m_Mesh").prefabOverride, Is.False);
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(AssetDatabase.GetAllAssetPaths().Except(before).Where(path => path.EndsWith(".asset")), Is.Empty);
+            Undo.PerformUndo();
+            Assert.That(Fitter.ShoulderLiftMm(CordLandmark.LeftShoulder), Is.Zero);
+        }
+
+        [Test]
+        public void AShoulderLiftCarriesTheShadingFrameAcrossASplitUvSeam()
+        {
+            first.transform.localScale = Vector3.one;
+            int count = source.vertexCount;
+            var vertices = source.vertices;
+            var uv = source.uv;
+            var triangles = source.triangles;
+            // Duplicate the first ring for the closing strip's second UV island.
+            source.vertices = vertices.Concat(vertices.Take(8)).ToArray();
+            source.uv = uv.Concat(uv.Take(8).Select(v => v + Vector2.right)).ToArray();
+            for (int i = triangles.Length - 48; i < triangles.Length; i++)
+                if (triangles[i] < 8) triangles[i] += count;
+            source.triangles = triangles;
+            var normals = new Vector3[source.vertexCount];
+            var tangents = new Vector4[source.vertexCount];
+            for (int i = 0; i < normals.Length; i++)
+            {
+                var orientation = Quaternion.AngleAxis((i % count / 8) * 3.75f, Vector3.up);
+                normals[i] = orientation * Quaternion.AngleAxis(-45 * (i % 8), Vector3.right) * Vector3.forward;
+                var tangent = orientation * Vector3.right;
+                tangents[i] = new Vector4(tangent.x, tangent.y, tangent.z, -1);
+            }
+            source.normals = normals;
+            source.tangents = tangents;
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetShoulderLift(CordLandmark.RightShoulder, 12);
+            var version = Bake();
+            Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
+            var positions = version.Mesh.vertices;
+            var fittedNormals = version.Mesh.normals;
+            var fittedTangents = version.Mesh.tangents;
+            for (int i = 0; i < positions.Length; i += 8)
+            {
+                var radial = (positions[i] - positions[i + 4]).normalized;
+                var up = (positions[i + 2] - positions[i + 6]).normalized;
+                var along = Vector3.Cross(up, radial).normalized;
+                Assert.That(Vector3.Distance(fittedNormals[i], radial), Is.LessThan(.0001f));
+                Assert.That(Vector3.Distance(fittedTangents[i], along), Is.LessThan(.0001f));
+                Assert.That(fittedTangents[i].w, Is.EqualTo(-1));
+            }
+            Assert.That(version.Mesh.uv, Is.EqualTo(source.uv));
+            Assert.That(source.normals, Is.EqualTo(normals));
+            Assert.That(source.tangents, Is.EqualTo(tangents));
         }
     }
 }

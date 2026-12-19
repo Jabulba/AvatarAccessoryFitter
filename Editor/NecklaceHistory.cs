@@ -8,42 +8,100 @@ using Object = UnityEngine.Object;
 namespace Jabulba.AvatarAccessoryFitter
 {
     [Serializable]
+    public sealed class SetupOverride
+    {
+        [SerializeField] internal string targetId;
+        [SerializeField] string path, value, referenceId;
+
+        public Object Target => NecklaceHistory.Resolve<Object>(targetId);
+        public string Path => path;
+        public string Value => value;
+        public Object Reference => string.IsNullOrEmpty(referenceId) ? null : NecklaceHistory.Resolve<Object>(referenceId);
+
+        internal SetupOverride(Object target, PropertyModification change)
+        {
+            targetId = NecklaceHistory.Id(target);
+            path = change.propertyPath;
+            value = change.value;
+            if (change.objectReference) referenceId = NecklaceHistory.Id(change.objectReference);
+        }
+
+        internal static IEnumerable<SetupOverride> Capture(Object target)
+        {
+            var instance = PrefabUtility.GetOutermostPrefabInstanceRoot(target);
+            if (!instance) yield break;
+            var prefabPath = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(instance);
+            var source = PrefabUtility.GetCorrespondingObjectFromSourceAtPath(target, prefabPath);
+            if (!source) yield break;
+            foreach (var change in PrefabUtility.GetPropertyModifications(instance))
+                if (change.target == source) yield return new SetupOverride(target, change);
+        }
+    }
+
+    [Serializable]
     public sealed class CordSetup
     {
         [SerializeField] Mesh mesh;
-        [SerializeField] string[] transformOverrides, meshOwnerOverrides;
+        [SerializeField] Bounds localBounds;
+        [SerializeField] SetupOverride[] overrides;
+        [SerializeField] string transformId, meshOwnerId;
         [SerializeField] float[] blendShapeWeights;
-        public IReadOnlyList<float> BlendShapeWeights => blendShapeWeights;
-        [SerializeField] Vector3 localPosition, localScale;
-        [SerializeField] Quaternion localRotation;
+        [SerializeField] Vector3 localPosition, localScale, rootPosition, rootScale;
+        [SerializeField] Quaternion localRotation, rootRotation;
 
         public Mesh Mesh => mesh;
-        public bool MeshOverride => meshOwnerOverrides.Contains("m_Mesh");
-        public IReadOnlyList<string> TransformOverrides => transformOverrides;
-        public IReadOnlyList<string> MeshOwnerOverrides => meshOwnerOverrides;
+        public Bounds LocalBounds => localBounds;
+        public IReadOnlyList<float> BlendShapeWeights => blendShapeWeights;
+        public bool MeshOverride => MeshOwnerOverrides.Contains("m_Mesh");
+        public IReadOnlyList<SetupOverride> Overrides => overrides;
+        public IReadOnlyList<string> TransformOverrides => Paths(transformId);
+        public IReadOnlyList<string> MeshOwnerOverrides => Paths(meshOwnerId);
         public Vector3 LocalPosition => localPosition;
         public Quaternion LocalRotation => localRotation;
         public Vector3 LocalScale => localScale;
+        public Vector3 RootPosition => rootPosition;
+        public Quaternion RootRotation => rootRotation;
+        public Vector3 RootScale => rootScale;
 
-        internal CordSetup(Renderer cord, Component owner)
+        string[] Paths(string id) => overrides.Where(o => o.targetId == id).Select(o => o.Path).ToArray();
+
+        internal CordSetup(GameObject root, Renderer cord, Component owner)
         {
             mesh = NecklaceFitter.SharedMesh(cord);
+            localBounds = cord.localBounds;
             blendShapeWeights = cord is SkinnedMeshRenderer skinned ?
                 Enumerable.Range(0, mesh.blendShapeCount).Select(skinned.GetBlendShapeWeight).ToArray() : Array.Empty<float>();
-            transformOverrides = Overrides(cord.transform).ToArray();
-            meshOwnerOverrides = Overrides(owner).ToArray();
+            transformId = NecklaceHistory.Id(cord.transform);
+            meshOwnerId = NecklaceHistory.Id(owner);
+            var targets = new HashSet<Object> { cord, owner };
+            for (var t = cord.transform; t; t = t.parent)
+            {
+                targets.Add(t);
+                targets.Add(t.gameObject);
+                if (t == root.transform) break;
+            }
+            overrides = targets.SelectMany(SetupOverride.Capture).ToArray();
             localPosition = cord.transform.localPosition;
             localRotation = cord.transform.localRotation;
             localScale = cord.transform.localScale;
+            rootPosition = root.transform.localPosition;
+            rootRotation = root.transform.localRotation;
+            rootScale = root.transform.localScale;
         }
+    }
 
-        static IEnumerable<string> Overrides(Component component)
+    [Serializable]
+    internal sealed class PieceAssignment
+    {
+        [SerializeField] internal PieceRole role;
+        [SerializeField] internal string rendererId;
+        [SerializeField] internal int firstIndex;
+
+        internal PieceAssignment(NecklacePiece piece)
         {
-            if (!PrefabUtility.IsPartOfPrefabInstance(component)) yield break;
-            using var serialized = new SerializedObject(component);
-            using var property = serialized.GetIterator();
-            while (property.Next(true))
-                if (property.prefabOverride) yield return property.propertyPath;
+            role = piece.Role;
+            rendererId = NecklaceHistory.Id(piece.Renderer);
+            firstIndex = piece.SourceIndices[0];
         }
     }
 
@@ -53,12 +111,11 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
         [SerializeField] internal float requestedClearanceMm;
+        [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
         [SerializeField] internal double measuredClearanceMm;
         [SerializeField] internal bool manual;
         [SerializeField] internal Vector3[] landmarks, guides;
-        [SerializeField] internal PieceRole[] roles;
-        [SerializeField] internal string[] renderers;
-        [SerializeField] internal int[] firstIndices;
+        [SerializeField] internal PieceAssignment[] pieces;
         [SerializeField] internal ClaspPathChoice claspPath;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
 
@@ -66,10 +123,12 @@ namespace Jabulba.AvatarAccessoryFitter
         public string MeshGuid => meshGuid;
         public CordSetup Setup => setup;
         public float RequestedClearanceMm => requestedClearanceMm;
+        public float RightShoulderLiftMm => rightShoulderLiftMm;
+        public float LeftShoulderLiftMm => leftShoulderLiftMm;
         public double MeasuredClearanceMm => measuredClearanceMm;
         public IReadOnlyList<Vector3> Landmarks => landmarks;
         public IReadOnlyList<Vector3> Guides => guides;
-        public IReadOnlyList<PieceRole> Roles => roles;
+        public IReadOnlyList<PieceRole> Roles => pieces.Select(p => p.role).ToArray();
         public IEnumerable<GameObject> SurfaceObjects => surfaces.Select(s => NecklaceHistory.Resolve<GameObject>(s.id));
     }
 
@@ -81,6 +140,9 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal string rendererId, rootId;
         [SerializeField] internal CordSetup original;
         [SerializeField] internal List<FitVersion> versions = new();
+
+        internal Mesh SourceFor(Mesh assigned) =>
+            assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) ? original.Mesh : assigned;
 
         internal static string Id(Object item) => GlobalObjectId.GetGlobalObjectIdSlow(item).ToString();
 
@@ -109,14 +171,14 @@ namespace Jabulba.AvatarAccessoryFitter
         FitVersion CaptureVersion(Component owner, string meshGuid) => new()
         {
             meshGuid = meshGuid,
-            setup = new CordSetup(cord, owner),
+            setup = new CordSetup(necklace, cord, owner),
             requestedClearanceMm = requestedClearanceMm,
+            rightShoulderLiftMm = rightShoulderLiftMm,
+            leftShoulderLiftMm = leftShoulderLiftMm,
             manual = manual,
             landmarks = landmarks.ToArray(),
             guides = guides.ToArray(),
-            roles = pieces.Select(p => p.Role).ToArray(),
-            renderers = pieces.Select(p => NecklaceHistory.Id(p.Renderer)).ToArray(),
-            firstIndices = pieces.Select(p => p.SourceIndices[0]).ToArray(),
+            pieces = pieces.Select(p => new PieceAssignment(p)).ToArray(),
             claspPath = claspPath,
             surfaces = surfaceChoices.Select(choice => new SavedSurface
             {
