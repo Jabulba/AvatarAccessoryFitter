@@ -132,6 +132,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fit.Pendant.Clearance.Passes, Is.True);
             Assert.That(pendant.localToWorldMatrix, Is.EqualTo(rest));
             Assert.That(pendant.GetComponents<MonoBehaviour>(), Is.Empty);
+            Assert.That(fit.SwingPivot, Is.Null);
         }
 
         [Test]
@@ -164,9 +165,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.PreviewAutomaticFit().Pendant.Clearance.RequestedMm, Is.EqualTo(1));
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void PreserveSwingAxisPivotAndSettingsAsTheAttachmentMoves(bool customize)
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void PreserveSwingAxisPivotAndSettingsAsTheAttachmentMoves(bool resized, bool offset)
         {
             string package = model == "PC" ? "Pro" : "Mobile";
             string path = $"Assets/Jabulba Gankyil Split {package}/Jabulba Necklace.prefab";
@@ -205,25 +207,39 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 settings = EditorJsonUtility.ToJson(driver);
             }
 
+            var swing = pendant;
+            if (offset)
+            {
+                // Move the pivot while holding the visible ornament fixed.
+                var child = new GameObject("Ornament", typeof(MeshFilter), typeof(MeshRenderer));
+                child.GetComponent<MeshFilter>().sharedMesh = swing.GetComponent<MeshFilter>().sharedMesh;
+                Object.DestroyImmediate(swing.GetComponent<MeshRenderer>());
+                Object.DestroyImmediate(swing.GetComponent<MeshFilter>());
+                pendant = child.transform;
+                pendant.SetParent(swing, false);
+                swing.localPosition = new Vector3(.0001f, -.0004f, .0002f);
+                pendant.localPosition = -swing.localPosition;
+                swing.name = asset ? "Hinge" : "swing";
+            }
             fitter.SelectNecklace(necklace);
             fitter.AddFittingSurface(shirt);
+            for (int i = 0; i < fitter.Pieces.Count; i++)
+            {
+                if (fitter.Pieces[i].Renderer.transform != pendant) continue;
+                fitter.SelectPiece(i);
+                fitter.AssignRole(PieceRole.Pendant);
+            }
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var rest = fitter.PreviewAutomaticFit();
-            if (customize)
-            {
-                pendant.parent.localScale = Vector3.one * 1.25f;
-                pendant.localPosition = new Vector3(.0001f, -.0004f, .0002f);
-                pendant.localRotation = Quaternion.Euler(3, 1, -2);
-            }
-
-            var pivot = pendant.localToWorldMatrix;
+            if (resized) swing.parent.localScale = Vector3.one * 1.25f;
+            var pivot = swing.localToWorldMatrix;
             var mesh = pendant.GetComponent<MeshFilter>().sharedMesh;
             using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
             using var vertices = new NativeArray<Vector3>(mesh.vertexCount, Allocator.Temp);
             data[0].GetVertices(vertices);
             var local = vertices.ToArray();
             var current = fitter.PreviewAutomaticFit();
-            if (customize)
+            if (resized)
                 Assert.That(current.Pendant.Vertices, Is.Not.EqualTo(rest.Pendant.Vertices));
             else
                 Assert.That((local.Max(v => v.x) - local.Min(v => v.x)) * 1000,
@@ -240,24 +256,47 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var expected = new Vector3(0, -.020f, .010f);
             var fit = fitter.PreviewAutomaticFit();
             Assert.That(Vector3.Distance(fit.Path[0], source + expected), Is.LessThan(.0001f));
-            var fixedCord = fit.Vertices.ToArray();
-            var target = fit.Pendant.RendererToWorld;
-            Assert.That(Vector3.Distance(target.MultiplyPoint3x4(Vector3.zero), pendant.position + expected),
+            Assert.That(fit.SwingPivot, Is.SameAs(swing));
+            var target = fit.SwingPivotToWorld.Value;
+            Assert.That(Vector3.Distance(target.MultiplyPoint3x4(Vector3.zero), swing.position + expected),
                 Is.LessThan(.0001f));
+            fitter.SetShoulderLift(CordLandmark.RightShoulder, .3f);
+            var edited = fitter.PreviewEditedFit();
+            Assert.That(edited.Path, Is.Not.EqualTo(fit.Path));
+            Assert.That(edited.SwingPivotToWorld, Is.EqualTo(fit.SwingPivotToWorld));
+            Assert.That(edited.Pendant.Vertices, Is.EqualTo(fit.Pendant.Vertices));
+
+            var restRotation = swing.localRotation;
+            var offsetMatrix = swing.worldToLocalMatrix * pendant.localToWorldMatrix;
+            var fixedCord = CaptureCord();
             foreach (float angle in new[] { -12f, 0f, 12f })
             {
                 var rotation = Quaternion.AngleAxis(angle, Vector3.forward);
-                CheckThreading(fit, local, Matrix4x4.Rotate(Quaternion.Inverse(rotation)) * target.inverse, angle);
+                swing.localRotation = restRotation * rotation;
+                var posed = target * Matrix4x4.Rotate(rotation) * offsetMatrix;
+                CheckThreading(fit, local, posed.inverse, angle);
                 for (int i = 0; i < fit.Pendant.SourceIndices.Count; i++)
                 {
-                    var point = rotation * local[fit.Pendant.SourceIndices[i]];
-                    var actual = angle == 0 ? fit.Pendant.Vertices[i] : target.MultiplyPoint3x4(point);
-                    Assert.That(Vector3.Distance(actual, pivot.MultiplyPoint3x4(point) + expected), Is.LessThan(.0001f));
+                    var point = local[fit.Pendant.SourceIndices[i]];
+                    var actual = angle == 0 ? fit.Pendant.Vertices[i] : posed.MultiplyPoint3x4(point);
+                    Assert.That(Vector3.Distance(actual, pendant.TransformPoint(point) + expected), Is.LessThan(.0001f));
                 }
+                Assert.That(CaptureCord(), Is.EqualTo(fixedCord));
             }
-            Assert.That(fitter.PreviewAutomaticFit().Vertices, Is.EqualTo(fixedCord));
-            Assert.That(pendant.localToWorldMatrix, Is.EqualTo(pivot));
+            swing.localRotation = restRotation;
+            Assert.That(swing.localToWorldMatrix, Is.EqualTo(pivot));
             if (asset) Assert.That(EditorJsonUtility.ToJson(driver), Is.EqualTo(settings));
+        }
+
+        Vector3[] CaptureCord()
+        {
+            var mesh = new Mesh();
+            try
+            {
+                cord.BakeMesh(mesh, true);
+                return mesh.vertices.Select(cord.transform.TransformPoint).ToArray();
+            }
+            finally { Object.DestroyImmediate(mesh); }
         }
 
         static void CheckThreading(CordFitPreview fit, Vector3[] local, Matrix4x4 toLoop, float angle)

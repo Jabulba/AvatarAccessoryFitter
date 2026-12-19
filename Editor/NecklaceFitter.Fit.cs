@@ -67,6 +67,8 @@ namespace Jabulba.AvatarAccessoryFitter
             this.pendant = pendant;
             Pendant = pendant?.At(fitter.EndsAtPendant ? (fitted[0] + fitted[^1]) * .5f :
                 fitted[LandmarkSection(CordLandmark.Front)]);
+            SwingPivot = pendant?.SwingPivot;
+            if (SwingPivot) SwingPivotToWorld = Pendant.Displacement * SwingPivot.localToWorldMatrix;
             Path = System.Array.AsReadOnly(fitted);
             rightShoulderWeights = baseline?.rightShoulderWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
             leftShoulderWeights = baseline?.leftShoulderWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
@@ -190,7 +192,8 @@ namespace Jabulba.AvatarAccessoryFitter
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
             AppendClaspSignature(ref signature);
-            AppendPendantSignature(ref signature);
+            var pivot = FindSwingPivot();
+            AppendPendantSignature(ref signature, pivot);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);
@@ -207,7 +210,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers), geometry);
             var marks = World(landmarks);
             if (OpenCord) PrepareOpenMarks(sourcePath, marks);
-            var pendant = PendantAt(marks[(int)CordLandmark.Front], surface);
+            var pendant = PendantAt(marks[(int)CordLandmark.Front], surface, pivot);
             var fitted = new CordDrape(marks, surface, pendant, FrontDropMm).Project(sourcePath, sections.Radii, requestedClearanceMm * .001f,
                 out var landmarkSections, OpenCord);
             automaticFit = new CordFitPreview(this, fitted, sections, landmarkSections, surface,

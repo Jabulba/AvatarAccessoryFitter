@@ -281,9 +281,9 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawFitGeometry(CordFitPreview fit)
         {
             DrawRigidPart("Pendant", fit.Pendant);
-            if (fit.Pendant != null && fit.Pendant.Renderer.name == "Swing")
+            if (fit.SwingPivotToWorld is Matrix4x4 swing)
             {
-                var pivot = fit.Pendant.RendererToWorld.MultiplyPoint3x4(Vector3.zero);
+                var pivot = swing.MultiplyPoint3x4(Vector3.zero);
                 Handles.color = new Color(.84f, .47f, 1);
                 Handles.DrawWireDisc(pivot, SceneView.currentDrawingSceneView.camera.transform.forward,
                     HandleUtility.GetHandleSize(pivot) * .04f);

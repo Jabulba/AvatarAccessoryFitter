@@ -7,6 +7,8 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class CordFitPreview
     {
         public RigidFitPreview Pendant { get; }
+        public Transform SwingPivot { get; }
+        public Matrix4x4? SwingPivotToWorld { get; }
     }
 
     public sealed partial class NecklaceFitter
@@ -65,8 +67,33 @@ namespace Jabulba.AvatarAccessoryFitter
             return sections[0];
         }
 
-        void AppendPendantSignature(ref Hash128 signature)
+        Transform FindSwingPivot()
         {
+            var renderer = pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer;
+            if (!renderer || renderer == cord) return null;
+            // Resolve the existing driver without requiring the SDK. A
+            // static child mesh can be offset from its driven pivot.
+            foreach (var component in necklace.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (!component || component.GetType().Name != "VRCPhysBone") continue;
+                using var driver = new SerializedObject(component);
+                var root = driver.FindProperty("rootTransform")?.objectReferenceValue as Transform;
+                if (!root) root = component.transform;
+                if (renderer.transform.IsChildOf(root) && !cord.transform.IsChildOf(root)) return root;
+            }
+            for (var node = renderer.transform; node && node != necklace.transform; node = node.parent)
+                if (NecklacePiece.AuthoredSwing(node)) return node;
+            return null;
+        }
+
+        void AppendPendantSignature(ref Hash128 signature, Transform pivot)
+        {
+            if (pivot)
+            {
+                signature.Append(pivot.GetInstanceID());
+                var pose = pivot.localToWorldMatrix;
+                signature.Append(ref pose);
+            }
             signature.Append(frontDropMm);
             signature.Append(RequestedPendantClearanceMm);
             foreach (var piece in pieces.Where(p => p.Role == PieceRole.Pendant))
@@ -80,15 +107,16 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        internal PendantPlacement PendantAt(Vector3 source, FittingSurfacePreview surface)
+        PendantPlacement PendantAt(Vector3 source, FittingSurfacePreview surface, Transform pivot)
         {
             var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
-            return assembly.Length == 0 ? null : new PendantPlacement(assembly, source, surface, RequestedPendantClearanceMm);
+            return assembly.Length == 0 ? null : new PendantPlacement(assembly, source, surface, RequestedPendantClearanceMm, pivot);
         }
     }
 
     internal sealed class PendantPlacement
     {
+        internal readonly Transform SwingPivot;
         readonly NecklacePiece[] assembly;
         readonly Vector3 source;
         readonly FittingSurfacePreview surface;
@@ -96,8 +124,9 @@ namespace Jabulba.AvatarAccessoryFitter
         Vector3 attachment;
         RigidFitPreview preview;
 
-        internal PendantPlacement(NecklacePiece[] assembly, Vector3 source, FittingSurfacePreview surface, float requestMm)
+        internal PendantPlacement(NecklacePiece[] assembly, Vector3 source, FittingSurfacePreview surface, float requestMm, Transform pivot)
         {
+            SwingPivot = pivot;
             this.assembly = assembly;
             this.source = source;
             this.surface = surface;

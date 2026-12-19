@@ -169,12 +169,15 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
+        internal static bool AuthoredSwing(Transform node) =>
+            node.name.Equals("Swing", StringComparison.OrdinalIgnoreCase) && node.parent &&
+            node.parent.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase);
+
         internal static PieceRole AuthoredRole(Renderer renderer)
         {
             // The hanging loop, ornament and gems move as one assembly.
             bool pendant = renderer.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase) ||
-                (renderer.name.Equals("Swing", StringComparison.OrdinalIgnoreCase) &&
-                 renderer.transform.parent && renderer.transform.parent.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase));
+                AuthoredSwing(renderer.transform);
             return pendant ? PieceRole.Pendant : renderer.name.ToLowerInvariant() switch
             {
                 "ignore" => PieceRole.Ignore,
