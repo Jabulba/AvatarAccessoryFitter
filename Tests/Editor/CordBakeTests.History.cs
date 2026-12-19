@@ -21,6 +21,42 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         bool keepSceneForRestart;
 
         [Test]
+        public void RefitRecoversTheInheritedMeshAndSlidersAfterThePrefabChanges()
+        {
+            var template = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
+            var mesh = Object.Instantiate(source);
+            mesh.AddBlendShapeFrame("Height", 100, Enumerable.Repeat(.01f * Vector3.up, mesh.vertexCount).ToArray(), null, null);
+            AssetDatabase.CreateAsset(mesh, folder + "/Initial.asset");
+            template.sharedMesh = mesh;
+            template.SetBlendShapeWeight(0, 40);
+            var path = folder + "/Cord.prefab";
+            var model = PrefabUtility.SaveAsPrefabAsset(template.gameObject, path);
+            Object.DestroyImmediate(template.gameObject);
+            var cord = ((GameObject)PrefabUtility.InstantiatePrefab(model)).GetComponent<SkinnedMeshRenderer>();
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(cord.gameObject);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var initial = WorldPose(cord);
+            var saved = Bake();
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            var replacement = Object.Instantiate(mesh);
+            AssetDatabase.CreateAsset(replacement, folder + "/Replacement.asset");
+            using (var edit = new PrefabUtility.EditPrefabContentsScope(path))
+            {
+                var revised = edit.prefabContentsRoot.GetComponent<SkinnedMeshRenderer>();
+                revised.sharedMesh = replacement;
+                revised.SetBlendShapeWeight(0, 70);
+            }
+            Assert.That(window.Refit(saved, overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(cord.sharedMesh, Is.EqualTo(mesh));
+            Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(40));
+            CheckPose(cord, initial);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(model.GetComponent<SkinnedMeshRenderer>().sharedMesh, Is.EqualTo(replacement));
+        }
+
+        [Test]
         public void RefitLetsTheCreatorDropAMissingPendantAndKeepsOtherChoices()
         {
             var plain = Bake();

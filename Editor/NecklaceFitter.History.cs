@@ -157,8 +157,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 Place(root, setup.RootPosition, setup.RootRotation, setup.RootScale);
                 Place(renderer.transform, setup.LocalPosition, setup.LocalRotation, setup.LocalScale);
                 foreach (var part in parts) Place(part.Transform, part.LocalPosition, part.LocalRotation, part.LocalScale);
-                if (targets.Contains(owner))
+                // Replaying overrides alone would inherit a replacement
+                // source or slider default from an edited prefab.
+                bool overrideDefaults = operation == SetupAction.Refit && !targets.Contains(owner) &&
+                    (SharedMesh(renderer) != setup.Mesh || owner is SkinnedMeshRenderer skin &&
+                        setup.BlendShapeWeights.Where((weight, i) => skin.GetBlendShapeWeight(i) != weight).Any());
+                if (targets.Contains(owner) || overrideDefaults)
                 {
+                    if (overrideDefaults) Undo.RecordObject(owner, action);
                     if (owner is SkinnedMeshRenderer skinned)
                     {
                         skinned.sharedMesh = setup.Mesh;
@@ -167,6 +173,7 @@ namespace Jabulba.AvatarAccessoryFitter
                             skinned.SetBlendShapeWeight(i, setup.BlendShapeWeights[i]);
                     }
                     else ((MeshFilter)owner).sharedMesh = setup.Mesh;
+                    if (overrideDefaults) PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 }
 
                 DiscoverPieces();
