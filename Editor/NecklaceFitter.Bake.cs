@@ -126,8 +126,20 @@ namespace Jabulba.AvatarAccessoryFitter
             var assembly = pieces.Where(piece => piece.Role == PieceRole.Pendant).ToArray();
             var center = ornament.inverse.MultiplyPoint3x4(fit.Front);
             var axis = ornament.inverse.MultiplyVector(fit.Right).normalized;
-            bool attached = EndsAtPendant || assembly.Any(piece => piece.Bounds.Contains(center) &&
-                (piece.ThroughEye(center, axis, assembly) || CordTrace.Inside(center, piece.Vertices, piece.Triangles)));
+            bool Threaded(Vector3 point, Vector3 tangent) => assembly.Any(piece =>
+            {
+                var bounds = piece.Bounds;
+                if (!bounds.Contains(point) || CordTrace.Inside(point, piece.Vertices, piece.Triangles)) return false;
+                // Cut through the plane of the eye itself. The cord meets
+                // a narrow loop obliquely at the limits of the swing.
+                var size = bounds.size;
+                var normal = size.x <= Mathf.Min(size.y, size.z) ? Vector3.right :
+                    size.y <= size.z ? Vector3.up : Vector3.forward;
+                return piece.ThroughEye(point, normal, assembly) || piece.ThroughEye(point, tangent, assembly);
+            });
+            bool throughLoop = Threaded(center, axis);
+            bool attached = EndsAtPendant || throughLoop || assembly.Any(piece => piece.Bounds.Contains(center) &&
+                CordTrace.Inside(center, piece.Vertices, piece.Triangles));
             // A solid connector can touch the cord without enclosing its center.
             for (int i = 0; !attached && i < fit.Pendant.Triangles.Count; i += 3)
             {
@@ -142,8 +154,16 @@ namespace Jabulba.AvatarAccessoryFitter
             if (swing is not Matrix4x4 pivot) return;
             var position = pivot.MultiplyPoint3x4(Vector3.zero);
             var intended = fit.SwingPivotToWorld.Value;
+            var (angle, swingAxis) = SwingLimit(fit.SwingPivot);
+            bool StillThreaded(float degrees)
+            {
+                var turn = Matrix4x4.Rotate(Quaternion.AngleAxis(degrees, swingAxis));
+                var local = ornament.inverse * pivot * turn.inverse * pivot.inverse;
+                return Threaded(local.MultiplyPoint3x4(fit.Front), local.MultiplyVector(fit.Right).normalized);
+            }
             if (!attached || Vector3.Distance(position, intended.MultiplyPoint3x4(Vector3.zero)) > .0001f ||
-                Vector3.Angle(pivot.MultiplyVector(Vector3.forward), intended.MultiplyVector(Vector3.forward)) > .01f)
+                Vector3.Angle(pivot.MultiplyVector(swingAxis), intended.MultiplyVector(swingAxis)) > .01f ||
+                throughLoop && angle > 0 && (!StillThreaded(angle) || !StillThreaded(-angle)))
                 review.Fail($"{location} · swing pivot at {Where(position)}. Swing may separate from the cord or rotate off axis. Check the pivot offset, parent scale and hanging loop.");
         }
 

@@ -134,11 +134,32 @@ namespace Jabulba.AvatarAccessoryFitter
             return null;
         }
 
+        // The split Gankyil uses an Angle limit about the existing pivot.
+        // For the bare FBX with its authored Swing hierarchy, inspect the
+        // stock 12° travel. No driver is added to the avatar.
+        (float angle, Vector3 axis) SwingLimit(Transform pivot)
+        {
+            foreach (var component in necklace.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (!component || component.GetType().Name != "VRCPhysBone") continue;
+                using var driver = new SerializedObject(component);
+                var root = driver.FindProperty("rootTransform")?.objectReferenceValue as Transform;
+                if ((root ? root : component.transform) != pivot) continue;
+                float angle = driver.FindProperty("maxAngleX")?.floatValue ?? 0;
+                var turn = driver.FindProperty("limitRotation")?.vector3Value ?? Vector3.zero;
+                return (angle, Quaternion.Euler(turn) * Vector3.forward);
+            }
+            return (NecklacePiece.AuthoredSwing(pivot) ? 12 : 0, Vector3.forward);
+        }
+
         void AppendPendantSignature(ref Hash128 signature, Transform pivot)
         {
             if (pivot)
             {
                 signature.Append(pivot.GetInstanceID());
+                var (angle, axis) = SwingLimit(pivot);
+                signature.Append(angle);
+                signature.Append(ref axis);
                 var pose = pivot.localToWorldMatrix;
                 signature.Append(ref pose);
             }

@@ -36,6 +36,40 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         [TestCase("PC")]
         [TestCase("Mobile")]
+        public void OffsetSwingCanLoseTheLoopEvenWhenThreadedAtRest(string model)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            var chosen = Object.Instantiate(asset);
+            AdjustGankyil(chosen, model, "All");
+            var pendant = chosen.GetComponentInChildren<MeshFilter>().transform;
+            var control = new GameObject("Pendant").transform;
+            control.SetParent(chosen.transform, false);
+            control.position = pendant.position;
+            var swing = new GameObject("Swing").transform;
+            swing.SetParent(control, false);
+            // The pivot lies 40 mm behind the loop in the horizontal
+            // direction. A 12° swing lifts the loop by more than 8 mm.
+            swing.localPosition = .04f * Vector3.right;
+            pendant.SetParent(swing, true);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(chosen);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var fit = Fitter.PreviewEditedFit();
+            Assert.That(Vector3.Distance(fit.Front, pendant.position), Is.LessThan(.0001f));
+            Assert.That(Bake(), Is.Null);
+            var review = Fitter.ReviewBake();
+            Assert.That(review.Failures, Has.Some.Contains("swing pivot"));
+            Assert.That(review.Failures, Has.None.Contains("hang detached"));
+            var accepted = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(accepted.MeshGuid);
+            Assert.That(accepted.Failures, Has.Some.Contains("swing pivot"));
+        }
+
+        [TestCase("PC")]
+        [TestCase("Mobile")]
         public void ADetachedSwingAndShortRigidClearancesNeedExplicitAcceptance(string model)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
