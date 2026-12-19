@@ -42,6 +42,80 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(support);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ABentShirtCoversTheCloserSkinEvenWithinOneRenderer(bool shared)
+        {
+            var shirt = Object.Instantiate(body);
+            var clothing = new Mesh
+            {
+                vertices = new[]
+                {
+                    new Vector3(-.01f, .00017f, .07f), new Vector3(-.01f, .00017f, .083f),
+                    new Vector3(.01f, .00017f, .083f), new Vector3(.01f, .00017f, .07f),
+                    new Vector3(-.01f, .00027f, .09f), new Vector3(.01f, .00027f, .09f)
+                },
+                triangles = new[] { 0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2 }
+            };
+            shirt.GetComponent<MeshFilter>().sharedMesh = clothing;
+            try
+            {
+                support.vertices = new[]
+                {
+                    new Vector3(-.01f, -.00183f, .07f), new Vector3(-.01f, -.00183f, .09f),
+                    new Vector3(.01f, -.00183f, .09f), new Vector3(.01f, -.00183f, .07f)
+                };
+                if (shared)
+                {
+                    support.vertices = support.vertices.Concat(clothing.vertices).ToArray();
+                    support.triangles = support.triangles.Concat(clothing.triangles.Select(i => i + 4)).ToArray();
+                }
+                fitter.AddFittingSurface(body);
+                if (!shared) fitter.AddFittingSurface(shirt);
+                fitter.SetCordClearance(.5f);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                var dressed = fitter.PreviewAutomaticFit().Clearance;
+                Assert.That(dressed.MeasuredMm, Is.EqualTo(-1.25).Within(.00001));
+                Assert.That(dressed.SurfacePoint.y, Is.EqualTo(.00017f));
+                Assert.That(dressed.Passes, Is.False);
+                if (shared) fitter.SetSurfacePieceIncluded(0, 1, false);
+                else fitter.RemoveFittingSurface(1);
+                Assert.That(fitter.PreviewAutomaticFit().Clearance.MeasuredMm, Is.EqualTo(.75).Within(.00001));
+            }
+            finally
+            {
+                Object.DestroyImmediate(shirt);
+                Object.DestroyImmediate(clothing);
+            }
+        }
+
+        [Test]
+        public void AnOpenShirtHidesAClosedBodysNearerFace()
+        {
+            var skin = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                // The bottom of the cord sits 0.75 mm above the top face
+                // of the box, but 1.25 mm behind the open shirt.
+                skin.transform.position = new Vector3(0, -.00683f, .08f);
+                skin.transform.localScale = new Vector3(.03f, .01f, .03f);
+                support.vertices = new[]
+                {
+                    new Vector3(-.01f, .00017f, .07f), new Vector3(-.01f, .00017f, .09f),
+                    new Vector3(.01f, .00017f, .09f), new Vector3(.01f, .00017f, .07f)
+                };
+                fitter.AddFittingSurface(skin);
+                fitter.SetCordClearance(.5f);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                Assert.That(fitter.PreviewAutomaticFit().Clearance.MeasuredMm, Is.EqualTo(.75).Within(.00001));
+                fitter.AddFittingSurface(body);
+                var dressed = fitter.PreviewAutomaticFit().Clearance;
+                Assert.That(dressed.MeasuredMm, Is.EqualTo(-1.25).Within(.00001));
+                Assert.That(dressed.Passes, Is.False);
+            }
+            finally { Object.DestroyImmediate(skin); }
+        }
+
         [Test]
         public void ALayerOfShirtOverAnOpenSkinPatchHidesTheBuriedFace()
         {

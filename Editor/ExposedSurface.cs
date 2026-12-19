@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -14,7 +15,8 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var layers = new List<Layer>();
                 var patches = new List<Triangle>();
-                var sheets = new List<Layer>();
+                int pieceIndex = 0;
+                Layer single = null;
                 foreach (var selection in surface.Selections)
                 {
                     var selected = new List<Triangle>();
@@ -23,16 +25,16 @@ namespace Jabulba.AvatarAccessoryFitter
                     {
                         if (!piece.Included || !piece.Usable) continue;
                         starts.Add(selected.Count);
-                        foreach (var f in piece.Faces) selected.Add(new Triangle(f.A, f.B, f.C));
+                        pieceIndex++;
+                        foreach (var f in piece.Faces) selected.Add(new Triangle(f.A, f.B, f.C, pieceIndex));
                     }
                     if (selected.Count == 0) continue;
                     var layer = new Layer(selected);
                     if (!layer.Closed)
                     {
-                        // Many imported skins have thousands of connected
-                        // patches. Their open rims do not enclose volumes.
-                        if (surface.Selections.Count == 1) return layer;
-                        sheets.Add(layer);
+                        if (surface.Selections.Count == 1 && starts.Count == 1) return layer;
+                        if (surface.Selections.Count == 1) single = layer;
+                        patches.AddRange(selected);
                     }
                     else if (starts.Count == 1) layers.Add(layer);
                     else
@@ -53,19 +55,12 @@ namespace Jabulba.AvatarAccessoryFitter
                         }
                     }
                 }
-                foreach (var sheet in sheets)
+                if (layers.Count == 0)
                 {
-                    var fragments = new List<Triangle>(sheet.faces);
-                    foreach (var cover in sheets)
-                    {
-                        if (cover == sheet || !cover.Planar()) continue;
-                        var outside = new List<Triangle>();
-                        foreach (var triangle in fragments) cover.ExposePatch(triangle, outside);
-                        fragments = outside;
-                    }
-                    patches.AddRange(fragments);
+                    var open = single ?? new Layer(patches);
+                    open.panels = open;
+                    return open;
                 }
-                if (layers.Count == 0) return new Layer(patches);
                 if (layers.Count == 1 && patches.Count == 0) return layers[0];
 
                 // Split each entering triangle along the intersecting planes.
@@ -85,82 +80,205 @@ namespace Jabulba.AvatarAccessoryFitter
                     }
                     exposed.AddRange(fragments);
                 }
-                return new Layer(exposed) { solids = patches.Count == 0 ? layers.ToArray() : null };
+                return patches.Count == 0
+                    ? new Layer(exposed) { solids = layers.ToArray() }
+                    : new Layer(exposed) { panels = new Layer(patches) };
             }
 
-            bool Planar()
-            {
-                var first = faces[0];
-                foreach (var f in faces)
-                    if ((f.A - first.A).Dot(first.Normal) != 0 ||
-                        f.Normal.Cross(first.Normal).Squared != 0 || f.Normal.Dot(first.Normal) <= 0)
-                        return false;
-                return true;
-            }
+            Layer panels;
+            Layer prepared;
+            readonly List<Triangle> visible = new();
+            readonly Dictionary<int, (int start, int end)> clipped = new();
 
-            // A finite open panel covers only its projected footprint.
-            // Subtract the inward prism of each overlapping panel triangle.
-            void ExposePatch(in Triangle source, List<Triangle> outside)
+            internal Layer ForPart(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices)
             {
-                var sheet = faces[0];
-                if (source.Normal.Dot(sheet.Normal) <= 0)
+                if (panels == null) return this;
+                int previous = visible.Count;
+                for (int i = 0; i < indices.Count; i += 3)
                 {
-                    outside.Add(source);
-                    return;
+                    var part = new Triangle(vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]);
+                    double limit = double.PositiveInfinity;
+                    Collect(root, part, part.Min, part.Max, ref limit);
                 }
-                var projected = new Triangle(Project(source.A), Project(source.B), Project(source.C));
-                var fragments = new List<Triangle> { source };
-                Trim(root, projected.Min, projected.Max, fragments);
-                outside.AddRange(fragments);
-
-                Point Project(Point p) => p - sheet.Normal * ((p - sheet.A).Dot(sheet.Normal) / sheet.Normal.Squared);
+                if (prepared == null || previous != visible.Count)
+                    prepared = visible.Count == 0 ? this : new Layer(visible);
+                return prepared;
             }
 
-            void Trim(Node node, Point min, Point max, List<Triangle> fragments)
+            // Demand-driven coverage keeps unrelated dense areas out of
+            // the arrangement. Distance to any one exposed triangle is
+            // convex on the part face. Its maximum at the corners bounds
+            // the distance to the closest surface everywhere on that face.
+            void Collect(Node node, in Triangle part, Point min, Point max, ref double limit)
             {
-                if (node.Distance(min, max) > 0 || fragments.Count == 0) return;
                 if (node.Left != null)
                 {
-                    Trim(node.Left, min, max, fragments);
-                    Trim(node.Right, min, max, fragments);
+                    var first = node.Left;
+                    var second = node.Right;
+                    double a = first.Distance(min, max), b = second.Distance(min, max);
+                    if (a > b)
+                    {
+                        (a, b) = (b, a);
+                        (first, second) = (second, first);
+                    }
+                    if (a <= limit) Collect(first, part, min, max, ref limit);
+                    if (b <= limit) Collect(second, part, min, max, ref limit);
                     return;
                 }
                 for (int i = node.Start; i < node.End; i++)
                 {
-                    var face = faces[i];
-                    for (int j = fragments.Count - 1; j >= 0; j--)
+                    if (Point.Max(Point.Max(faces[i].Min - max, min - faces[i].Max), default).Squared > limit)
+                        continue;
+                    if (!clipped.TryGetValue(i, out var range))
                     {
-                        var f = fragments[j];
-                        if ((f.A - face.A).Dot(face.Normal) >= 0 && (f.B - face.A).Dot(face.Normal) >= 0 &&
-                            (f.C - face.A).Dot(face.Normal) >= 0) continue;
-                        var polygon = new List<Point> { f.A, f.B, f.C };
-                        var remaining = new List<Triangle>();
-                        for (int side = 0; side < 4 && polygon.Count >= 3; side++)
-                        {
-                            var origin = side == 3 ? face.A : face.Corner(side);
-                            var normal = side == 3 ? face.Normal * -1 :
-                                face.Normal.Cross(face.Corner((side + 1) % 3) - origin);
-                            if (!Split(polygon, origin, normal, out var inside, out var outside))
-                            {
-                                if (inside.Count < 3) polygon.Clear();
-                                continue;
-                            }
-                            Append(outside, remaining);
-                            polygon = inside;
-                        }
-                        if (polygon.Count < 3) continue;
-                        fragments.RemoveAt(j);
-                        fragments.AddRange(remaining);
+                        int start = visible.Count;
+                        panels.Expose(faces[i], visible);
+                        clipped[i] = range = (start, visible.Count);
+                    }
+                    for (int j = range.start; j < range.end; j++)
+                    {
+                        var t = visible[j];
+                        limit = Math.Min(limit, Math.Max((t.Closest(part.A) - part.A).Squared,
+                            Math.Max((t.Closest(part.B) - part.B).Squared, (t.Closest(part.C) - part.C).Squared)));
                     }
                 }
             }
 
-            static void Append(List<Point> polygon, List<Triangle> result)
+            // Sweep the source triangle outwards. All faces of a folded
+            // cover project along this same direction, so they meet at
+            // their shared edge. Keep the surviving polygons intact until
+            // every candidate has been subtracted.
+            internal void Expose(in Triangle source, List<Triangle> outside)
+            {
+                candidates.Clear();
+                Gather(root, source, source.Min, source.Max);
+                if (candidates.Count == 0)
+                {
+                    outside.Add(source);
+                    return;
+                }
+
+                // Consume large projected areas first. Each cut discards the
+                // hidden part immediately. In particular, crossing edges of
+                // distant layers cannot subdivide already hidden faces.
+                Point direction = source.Normal;
+                candidates.Sort((a, b) => faces[b].Normal.Dot(direction).CompareTo(faces[a].Normal.Dot(direction)));
+                var polygons = new List<List<Point>> { new() { source.A, source.B, source.C } };
+                var rejected = new List<List<Point>>(4);
+                foreach (int index in candidates)
+                {
+                    var face = faces[index];
+                    for (int j = polygons.Count - 1; j >= 0; j--)
+                    {
+                        var polygon = polygons[j];
+                        if (Disjoint(polygon, face, direction)) continue;
+                        rejected.Clear();
+                        for (int k = 0; k < 4 && polygon.Count >= 3; k++)
+                        {
+                            var origin = k == 3 ? face.A : face.Corner(k);
+                            var axis = k == 3 ? face.Normal * -1 : direction.Cross(face.Corner((k + 1) % 3) - origin);
+                            if (Split(polygon, origin, axis, out var inside, out var residue))
+                                rejected.Add(residue);
+                            polygon = inside;
+                        }
+                        if (polygon.Count < 3) continue;
+                        polygons.RemoveAt(j);
+                        polygons.AddRange(rejected);
+                    }
+                    if (polygons.Count == 0) return;
+                }
+                foreach (var polygon in polygons) Append(polygon, outside, source.Piece);
+            }
+
+            readonly List<int> candidates = new();
+
+            static bool Disjoint(List<Point> polygon, in Triangle face, Point direction)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    var origin = k == 3 ? face.A : face.Corner(k);
+                    var axis = k == 3 ? face.Normal * -1 : direction.Cross(face.Corner((k + 1) % 3) - origin);
+                    bool apart = true;
+                    foreach (var p in polygon)
+                        if ((p - origin).Dot(axis) > 0) { apart = false; break; }
+                    if (apart) return true;
+                }
+                var previous = polygon[polygon.Count - 1];
+                foreach (var p in polygon)
+                {
+                    var axis = direction.Cross(p - previous);
+                    if ((face.A - p).Dot(axis) <= 0 && (face.B - p).Dot(axis) <= 0 &&
+                        (face.C - p).Dot(axis) <= 0 && axis.Squared > 0) return true;
+                    previous = p;
+                }
+                return false;
+            }
+
+            static bool Reaches(Node node, Point min, Point max, Point direction)
+            {
+                double enter = 0, leave = double.PositiveInfinity;
+                for (int i = 0; i < 3; i++)
+                {
+                    double speed = direction[i];
+                    double lo = node.Min[i] - max[i], hi = node.Max[i] - min[i];
+                    if (speed == 0)
+                    {
+                        if (lo > 0 || hi < 0) return false;
+                        continue;
+                    }
+                    if (speed < 0) (lo, hi) = (hi, lo);
+                    enter = Math.Max(enter, lo / speed);
+                    leave = Math.Min(leave, hi / speed);
+                    if (enter > leave) return false;
+                }
+                return true;
+            }
+
+            void Gather(Node node, in Triangle source, Point min, Point max)
+            {
+                if (node.Piece == source.Piece || !Reaches(node, min, max, source.Normal)) return;
+                if (node.Left != null)
+                {
+                    Gather(node.Left, source, min, max);
+                    Gather(node.Right, source, min, max);
+                    return;
+                }
+                for (int i = node.Start; i < node.End; i++)
+                {
+                    var cover = faces[i];
+                    if (source.Piece == cover.Piece || source.Normal.Dot(cover.Normal) <= 0 ||
+                        (source.A - cover.A).Dot(cover.Normal) >= 0 &&
+                        (source.B - cover.A).Dot(cover.Normal) >= 0 &&
+                        (source.C - cover.A).Dot(cover.Normal) >= 0) continue;
+                    if (!Separated(source, cover, source.Normal) && !Separated(cover, source, source.Normal))
+                        candidates.Add(i);
+                }
+            }
+
+            static bool Separated(in Triangle first, in Triangle second, Point direction)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    var start = first.Corner(i);
+                    var axis = direction.Cross(first.Corner((i + 1) % 3) - start);
+                    if ((second.A - start).Dot(axis) <= 0 && (second.B - start).Dot(axis) <= 0 &&
+                        (second.C - start).Dot(axis) <= 0) return true;
+                }
+                return false;
+            }
+
+            static void Append(List<Point> polygon, List<Triangle> result, int group = 0)
             {
                 for (int i = 2; i < polygon.Count; i++)
                 {
-                    var piece = new Triangle(polygon[0], polygon[i - 1], polygon[i]);
-                    if (piece.Normal.Squared > 0) result.Add(piece);
+                    var piece = new Triangle(polygon[0], polygon[i - 1], polygon[i], group);
+                    // Adjacent cutters can compute the same intersection
+                    // through different edges. A fragment collapsed in the
+                    // mesh's vertex format has no surface or normal. Keep
+                    // double coordinates on all surviving fragments.
+                    if (piece.Normal.Squared > 0 &&
+                        new Triangle(piece.A.World, piece.B.World, piece.C.World).Normal.Squared > 0)
+                        result.Add(piece);
                 }
             }
 
@@ -185,7 +303,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     bool coincident = nearest.Squared == 0;
                     if (coincident ? !keepCoincident || triangle.Normal.Dot(faces[nearest.Face].Normal) < 0 :
                         Winding(root, center) != 0) continue;
-                    Append(polygon, outside);
+                    Append(polygon, outside, triangle.Piece);
                 }
             }
 

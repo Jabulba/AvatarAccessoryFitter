@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -42,6 +43,17 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var fit = showAutomaticFit ? fitter.PreviewAutomaticFit() : null;
                 return fit == null ? null : Inspect(fit).Reading;
+            }
+        }
+
+        /// <summary>World-space segments shown in green in the current magnified cut.</summary>
+        public IEnumerable<(Vector3 Start, Vector3 End)> VisibleSurfaceCut
+        {
+            get
+            {
+                var fit = showAutomaticFit ? fitter.PreviewAutomaticFit() : null;
+                if (fit == null) yield break;
+                foreach (var edge in Inspect(fit).Surface) yield return (edge.Start, edge.End);
             }
         }
 

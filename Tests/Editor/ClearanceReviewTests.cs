@@ -43,6 +43,39 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void MagnifierShowsOnlyTheSheetUsedForTheClearanceReading()
+        {
+            seam.vertices = new[]
+            {
+                new Vector3(-.01f, -.00183f, .07f), new Vector3(-.01f, -.00183f, .09f),
+                new Vector3(.01f, -.00183f, .09f), new Vector3(.01f, -.00183f, .07f)
+            };
+            seam.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            var shirt = Object.Instantiate(surface);
+            try
+            {
+                shirt.transform.position = Vector3.up * .002f;
+                window.Workflow.AddFittingSurface(shirt);
+                window.SetAutomaticFitVisible(true);
+                window.SelectAutomaticFitSection(0);
+                var reading = window.VisibleSceneClearance.Value;
+                Assert.That(reading.MeasuredMm, Is.EqualTo(-1.25).Within(.00001));
+                int count = 0;
+                foreach (var edge in window.VisibleSurfaceCut)
+                {
+                    Assert.That(edge.Start.y, Is.EqualTo(reading.SurfacePoint.y).Within(.0000001f));
+                    Assert.That(edge.End.y, Is.EqualTo(reading.SurfacePoint.y).Within(.0000001f));
+                    count++;
+                }
+                Assert.That(count, Is.Positive);
+                window.Workflow.RemoveFittingSurface(1);
+                foreach (var edge in window.VisibleSurfaceCut)
+                    Assert.That(edge.Start.y, Is.EqualTo(-.00183f));
+            }
+            finally { Object.DestroyImmediate(shirt); }
+        }
+
+        [Test]
         public void InspectSectionMeasuresTheSelectedCutEvenWhenTheWorstPointIsBetweenRings()
         {
             var fit = window.Workflow.PreviewAutomaticFit();

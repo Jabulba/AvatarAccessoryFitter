@@ -68,8 +68,10 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly struct Triangle
         {
             internal readonly Point A, B, C, Normal;
-            internal Triangle(Point a, Point b, Point c)
+            internal readonly int Piece;
+            internal Triangle(Point a, Point b, Point c, int piece = 0)
             {
+                Piece = piece;
                 A = a;
                 B = b;
                 C = c;
@@ -182,7 +184,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 internal Point Min, Max;
                 internal Node Left, Right;
-                internal int Start, End;
+                internal int Start, End, Piece;
 
                 internal double Distance(Point min, Point max)
                 {
@@ -240,9 +242,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
             Node Build(int start, int end)
             {
-                var node = new Node { Min = faces[start].Min, Max = faces[start].Max, Start = start, End = end };
+                var node = new Node { Min = faces[start].Min, Max = faces[start].Max, Start = start, End = end, Piece = faces[start].Piece };
                 for (int i = start + 1; i < end; i++)
                 {
+                    if (node.Piece != faces[i].Piece) node.Piece = -1;
                     node.Min = Point.Min(node.Min, faces[i].Min);
                     node.Max = Point.Max(node.Max, faces[i].Max);
                 }
@@ -353,6 +356,15 @@ namespace Jabulba.AvatarAccessoryFitter
                         offset.Dot(faces[adjacent].Normal) < 0;
                 }
                 return false;
+            }
+
+            internal IEnumerable<FittingSurfaceTriangle> Triangles
+            {
+                get
+                {
+                    foreach (var face in faces)
+                        yield return new FittingSurfaceTriangle(face.A.World, face.B.World, face.C.World, face.Unit.World);
+                }
             }
 
             internal ClearanceReading Nearest(Point point)
@@ -636,15 +648,21 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        readonly Layer exposed;
+        readonly Layer source;
+        Layer exposed;
 
-        internal ClearanceSurface(FittingSurfacePreview surface) => exposed = Layer.Exposed(surface);
+        internal ClearanceSurface(FittingSurfacePreview surface) => exposed = source = Layer.Exposed(surface);
 
-        internal ClearanceReading Nearest(Vector3 point) => exposed.Nearest(point);
+        internal IEnumerable<FittingSurfaceTriangle> ExposedTriangles => exposed.Triangles;
+
+        // The drape pass precedes measurement and may move outside the
+        // cached neighborhood of a previously measured part.
+        internal ClearanceReading Nearest(Vector3 point) => source.Nearest(point);
 
         internal ClearanceReading Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices,
             float request, out ClearanceReading[] readings)
         {
+            exposed = source.ForPart(vertices, indices);
             readings = new ClearanceReading[indices.Count / 3];
             int worst = 0;
             for (int i = 0; i < readings.Length; i++)

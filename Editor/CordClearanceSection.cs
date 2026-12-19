@@ -38,8 +38,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 Cut(fit.Vertices[fit.Triangles[i]], fit.Vertices[fit.Triangles[i + 1]],
                     fit.Vertices[fit.Triangles[i + 2]], Vector3.zero, Cord);
             Cord.RemoveAll(edge => ((edge.Start + edge.End) * .5f - Origin).sqrMagnitude > extent * extent);
-            foreach (var face in surface.Triangles)
-                Cut(face.A, face.B, face.C, face.Normal, Surface);
 
             if (minimum) Reading = fit.Clearance;
             else if (Cord.Count > 0)
@@ -57,6 +55,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 Reading = surface.ClearanceIndex.Measure(vertices, triangles, fit.RequestedClearanceMm, out _);
             }
+            foreach (var face in surface.ClearanceIndex.ExposedTriangles)
+                Cut(face.A, face.B, face.C, face.Normal, Surface);
         }
 
         static Vector3 ThroughWitness(Vector3 tangent, ClearanceReading reading)
