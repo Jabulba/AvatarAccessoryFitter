@@ -84,6 +84,40 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AClaspWithTwoCordEndsCanBeLinkedAsACounterpart()
+        {
+            var closedMesh = CordPathTests.PlainLoop();
+            var openMesh = Object.Instantiate(closedMesh);
+            // Remove two spans at the back. The clasp spans both open ends.
+            openMesh.triangles = openMesh.triangles.Where((_, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            var desktop = CreateNecklace(closedMesh);
+            var mobile = CreateNecklace(openMesh);
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(mobile.transform, false);
+            clasp.transform.localPosition = Vector3.back * .08f;
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                window.Select(desktop);
+                Assert.That(window.ConfirmCounterpart(mobile), Is.True);
+                window.Select(mobile);
+                Assert.That(window.Counterpart, Is.SameAs(desktop));
+                Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
+                Assert.That(window.Workflow.OpenCord, Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
+                Object.DestroyImmediate(mobile);
+                Object.DestroyImmediate(desktop);
+                Object.DestroyImmediate(openMesh);
+                Object.DestroyImmediate(closedMesh);
+            }
+        }
+
+        [Test]
         public void SwitchingNecklacesPreservesEachDraftAndItsEdits()
         {
             var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
@@ -96,6 +130,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             mobile.transform.localScale = new Vector3(.8f, .9f, 1.1f);
             var mobileScale = mobile.transform.localScale;
             var sourceVertices = shared.vertices;
+            var desktopSurface = GameObject.CreatePrimitive(PrimitiveType.Plane);
             try
             {
                 window.Select(mobile);
@@ -104,6 +139,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
                 window.Select(pc);
                 Assert.That(window.Workflow.PathConfirmed, Is.False);
+                window.Workflow.AddFittingSurface(desktopSurface);
                 var path = window.Workflow.CordPath.ToArray();
                 var guide = Vector3.Lerp(path[1], path[2], .5f);
                 window.Workflow.AddGuide(guide);
@@ -114,6 +150,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 window.Select(mobile);
                 Assert.That(window.Workflow.PathConfirmed, Is.True);
                 Assert.That(window.Workflow.CordPath, Is.EqualTo(mobilePath));
+                Assert.That(window.Workflow.CaptureFittingSurface().Selections, Is.Empty);
                 Assert.That(mobile.transform.localScale, Is.EqualTo(mobileScale));
                 Assert.That(mobile.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(shared));
                 Assert.That(shared.vertices, Is.EqualTo(sourceVertices));
@@ -121,6 +158,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 window.Select(pc);
                 Assert.That(window.Workflow.PathConfirmed, Is.True);
                 Assert.That(window.Workflow.CordPath, Is.EqualTo(edited));
+                Assert.That(window.Workflow.CaptureFittingSurface().Selections.Single().Source,
+                    Is.SameAs(desktopSurface));
                 Undo.PerformUndo();
                 Assert.That(window.Workflow.CordPath, Is.EqualTo(path));
 
@@ -131,6 +170,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally
             {
                 Object.DestroyImmediate(window);
+                Object.DestroyImmediate(desktopSurface);
                 Object.DestroyImmediate(mobile);
                 Object.DestroyImmediate(pc);
                 Object.DestroyImmediate(shared);

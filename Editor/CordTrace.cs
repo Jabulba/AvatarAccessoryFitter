@@ -7,15 +7,21 @@ using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
+    internal enum CordTopology { Unsupported, Loop, TwoEnds }
+
     [Serializable]
     internal sealed class CordGeometry
     {
         public Mesh Mesh;
-        public Hash128 Signature;
         public Vector3[] Surface = {};
         public int[] Triangles = {};
         public Vector3[] Sections = {};
-        public bool ClosedTube;
+        public CordTopology Topology;
+        public bool ClosedTube => Topology == CordTopology.Loop;
+        public bool OpenTube => Topology == CordTopology.TwoEnds;
+        public Vector3 Start, End;
+        public float StartDiameter, EndDiameter;
+        public bool Tube => ClosedTube || OpenTube;
     }
 
     internal static class CordTrace
@@ -39,21 +45,18 @@ namespace Jabulba.AvatarAccessoryFitter
             return signature;
         }
 
-        internal static CordGeometry Analyze(Mesh mesh)
+        internal static CordGeometry Analyze(Mesh mesh, NecklacePiece piece)
         {
-            var geometry = new CordGeometry { Mesh = mesh, Signature = Signature(mesh) };
-            if (mesh) geometry.Sections = TraceSections(mesh, geometry);
+            var geometry = new CordGeometry { Mesh = mesh };
+            if (mesh) geometry.Sections = TraceSections(piece, geometry);
             return geometry;
         }
 
         // In a long, thin tube the shortest side of each triangle runs around the
         // section. Group those edges, then follow the sections in mesh order.
-        static Vector3[] TraceSections(Mesh mesh, CordGeometry geometry)
+        static Vector3[] TraceSections(NecklacePiece piece, CordGeometry geometry)
         {
-            using var snapshot = MeshUtility.AcquireReadOnlyMeshData(mesh);
-            var data = snapshot[0];
-            using var vertices = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp);
-            data.GetVertices(vertices);
+            var vertices = piece.Vertices.ToArray();
             var welded = new Dictionary<Vector3, int>();
             var group = new int[vertices.Length];
             for (int i = 0; i < vertices.Length; i++)
@@ -63,7 +66,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 group[i] = first;
             }
 
-            geometry.Surface = vertices.ToArray();
+            geometry.Surface = vertices;
             var triangles = new List<int>();
 
             int Section(int i)
@@ -89,39 +92,37 @@ namespace Jabulba.AvatarAccessoryFitter
                 component[Root(u)] = Root(v);
             }
             var links = new List<(int, int)>();
-            for (int submesh = 0; submesh < data.subMeshCount; ++submesh)
+            var indices = piece.Triangles;
+            for (int i = 0; i < indices.Count; i += 3)
             {
-                var sub = data.GetSubMesh(submesh);
-                if (sub.topology != MeshTopology.Triangles) continue;
-                using var indices = new NativeArray<int>(sub.indexCount, Allocator.Temp);
-                data.GetIndices(indices, submesh);
-                for (int i = 0; i < indices.Length; i += 3)
-                {
-                    int a = indices[i], b = indices[i + 1], c = indices[i + 2];
-                    a = welded[vertices[a]];
-                    b = welded[vertices[b]];
-                    c = welded[vertices[c]];
-                    triangles.Add(a);
-                    triangles.Add(b);
-                    triangles.Add(c);
-                    Connect(a, b);
-                    Connect(b, c);
-                    Connect(c, a);
-                    float ab = (vertices[a] - vertices[b]).sqrMagnitude;
-                    float bc = (vertices[b] - vertices[c]).sqrMagnitude;
-                    float ca = (vertices[c] - vertices[a]).sqrMagnitude;
-                    if (bc < ab && bc <= ca) (a, b, c) = (b, c, a);
-                    else if (ca < ab && ca < bc) (a, b, c) = (c, a, b);
-                    group[Section(b)] = Section(a);
-                    links.Add((a, c));
-                }
+                int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                a = welded[vertices[a]];
+                b = welded[vertices[b]];
+                c = welded[vertices[c]];
+                triangles.Add(a);
+                triangles.Add(b);
+                triangles.Add(c);
+                Connect(a, b);
+                Connect(b, c);
+                Connect(c, a);
+                float ab = (vertices[a] - vertices[b]).sqrMagnitude;
+                float bc = (vertices[b] - vertices[c]).sqrMagnitude;
+                float ca = (vertices[c] - vertices[a]).sqrMagnitude;
+                if (bc < ab && bc <= ca) (a, b, c) = (b, c, a);
+                else if (ca < ab && ca < bc) (a, b, c) = (c, a, b);
+                group[Section(b)] = Section(a);
+                links.Add((a, c));
             }
 
             geometry.Triangles = triangles.ToArray();
-            // A single closed tube is a connected torus (Euler characteristic zero).
-            geometry.ClosedTube = edges.Values.All(n => n == 2) && welded.Count - edges.Count + links.Count == 0
-                && welded.Values.Select(Root).Distinct().Count() == 1;
-            if (!geometry.ClosedTube) return Array.Empty<Vector3>();
+            if (edges.Values.Any(n => n > 2) || welded.Values.Select(Root).Distinct().Count() != 1)
+                return Array.Empty<Vector3>();
+            int euler = welded.Count - edges.Count + links.Count;
+            bool boundary = edges.Values.Contains(1);
+            if (euler == 2 && !boundary) return TubeEnds.Trace(geometry, true);
+            if (euler != 0) return Array.Empty<Vector3>();
+            if (boundary) return TubeEnds.Trace(geometry, false);
+            geometry.Topology = CordTopology.Loop;
 
             var neighbors = new Dictionary<int, HashSet<int>>();
             foreach (var (a, b) in links)
@@ -165,7 +166,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var path = order.Select(i => centers[i]).ToArray();
             var bounds = new Bounds(path[0], Vector3.zero);
             foreach (var point in path) bounds.Encapsulate(point);
-            if (order.Count != neighbors.Count || bounds.size.magnitude <= mesh.bounds.extents.magnitude)
+            if (order.Count != neighbors.Count || bounds.size.magnitude <= piece.Bounds.extents.magnitude)
                 return Array.Empty<Vector3>();
             return path;
         }
@@ -188,7 +189,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return path;
         }
 
-        internal static Vector3[] ApplyMarks(Vector3[] path, IEnumerable<Vector3> marks, bool traced, out bool conflict)
+        internal static Vector3[] ApplyMarks(Vector3[] path, IEnumerable<Vector3> marks, bool traced, out bool conflict, bool open)
         {
             conflict = false;
             var offsets = new SortedDictionary<float, Vector3>();
@@ -206,7 +207,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // that ring if no other mark shares its neighborhood.
             foreach (Vector3 point in marks)
             {
-                Distance(point, path, out float position);
+                Distance(point, path, out float position, open);
                 int nearest = Mathf.RoundToInt(position);
                 int ring = nearest % path.Length;
                 float separation = Mathf.Abs(position - nearest);
@@ -218,12 +219,18 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var (point, projection, ring) in projections)
             {
                 float position = ring >= 0 && nearby[ring] == 1 ? ring : projection;
-                if (offsets.Count == 0) front = position;
+                if (!open && offsets.Count == 0) front = position;
                 if (position < front) position += path.Length;
                 if (!offsets.TryAdd(position, point - Sample(position))) conflict = true;
             }
             // Interpolate across the seam too, starting at the actual front.
-            offsets[front + path.Length] = offsets[front];
+            if (open)
+            {
+                offsets.TryAdd(0, Vector3.zero);
+                offsets.TryAdd(path.Length - 1, Vector3.zero);
+                if (offsets[0] != Vector3.zero || offsets[path.Length - 1] != Vector3.zero) conflict = true;
+            }
+            else offsets[front + path.Length] = offsets[front];
             var result = new List<Vector3>();
             float start = front;
             foreach (float end in offsets.Keys)
@@ -235,14 +242,32 @@ namespace Jabulba.AvatarAccessoryFitter
                         Vector3.Lerp(offsets[start], offsets[end], (i - start) / (end - start)));
                 start = end;
             }
+            if (open) result.Add(path[^1]);
             return result.ToArray();
         }
 
-        static float Distance(Vector3 point, Vector3[] polyline, out float position)
+        // The four manual landmarks outline a circuit. Keep its long arc
+        // between the measured ends, omitting the gap at the connector.
+        internal static Vector3[] TrimToEnds(Vector3[] circuit, CordGeometry geometry)
+        {
+            Distance(geometry.Start, circuit, out float start, false);
+            Distance(geometry.End, circuit, out float end, false);
+            if (end < start) end += circuit.Length;
+            bool reverse = end - start < circuit.Length / 2f;
+            if (reverse) (start, end) = (end, start + circuit.Length);
+            var path = new List<Vector3> { reverse ? geometry.End : geometry.Start };
+            for (int i = Mathf.FloorToInt(start + .0001f) + 1; i < end - .0001f; ++i)
+                path.Add(circuit[i % circuit.Length]);
+            path.Add(reverse ? geometry.Start : geometry.End);
+            if (reverse) path.Reverse();
+            return path.ToArray();
+        }
+
+        static float Distance(Vector3 point, Vector3[] polyline, out float position, bool open)
         {
             float best = float.PositiveInfinity;
             position = 0;
-            for (int i = 0; i < polyline.Length; ++i)
+            for (int i = 0; i < polyline.Length - (open ? 1 : 0); ++i)
             {
                 var a = polyline[i];
                 var ab = polyline[(i + 1) % polyline.Length] - a;
@@ -257,15 +282,14 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // The oriented solid angle of a closed mesh is ±4π inside, zero
         // outside. Work from the triangles, independently of the proposal.
-        static bool Inside(Vector3 point, CordGeometry geometry)
+        internal static bool Inside(Vector3 point, IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles)
         {
             double angle = 0;
-            var triangles = geometry.Triangles;
-            for (int i = 0; i < triangles.Length; i += 3)
+            for (int i = 0; i < triangles.Count; i += 3)
             {
-                var a = geometry.Surface[triangles[i]] - point;
-                var b = geometry.Surface[triangles[i + 1]] - point;
-                var c = geometry.Surface[triangles[i + 2]] - point;
+                var a = vertices[triangles[i]] - point;
+                var b = vertices[triangles[i + 1]] - point;
+                var c = vertices[triangles[i + 2]] - point;
                 double x = a.magnitude, y = b.magnitude, z = c.magnitude;
                 angle += 2 * Math.Atan2(Vector3.Dot(a, Vector3.Cross(b, c)),
                     x * y * z + Vector3.Dot(a, b) * z + Vector3.Dot(b, c) * x + Vector3.Dot(c, a) * y);
@@ -276,16 +300,26 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static string Check(Vector3[] path, CordGeometry geometry)
         {
             const string repair = "Path leaves the cord. Move the mark or add a guide on the tube.";
-            if (!Inside(path[0], geometry)) return repair;
+            if (!geometry.OpenTube && !Inside(path[0], geometry.Surface, geometry.Triangles)) return repair;
             // A continuous path starting inside stays there if no span
             // crosses a triangle. This includes the closing span.
             var diameters = new float[path.Length];
             for (int i = 0; i < path.Length; ++i)
             {
                 Vector3 point = path[i], next = path[(i + 1) % path.Length];
+                if (geometry.OpenTube && i == path.Length - 1)
+                {
+                    diameters[i] = geometry.EndDiameter;
+                    break;
+                }
                 if (Hits(point, next - point, geometry, out float distance, out _) && distance <= 1)
                     return repair;
 
+                if (geometry.OpenTube && i == 0)
+                {
+                    diameters[i] = geometry.StartDiameter;
+                    continue;
+                }
                 // Compare opposing wall distances on two axes perpendicular
                 // to the path. Use the original surface even for a traced path.
                 var previous = path[(i + path.Length - 1) % path.Length];
@@ -306,7 +340,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // one section. Every part of the tube must have a nearby path span.
             foreach (var vertex in geometry.Surface)
             {
-                float gap = Distance(vertex, path, out float t);
+                float gap = Distance(vertex, path, out float t, geometry.OpenTube);
                 int i = (int)t;
                 float diameter = Mathf.Lerp(diameters[i % path.Length], diameters[(i + 1) % path.Length], t - i);
                 if (gap > diameter)
@@ -329,13 +363,18 @@ namespace Jabulba.AvatarAccessoryFitter
         static bool Hits(Vector3 origin, Vector3 direction, CordGeometry geometry,
             out float forward, out float backward)
         {
+            return Hits(origin, direction, geometry.Surface, geometry.Triangles, out forward, out backward);
+        }
+
+        internal static bool Hits(Vector3 origin, Vector3 direction, Vector3[] vertices, int[] indices,
+            out float forward, out float backward)
+        {
             forward = backward = float.PositiveInfinity;
-            int[] indices = geometry.Triangles;
             for (int i = 0; i < indices.Length; i += 3)
             {
-                var a = geometry.Surface[indices[i]];
-                var ab = geometry.Surface[indices[i + 1]] - a;
-                var ac = geometry.Surface[indices[i + 2]] - a;
+                var a = vertices[indices[i]];
+                var ab = vertices[indices[i + 1]] - a;
+                var ac = vertices[indices[i + 2]] - a;
                 var normal = Vector3.Cross(direction, ac);
                 float determinant = Vector3.Dot(ab, normal);
                 if (determinant == 0) continue;

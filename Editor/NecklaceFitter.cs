@@ -39,7 +39,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 RefreshCord();
                 if (!cord || !geometry.Mesh) return "Select a necklace with one continuous tube.";
-                if (!geometry.ClosedTube) return "Select one unbranched closed cord. Separate welded pieces in a mesh editor.";
+                if (RoleProblem() is string issue) return issue;
                 return string.IsNullOrEmpty(problem) ? null : problem;
             }
         }
@@ -48,34 +48,12 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static Mesh SharedMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skinned
             ? skinned.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
 
-        void RefreshCord()
-        {
-            if (!cord) return;
-            var mesh = SharedMesh(cord);
-            if (mesh == geometry.Mesh && CordTrace.Signature(mesh) == geometry.Signature) return;
-            geometry = CordTrace.Analyze(mesh);
-            ResetMarks();
-            SuggestMarks();
-        }
-
         public void SelectNecklace(GameObject root)
         {
             Undo.ClearUndo(this);
+            if (root != necklace) surfaceChoices.Clear();
             necklace = root;
-            cord = null;
-            geometry = new CordGeometry();
-            ResetMarks();
-            if (!root) return;
-            foreach (var candidate in root.GetComponentsInChildren<Renderer>(true)
-                         .OrderByDescending(r => r.bounds.size.sqrMagnitude))
-            {
-                var mesh = SharedMesh(candidate);
-                if (!mesh) continue;
-                cord = candidate;
-                geometry = CordTrace.Analyze(mesh);
-                if (geometry.ClosedTube) break;
-            }
-            SuggestMarks();
+            DiscoverPieces();
         }
 
         void SuggestMarks()
@@ -83,9 +61,13 @@ namespace Jabulba.AvatarAccessoryFitter
             var sections = geometry.Sections;
             if (sections.Length == 0) return;
             manual = false;
+            int front = geometry.OpenTube
+                ? System.Array.IndexOf(sections, sections.OrderByDescending(p => p.z).First()) : 0;
+            int direction = geometry.OpenTube &&
+                sections[(front + 1) % sections.Length].x < sections[(front + sections.Length - 1) % sections.Length].x ? -1 : 1;
             for (int i = 0; i < landmarks.Length; i++)
             {
-                landmarks[i] = sections[i * sections.Length / landmarks.Length];
+                landmarks[i] = sections[(front + sections.Length + direction * i * sections.Length / landmarks.Length) % sections.Length];
                 marked[i] = true;
             }
             UpdatePath();
@@ -155,8 +137,10 @@ namespace Jabulba.AvatarAccessoryFitter
                     " on the cord to complete the path.";
                 return;
             }
-            var trace = manual ? CordTrace.Interpolate(landmarks) : geometry.Sections;
-            path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), !manual, out bool conflict);
+            bool traced = !manual;
+            var trace = traced ? geometry.Sections : CordTrace.Interpolate(landmarks);
+            path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), traced, out bool conflict, traced && geometry.OpenTube);
+            if (manual && geometry.OpenTube) path = CordTrace.TrimToEnds(path, geometry);
             problem = conflict ? "Overlapping marks. Undo or move the guide to a different place along the cord."
                 : CordTrace.Check(path, geometry);
         }

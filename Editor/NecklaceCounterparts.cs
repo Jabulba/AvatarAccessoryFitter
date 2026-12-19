@@ -11,7 +11,7 @@ namespace Jabulba.AvatarAccessoryFitter
             get
             {
                 RefreshCord();
-                return cord && geometry.ClosedTube;
+                return cord && geometry.Tube;
             }
         }
     }
