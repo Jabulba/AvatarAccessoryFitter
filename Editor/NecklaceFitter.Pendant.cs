@@ -11,7 +11,23 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitter
     {
+        [SerializeField] bool overridePendantClearance;
+        [SerializeField] float pendantClearanceMm;
         [SerializeField] float frontDropMm;
+
+        public bool OverridePendantClearance => overridePendantClearance;
+        public float RequestedPendantClearanceMm => overridePendantClearance ? pendantClearanceMm : RequestedClearanceMm;
+
+        public void SetPendantClearance(float? millimeters)
+        {
+            if (millimeters.HasValue && !float.IsFinite(millimeters.Value)) return;
+            if (millimeters.HasValue == overridePendantClearance && (!overridePendantClearance || millimeters == pendantClearanceMm))
+                return;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(this, "Set pendant clearance");
+            overridePendantClearance = millimeters.HasValue;
+            pendantClearanceMm = millimeters.GetValueOrDefault();
+        }
 
         /// <summary>Positive down from the original attachment or plain cord front.</summary>
         public float FrontDropMm => frontDropMm;
@@ -27,6 +43,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void AppendPendantSignature(ref Hash128 signature)
         {
             signature.Append(frontDropMm);
+            signature.Append(RequestedPendantClearanceMm);
             foreach (var piece in pieces.Where(p => p.Role == PieceRole.Pendant))
             {
                 var matrix = piece.Renderer.localToWorldMatrix;
@@ -41,7 +58,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal PendantPlacement PendantAt(Vector3 source, FittingSurfacePreview surface)
         {
             var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
-            return assembly.Length == 0 ? null : new PendantPlacement(assembly, source, surface, RequestedClearanceMm);
+            return assembly.Length == 0 ? null : new PendantPlacement(assembly, source, surface, RequestedPendantClearanceMm);
         }
     }
 

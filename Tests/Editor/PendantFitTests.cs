@@ -115,5 +115,35 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(pendant.localToWorldMatrix, Is.EqualTo(rest));
             Assert.That(pendant.GetComponents<MonoBehaviour>(), Is.Empty);
         }
+
+        [Test]
+        public void AFixedAttachmentReportsThePendantsOwnShortfallAndCanRestoreInheritance()
+        {
+            var attachment = fitter.Landmark(CordLandmark.Front).Value;
+            var low = fitter.PreviewAutomaticFit().Pendant.Vertices.Min(p => p.y);
+            // No amount of forward motion clears this horizontal shelf.
+            shirt.transform.position = Vector3.up * (low - .0004f + .5f);
+            fitter.SetCordClearance(-.5f);
+            var inherited = fitter.PreviewAutomaticFit();
+            Assert.That(inherited.Pendant.Clearance.RequestedMm, Is.EqualTo(-.5f));
+            Assert.That(inherited.Pendant.Clearance.Passes, Is.True);
+
+            fitter.SetPendantClearance(1);
+            var overridden = fitter.PreviewAutomaticFit();
+            Assert.That(overridden.RequestedClearanceMm, Is.EqualTo(-.5f));
+            Assert.That(overridden.Pendant.Clearance.RequestedMm, Is.EqualTo(1));
+            Assert.That(overridden.Pendant.Clearance.Label, Does.Contain("+0.4 mm").And.Contain("0.6 mm short"));
+            Assert.That(overridden.Pendant.Clearance.ShortfallMm, Is.EqualTo(.6).Within(.0001));
+            Assert.That(overridden.Pendant.Clearance.Passes, Is.False);
+            Assert.That(overridden.Pendant.Vertices, Is.EqualTo(inherited.Pendant.Vertices));
+            Assert.That(Vector3.Distance(overridden.Path[0], attachment), Is.LessThan(.0001f));
+
+            fitter.SetCordClearance(-1);
+            Assert.That(fitter.PreviewAutomaticFit().Pendant.Clearance.RequestedMm, Is.EqualTo(1));
+            fitter.SetPendantClearance(null);
+            Assert.That(fitter.PreviewAutomaticFit().Pendant.Clearance.RequestedMm, Is.EqualTo(-1));
+            Undo.PerformUndo();
+            Assert.That(fitter.PreviewAutomaticFit().Pendant.Clearance.RequestedMm, Is.EqualTo(1));
+        }
     }
 }
