@@ -42,6 +42,56 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(support);
         }
 
+        void PlaceTiltedCone(float x, float degrees, bool reverse = false)
+        {
+            // A narrow octagonal spike wraps the cord between two rings.
+            // Near its axis several facets tie for the nearest point.
+            loop.transform.position = new Vector3(2, 1.36f, .09f);
+            var center = new Vector3(x, 1.36f, .17f);
+            var rotation = Quaternion.AngleAxis(degrees, Vector3.right);
+            var vertices = new Vector3[9];
+            vertices[8] = center - rotation * Vector3.up * .002f;
+            var indices = new List<int>();
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = Mathf.PI * i / 4;
+                vertices[i] = center + rotation * new Vector3(.008f * Mathf.Cos(angle), .03f, .008f * Mathf.Sin(angle));
+                indices.Add(8);
+                int side = reverse ? 7 - i : i;
+                indices.Add(side);
+                indices.Add((side + 1) % 8);
+            }
+            support.vertices = vertices;
+            support.triangles = indices.ToArray();
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheBackOfTheCordIsOutsideTheTiltedTipRegardlessOfFaceOrder(bool reverse)
+        {
+            PlaceTiltedCone(2.00239563f, 15, reverse);
+            var fit = fitter.PreviewAutomaticFit();
+            // The cone is at the front of the 160 mm loop. The opposite
+            // span sees its convex tip, beyond every face projection.
+            Assert.That(fit.SectionClearance(48).MeasuredMm, Is.InRange(155, 162));
+            Assert.That(fit.Clearance.MeasuredMm, Is.InRange(-1, 0));
+        }
+
+        [Test]
+        public void CompetingSidesOfATiltedConeResolveTheOverlapBetweenRings()
+        {
+            const float x = 2.00134683f;
+            PlaceTiltedCone(x, -2);
+            var gap = fitter.PreviewAutomaticFit().Clearance;
+            // At the top of the 1.08 mm cord the cone's apothem is
+            // (2 + 1.08) * (8 / 32) * cos(22.5°) mm. Measuring along
+            // the sloping face normal gives about 0.69 mm of overlap.
+            Assert.That(gap.MeasuredMm, Is.InRange(-.70, -.68));
+            Assert.That(gap.OutsidePoint.x, Is.EqualTo(x).Within(.00001f));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ABentShirtCoversTheCloserSkinEvenWithinOneRenderer(bool shared)
