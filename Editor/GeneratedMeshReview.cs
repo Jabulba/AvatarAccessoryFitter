@@ -92,24 +92,63 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var target = Selected;
             Cancel();
-            if (target == null || !target.Mesh) return false;
+            if (target == null || !StillCurrent(target)) return false;
+
+            // Save the evidence while the graph still exists. A failed save
+            // must leave the mesh in place, and a failed delete must not
+            // leave this attempt recorded as a completed deletion.
+            var version = target.Version;
+            var previousDirect = version.previousDirectDependencies;
+            var previousIndirect = version.previousIndirectDependencies;
+            bool deleted = false;
+            try
+            {
+                if (!SaveEvidence(target, target.DirectDependencies.ToArray(),
+                        target.IndirectDependencies.ToArray())) return false;
+                if (StillCurrent(target))
+                    deleted = AssetDatabase.DeleteAsset(target.Path);
+                return deleted;
+            }
+            finally
+            {
+                if (!deleted && target.History && target.History.versions.Contains(version))
+                    SaveEvidence(target, previousDirect, previousIndirect);
+            }
+        }
+
+        static bool SaveEvidence(GeneratedMeshUse target, string[] direct, string[] indirect)
+        {
+            try
+            {
+                string path = AssetDatabase.GetAssetPath(target.History);
+                var before = File.ReadAllBytes(path);
+                var version = target.Version;
+                bool changed = !target.PreviousDirectDependencies.SequenceEqual(direct ?? System.Array.Empty<string>()) ||
+                    !target.PreviousIndirectDependencies.SequenceEqual(indirect ?? System.Array.Empty<string>());
+                version.previousDirectDependencies = direct;
+                version.previousIndirectDependencies = indirect;
+                EditorUtility.SetDirty(target.History);
+                AssetDatabase.SaveAssetIfDirty(target.History);
+                return !EditorUtility.IsDirty(target.History) && File.Exists(path) &&
+                    (!changed || !before.SequenceEqual(File.ReadAllBytes(path)));
+            }
+            catch (System.Exception error) when (error is IOException or System.UnauthorizedAccessException or UnityException)
+            {
+                return false;
+            }
+        }
+
+        static bool StillCurrent(GeneratedMeshUse target)
+        {
+            if (!target.Mesh) return false;
             var fresh = new GeneratedMeshReview();
             var current = fresh.Versions.FirstOrDefault(v => v.Mesh == target.Mesh && v.ProtectedReason == null);
-            if (current == null || current.Version != target.Version || current.Path != target.Path ||
-                !current.owners.SetEquals(target.owners) ||
-                current.Active != target.Active || current.RetainedBy != target.RetainedBy ||
-                !current.Assignments.SequenceEqual(target.Assignments) ||
-                !current.DirectDependencies.SequenceEqual(target.DirectDependencies) ||
-                !current.IndirectDependencies.SequenceEqual(target.IndirectDependencies)) return false;
-            if (!AssetDatabase.DeleteAsset(current.Path)) return false;
-
-            // The dependency graph loses the deleted node. Keep this evidence
-            // separate from live assignments and future on-disk scans.
-            current.Version.previousDirectDependencies = current.DirectDependencies.ToArray();
-            current.Version.previousIndirectDependencies = current.IndirectDependencies.ToArray();
-            EditorUtility.SetDirty(current.History);
-            AssetDatabase.SaveAssetIfDirty(current.History);
-            return true;
+            return current != null && current.Version == target.Version && current.Path == target.Path &&
+                current.owners.SetEquals(target.owners) &&
+                current.Active == target.Active && current.RetainedBy == target.RetainedBy &&
+                current.Assignments.SequenceEqual(target.Assignments) &&
+                current.DirectDependencies.SequenceEqual(target.DirectDependencies) &&
+                current.IndirectDependencies.SequenceEqual(target.IndirectDependencies);
         }
 
         static List<NecklaceHistory> Histories() => AssetDatabase.FindAssets("t:NecklaceHistory")
@@ -134,7 +173,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 .Select(GeneratedMeshUse.NecklaceLabel).ToArray();
             if (originals.Length != 0)
                 return "Protected original setup for " + string.Join(", ", originals);
-            if (EditorUtility.IsDirty(row.History) || !AssetDatabase.IsOpenForEdit(row.History))
+            var historyFile = new FileInfo(AssetDatabase.GetAssetPath(row.History));
+            if (!historyFile.Exists || historyFile.IsReadOnly || EditorUtility.IsDirty(row.History) ||
+                !AssetDatabase.IsOpenForEdit(row.History))
                 return "Save the version history and make it writable to retain affected files.";
             var path = row.Path;
             var guid = row.Version.MeshGuid;

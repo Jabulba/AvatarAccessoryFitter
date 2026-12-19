@@ -298,5 +298,22 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(row.ProtectedReason, Does.Contain("Missing"));
             Assert.That(report.SelectForDeletion(row.Mesh), Is.False);
         }
+
+        [Test]
+        public void GeneratedMeshesKeepTheMeshWhenHistoryBecomesReadOnlyDuringConfirmation()
+        {
+            var version = Bake();
+            var report = window.ManageGeneratedMeshes();
+            Assert.That(report.SelectForDeletion(version.Mesh), Is.True);
+            var history = new System.IO.FileInfo(FixtureHistories().Single());
+            try
+            {
+                history.IsReadOnly = true;
+                Assert.That(report.DeleteAnyway(), Is.False);
+                Assert.That(AssetDatabase.Contains(version.Mesh), Is.True);
+                Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(version.Mesh));
+            }
+            finally { history.IsReadOnly = false; }
+        }
     }
 }
