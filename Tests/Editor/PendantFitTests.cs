@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using Unity.Collections;
@@ -301,47 +302,89 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         static void CheckThreading(CordFitPreview fit, Vector3[] local, Matrix4x4 toLoop, float angle)
         {
-            // Test the actual faceted inner wall. At the outer edge of
-            // the loop the aperture is wider than at the center.
+            // Work in the authored loop frame in millimeters. At the outer
+            // edge of the faceted loop the aperture widens.
             var cord = fit.Vertices.Select(p => toLoop.MultiplyPoint3x4(p) * 1000).ToArray();
             var pendant = fit.Pendant.SourceIndices.Select(i => local[i] * 1000).ToArray();
+            var walls = Faces(pendant, fit.Pendant.Triangles).ToArray();
+            var bounds = new Bounds(pendant[0], Vector3.zero);
+            foreach (var point in pendant) bounds.Encapsulate(point);
             int crossings = 0;
-            for (int i = 0; i < fit.Triangles.Count; i += 3)
+            foreach (var face in Faces(cord, fit.Triangles))
             {
-                var a = cord[fit.Triangles[i]];
-                var b = cord[fit.Triangles[i + 1]];
-                var c = cord[fit.Triangles[i + 2]];
-                if (a.sqrMagnitude > 100 && b.sqrMagnitude > 100 && c.sqrMagnitude > 100) continue;
-                // A cross-section of the cord must pass through the eye.
-                if ((a.x < 0) != (b.x < 0))
+                if (!bounds.Intersects(face.Box)) continue;
+                Assert.That(walls.Any(wall => wall.Intersects(face)), Is.False,
+                    $"Cord contacts the pendant at {angle} degrees.");
+                // Test every cut of the front tube by the eye plane. Each
+                // must see the eye center without passing through metal.
+                for (int j = 0; j < 3; j++)
                 {
-                    var cut = Vector3.Lerp(a, b, -a.x / (b.x - a.x));
-                    if (cut.magnitude < 2.65f) crossings++;
-                }
-                for (int j = 0; j < fit.Pendant.Triangles.Count; j += 3)
-                {
-                    var p = pendant[fit.Pendant.Triangles[j]];
-                    var q = pendant[fit.Pendant.Triangles[j + 1]];
-                    var r = pendant[fit.Pendant.Triangles[j + 2]];
-                    if (p.sqrMagnitude > 100 && q.sqrMagnitude > 100 && r.sqrMagnitude > 100) continue;
-                    if (Crosses(a, b, p, q, r) || Crosses(b, c, p, q, r) || Crosses(c, a, p, q, r)
-                        || Crosses(p, q, a, b, c) || Crosses(q, r, a, b, c) || Crosses(r, p, a, b, c))
-                        Assert.Fail($"Cord face {i / 3} intersects pendant face {j / 3} at {angle} degrees.");
+                    var a = face.Points[j];
+                    var b = face.Points[(j + 1) % 3];
+                    if (a.x * b.x > 0) continue;
+                    var cut = a.x == b.x ? a : Vector3.Lerp(a, b, -a.x / (b.x - a.x));
+                    var radius = new Face(Vector3.zero, cut, cut);
+                    Assert.That(walls.Any(wall => wall.Intersects(radius)), Is.False,
+                        $"Cord section leaves the hanging loop at {angle} degrees.");
+                    crossings++;
                 }
             }
             Assert.That(crossings, Is.Positive, "Cord must pass through the hanging loop.");
         }
 
-        static bool Crosses(Vector3 a, Vector3 b, Vector3 p, Vector3 q, Vector3 r)
+        static IEnumerable<Face> Faces(Vector3[] vertices, IReadOnlyList<int> indices)
         {
-            var n = Vector3.Cross(q - p, r - p);
-            float from = Vector3.Dot(a - p, n);
-            float to = Vector3.Dot(b - p, n);
-            if (from * to > 0 || from == to) return false;
-            var hit = Vector3.Lerp(a, b, from / (from - to));
-            return Vector3.Dot(Vector3.Cross(q - p, hit - p), n) >= 0 &&
-                Vector3.Dot(Vector3.Cross(r - q, hit - q), n) >= 0 &&
-                Vector3.Dot(Vector3.Cross(p - r, hit - r), n) >= 0;
+            for (int i = 0; i < indices.Count; i += 3)
+                yield return new Face(vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]);
+        }
+
+        sealed class Face
+        {
+            internal readonly Vector3[] Points;
+            internal readonly Bounds Box;
+            readonly Vector3 normal;
+
+            internal Face(Vector3 a, Vector3 b, Vector3 c)
+            {
+                Points = new[] { a, b, c };
+                Box = new Bounds(a, Vector3.zero);
+                Box.Encapsulate(b);
+                Box.Encapsulate(c);
+                normal = Vector3.Cross(b - a, c - a);
+            }
+
+            // Separating axes include in-plane edge normals to catch
+            // coplanar overlap. A zero-width face represents a radius.
+            internal bool Intersects(Face other)
+            {
+                if (!Box.Intersects(other.Box)) return false;
+                bool Apart(Vector3 axis)
+                {
+                    float min = float.PositiveInfinity, max = float.NegativeInfinity;
+                    foreach (var p in Points)
+                    foreach (var q in other.Points)
+                    {
+                        float t = Vector3.Dot(axis, p - q);
+                        min = Mathf.Min(min, t);
+                        max = Mathf.Max(max, t);
+                    }
+                    return min > 0 || max < 0;
+                }
+
+                if (Apart(normal) || Apart(other.normal)) return false;
+                for (int i = 0; i < 3; i++)
+                {
+                    var edge = Points[(i + 1) % 3] - Points[i];
+                    if (Apart(Vector3.Cross(normal, edge))) return false;
+                    for (int j = 0; j < 3; j++)
+                    {
+                        var second = other.Points[(j + 1) % 3] - other.Points[j];
+                        if (Apart(Vector3.Cross(other.normal, second)) ||
+                            Apart(Vector3.Cross(edge, second))) return false;
+                    }
+                }
+                return true;
+            }
         }
     }
 }
