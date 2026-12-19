@@ -60,6 +60,14 @@ The Scene view marks the minimum on the cord. White **+** or **=** means a gap o
 
 Use **Inspect section** to move the circle around the cord and measure the outside in that cross-section. The magnifier shows the fitted cord edge, the captured fitting surface where it crosses the cut in green and the requested offset in dashed blue. When the closest surface point lies outside the cut, the reading still gives the measured three-dimensional distance. **Show minimum** moves the circle and magnifier to the overall tightest point, including points between sections. Check open hems and overlapping layers in the Scene view. Distance signs follow the selected meshes’ outward winding, and an open edge has no enclosed volume beyond its rim.
 
+## Bake a plain cord
+
+Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check the cord clearance and choose **Bake**. The fitter checks the assigned shape against the preview and measures clearance again without rounding. This step currently supports a plain cord, including a skinned cord with active blend shapes.
+
+Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the assignment in one step. Both actions keep the generated files and version settings.
+
+Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history.
+
 ## Editor tests
 
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.
