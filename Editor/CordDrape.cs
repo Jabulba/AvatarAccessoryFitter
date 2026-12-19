@@ -183,7 +183,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     // the shoulder crest. The support can lift either side.
                     // Ease the loaded spans into a V with a rounded base
                     // through the hanging loop and a level shoulder crest.
-                    float rise = pendant != null && start == Index(Front)
+                    float rise = pendant != null && outwards == forward
                         ? (Mathf.Sqrt(s * s + .01f) - .1f) / (Mathf.Sqrt(1.01f) - .1f)
                         : s * s;
                     var point = mid + right * (s * Vector3.Dot(right, delta))

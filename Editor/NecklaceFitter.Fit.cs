@@ -66,7 +66,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (pendant != null)
             {
                 int index = Enumerable.Range(0, path.Length).OrderBy(i => (path[i] - front).sqrMagnitude).First();
-                Pendant = pendant.At(fitted[index]);
+                Pendant = pendant.At(fitter.EndsAtPendant ? (fitted[0] + fitted[^1]) * .5f : fitted[index]);
             }
             Path = System.Array.AsReadOnly(fitted);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted,
