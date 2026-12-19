@@ -73,6 +73,7 @@ namespace Jabulba.AvatarAccessoryFitter
             scroll = EditorGUILayout.BeginScrollView(scroll);
             var selected = (GameObject)EditorGUILayout.ObjectField("Necklace", fitter.Necklace, typeof(GameObject), true);
             if (selected != fitter.Necklace && !EditorUtility.IsPersistent(selected)) Select(selected);
+            DrawPieceControls();
             if (fitter.CordRenderer) DrawPathControls();
             if (fitter.PathProblem != null)
                 EditorGUILayout.HelpBox(fitter.PathProblem, MessageType.Warning);
@@ -131,12 +132,12 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (fitter && Event.current.type == EventType.Repaint) DrawFittingSurface();
             if (!fitter || !fitter.CordRenderer) return;
+            DrawPieces();
             if (Event.current.type == EventType.Repaint)
             {
-                Handles.DrawOutline(new[] { fitter.CordRenderer }, Color.cyan, Color.cyan, 1f);
                 using var drawing = new Handles.DrawingScope(fitter.PathProblem == null ? Color.yellow : Color.red);
                 var path = fitter.CordPath;
-                if (path.Count > 0) Handles.DrawAAPolyLine(3, path.Append(path[0]).ToArray());
+                if (path.Count > 0) Handles.DrawAAPolyLine(3, fitter.OpenCord ? path.ToArray() : path.Append(path[0]).ToArray());
                 foreach (CordLandmark landmark in Enum.GetValues(typeof(CordLandmark)))
                     if (fitter.Landmark(landmark) is Vector3 point)
                         Handles.Label(point, ObjectNames.NicifyVariableName(landmark.ToString()));
