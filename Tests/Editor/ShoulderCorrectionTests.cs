@@ -80,6 +80,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.FitComparisonVisible, Is.False);
 
             window.SelectAutomaticFitSection(right);
+            var previousSelection = Selection.objects;
             Selection.activeGameObject = surface;
             try
             {
@@ -121,7 +122,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Undo.PerformUndo();
                 Assert.That(fitter.PreviewEditedFit().Path, Is.EqualTo(leftLift.Path));
             }
-            finally { Selection.activeGameObject = null; }
+            finally { Selection.objects = previousSelection; }
         }
 
         static int Nearest(CordFitPreview fit, Vector3 mark) =>

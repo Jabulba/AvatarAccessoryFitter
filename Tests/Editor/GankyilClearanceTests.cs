@@ -136,6 +136,44 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void EachShoulderLiftsAndResetsWithoutMovingTheOppositeShoulderOrAttachment()
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1), new Vector3(1, -.5f, 1),
+                new Vector3(1, -.5f, -1));
+            ConfirmFit();
+            var baseline = fitter.PreviewAutomaticFit();
+            var posedPath = fitter.CordPath;
+            var front = fitter.Landmark(CordLandmark.Front).Value;
+            foreach (var shoulder in new[] { CordLandmark.LeftShoulder, CordLandmark.RightShoulder })
+            {
+                var mark = fitter.Landmark(shoulder).Value;
+                var opposite = fitter.Landmark(shoulder == CordLandmark.LeftShoulder
+                    ? CordLandmark.RightShoulder : CordLandmark.LeftShoulder).Value;
+                int index = Enumerable.Range(0, posedPath.Count).OrderBy(i => (posedPath[i] - mark).sqrMagnitude).First();
+                fitter.SetShoulderLift(shoulder, .3f);
+                var edited = fitter.PreviewEditedFit();
+                var expected = baseline.Path[index] + Vector3.up * .0003f;
+                Assert.That(Vector3.Distance(edited.Path[index], expected), Is.LessThan(.00001f));
+                AssertFixedRing(front);
+                AssertFixedRing(opposite);
+                AssertOriginalSetup();
+                fitter.SetShoulderLift(shoulder, 0);
+                Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(baseline.Vertices));
+
+                void AssertFixedRing(Vector3 center)
+                {
+                    var indices = Enumerable.Range(0, baseline.SourceIndices.Count)
+                        .Where(i => Vector3.Distance(sourceVertices[baseline.SourceIndices[i]], center) < .004f)
+                        .ToArray();
+                    Assert.That(indices.Length, Is.GreaterThanOrEqualTo(sides));
+                    foreach (int vertex in indices)
+                        Assert.That(Vector3.Distance(edited.Vertices[vertex], baseline.Vertices[vertex]),
+                            Is.LessThanOrEqualTo(ThicknessTolerance));
+                }
+            }
+        }
+
+        [Test]
         public void EverySourceRingKeepsItsAdjustedProfileAfterBending()
         {
             var edges = SourceEdges();
