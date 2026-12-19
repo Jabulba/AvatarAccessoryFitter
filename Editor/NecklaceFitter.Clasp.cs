@@ -91,21 +91,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // rings, then carry the same point and local axis onto the fitted tube.
         Matrix4x4 AlongCord(Vector3 center, Vector3[] source, Vector3[] fitted)
         {
-            float nearest = float.PositiveInfinity;
-            int a = 0, b = 0;
-            float t = 0;
-            for (int i = 0; i < source.Length - (OpenCord ? 1 : 0); i++)
-            {
-                int j = (i + 1) % source.Length;
-                var span = source[j] - source[i];
-                if (span.sqrMagnitude == 0) continue;
-                float u = Mathf.Clamp01(Vector3.Dot(center - source[i], span) / span.sqrMagnitude);
-                float distance = (center - Vector3.Lerp(source[i], source[j], u)).sqrMagnitude;
-                if (distance >= nearest) continue;
-                nearest = distance;
-                (a, b, t) = (i, j, u);
-            }
-
+            var (a, b, t) = BarrelLocation(center, source, !OpenCord);
             Vector3 Axis(Vector3[] path) => Vector3.Lerp(CordSections.Tangent(path, a, OpenCord),
                 CordSections.Tangent(path, b, OpenCord), t).normalized;
             var turn = Quaternion.FromToRotation(Axis(source), Axis(fitted));
