@@ -55,10 +55,18 @@ namespace Jabulba.AvatarAccessoryFitter
                 reading.MeasuredMm, reading.RequestedMm);
         }
 
-        // Compare the risk, never a localized or rounded display label.
-        internal bool Includes(BakeReview result) => result.failures.All(actual => failures.Any(reviewed =>
-            reviewed.Part == actual.Part && reviewed.Check == actual.Check &&
-            (actual.Check != "clearance" || actual.MeasuredMm >= 0 || reviewed.MeasuredMm < 0)));
+        // Clearance has a minimum. Deviations in placement, thickness
+        // and rigid shape have a maximum. Compare unrounded violations.
+        static double Severity(FailedFitCheck failure) => failure.Check switch
+        {
+            "clearance" => failure.RequestedMm - failure.MeasuredMm,
+            "placement" or "thickness" or "shape" => failure.MeasuredMm - failure.RequestedMm,
+            _ => 0
+        };
+
+        internal bool Includes(BakeReview result) => result.HardStop == null && result.failures.All(actual =>
+            failures.Any(reviewed => reviewed.Part == actual.Part && reviewed.Check == actual.Check &&
+                Severity(actual) <= Severity(reviewed)));
 
         internal string Problem => HardStop ?? (failures.Count == 0 ? null : string.Join("\n", Failures));
     }

@@ -80,7 +80,19 @@ namespace Jabulba.AvatarAccessoryFitter
             var world = preview.SourceIndices.Select(i => cord.transform.TransformPoint(pose[i])).ToArray();
             CheckCordShape(preview, world, review);
             if (review.HardStop != null) throw new InvalidOperationException(review.HardStop);
-            var surface = candidate == null ? CaptureFittingSurface().ClearanceIndex : preview.ClearanceIndex;
+            var surface = preview.ClearanceIndex;
+            if (candidate == null)
+            {
+                var live = CaptureFittingSurface();
+                if (!live.HasUsableSurface)
+                {
+                    var invalid = live.Selections.Where(s => s.Problem != null || s.Unresolved.Count > 0)
+                        .Select(s => s.Label + " · " + (s.Problem ?? string.Join(" ", s.Unresolved)));
+                    throw new InvalidOperationException("Check the fitting surface after placement. " +
+                        string.Join(" ", invalid));
+                }
+                surface = live.ClearanceIndex;
+            }
             var reading = surface.Measure(world, preview.Triangles, preview.RequestedClearanceMm, out _);
             measuredMm = reading.MeasuredMm;
             review.CheckClearance("Cord", reading);

@@ -165,6 +165,12 @@ namespace Jabulba.AvatarAccessoryFitter
             var normals = mesh.normals;
             var tangents = mesh.tangents;
             var toWorld = cord.transform.localToWorldMatrix;
+            if (cord is SkinnedMeshRenderer renderer && mesh.bindposeCount > 0)
+            {
+                var bones = renderer.bones;
+                if (bones.Length < mesh.bindposeCount || bones.Take(mesh.bindposeCount).Any(b => !b))
+                    throw new InvalidOperationException("Restore the missing cord bones before fitting.");
+            }
             var skin = cord is SkinnedMeshRenderer skinned ? CordSkin.Matrices(skinned, mesh) : null;
             void Place(int index, Vector3 original, Vector3 target, Quaternion turn)
             {
@@ -313,6 +319,7 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 Undo.RecordObject(owner, "Bake necklace");
+                PlaceRigidParts(preview);
                 Vector3[] pose;
                 if (owner is SkinnedMeshRenderer renderer)
                 {
@@ -336,7 +343,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (PrefabUtility.IsPartOfPrefabInstance(owner))
                     PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
-                PlaceRigidParts(preview);
                 Undo.FlushUndoRecordObjects();
                 var measured = MeasureOutput(preview, pose, null, out var clearance);
                 if (!review.Includes(measured))

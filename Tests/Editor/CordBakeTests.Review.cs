@@ -9,6 +9,91 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
     public sealed partial class CordBakeTests
     {
         [Test]
+        public void ProjectionKeepsTheHardStopWhenSkinningCannotGenerateAMesh()
+        {
+            var cord = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
+            var mesh = Object.Instantiate(source);
+            mesh.bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+            AssetDatabase.CreateAsset(mesh, folder + "/Incomplete.asset");
+            cord.sharedMesh = mesh;
+            cord.bones = new[] { cord.transform, null };
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(cord.gameObject);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var problem = Fitter.ReviewBake().HardStop;
+            Assert.That(problem, Does.Contain("usable mesh"));
+            window.SetAutomaticFitVisible(true);
+            window.ProjectAgain();
+            var proposal = window.Projection;
+            Assert.That(proposal.RemainingFailures, Is.EqualTo(problem));
+            window.ApplyProjection(proposal);
+            Assert.That(window.ProjectionFailures, Is.EqualTo(problem));
+            ExpectNoOverride();
+        }
+
+        [Test]
+        public void AnInvalidatedLayerCannotDisappearBehindAUsableBodyDuringAssignment()
+        {
+            var pendant = SetUpMovingTab(0);
+            var before = pendant.position;
+            // Exact powers of two leave no residual sliver after skinning.
+            pendant.localScale = Vector3.one / 256;
+            Fitter.SetFrontDrop(-7.8125f);
+            var patch = Fitter.CaptureFittingSurface().Selections.Single().Source.GetComponent<SkinnedMeshRenderer>();
+            var mesh = patch.sharedMesh;
+            mesh.vertices = new[] { new Vector3(.3f, 0, 0), new Vector3(.4f, 0, 0), new Vector3(.35f, 1f / 128, 0) };
+            mesh.bindposes = new[] { pendant.worldToLocalMatrix, Matrix4x4.identity };
+            var moving = new BoneWeight { weight0 = 1 };
+            mesh.boneWeights = new[] { moving, moving, new BoneWeight { weight0 = 1, boneIndex0 = 1 } };
+            patch.bones = new[] { pendant, first.transform };
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.CaptureFittingSurface().HasUsableSurface, Is.True);
+            Assert.That(Fitter.ReviewBake().Failures, Is.Empty);
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.LastBakeError, Does.Contain(patch.name));
+            Assert.That(pendant.position, Is.EqualTo(before));
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(Fitter.CaptureFittingSurface().Selections.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void SavedBoundsAndWarningsMeasureTheSkinnedCordAfterPendantPlacement()
+        {
+            var cord = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            pendant.name = "Pendant";
+            pendant.SetParent(cord.transform, false);
+            pendant.position = Vector3.forward * .08f;
+            pendant.localScale = Vector3.one * .004f;
+            var mesh = Object.Instantiate(source);
+            mesh.bindposes = new[] { pendant.worldToLocalMatrix };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+            AssetDatabase.CreateAsset(mesh, folder + "/Driven.asset");
+            cord.sharedMesh = mesh;
+            cord.bones = new[] { pendant };
+            cord.rootBone = cord.transform;
+            cord.localBounds = mesh.bounds;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(cord.gameObject);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(8);
+            Assert.That(Bake(), Is.Null);
+            var version = window.BakeAnyway(review => review.Failures.Any(f => f.Contains("Cord placement")));
+            Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(version.MeshGuid);
+            var pose = WorldPose(cord);
+            Assert.That(version.MeasuredClearanceMm, Is.EqualTo((pose.Min(v => v.y) + .5) * 1000).Within(.0001));
+            Assert.That(version.FailedChecks.Single(c => c.Part == "Cord" && c.Check == "placement").MeasuredMm,
+                Is.EqualTo(8).Within(.0001));
+            Assert.That(pose.All(p => version.Setup.LocalBounds.Contains(p)), Is.True);
+            Assert.That(cord.localBounds, Is.EqualTo(version.Setup.LocalBounds));
+        }
+
+        [Test]
         public void FrontDropOffersOnlyPlacementsThatKeepTheClaspRigid()
         {
             ShearingClasp();
@@ -50,8 +135,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(prompted, Is.False);
         }
 
-        [Test]
-        public void AChangedSurfacePoseDuringAssignmentRollsBackWithoutApprovingTheNewFailure()
+        Transform SetUpMovingTab(float height)
         {
             first.transform.localScale = Vector3.one;
             var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
@@ -59,14 +143,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             pendant.SetParent(first.transform, false);
             pendant.localPosition = Vector3.forward * .08f;
             pendant.localScale = Vector3.one * .004f;
-            var before = pendant.position;
-            // The selected skinned tab follows the moving pendant. At the
-            // starting pose the tab is safely below the back of the cord.
+            // The selected skinned tab follows the moving pendant.
             var shirt = new GameObject("Skinned tab").AddComponent<SkinnedMeshRenderer>();
             var mesh = new Mesh
             {
-                vertices = new[] { new Vector3(.002f, -.006f, -.09f),
-                    new Vector3(.002f, -.006f, -.07f), new Vector3(.003f, -.006f, -.08f) },
+                vertices = new[] { new Vector3(.002f, height, -.09f),
+                    new Vector3(.002f, height, -.07f), new Vector3(.003f, height, -.08f) },
                 triangles = new[] { 0, 1, 2 },
                 bindposes = new[] { pendant.worldToLocalMatrix },
                 boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, 3).ToArray()
@@ -79,6 +161,34 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.ReplaceFittingSurface(0, shirt.gameObject);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Fitter.SetFrontDrop(-8);
+            return pendant;
+        }
+
+        [Test]
+        public void ApprovingSmallClippingDoesNotAuthorizeADeeperOverlap()
+        {
+            var pendant = SetUpMovingTab(-.0008f);
+            var start = pendant.position;
+            var initial = Fitter.ReviewBake().FailedChecks.Single(c => c.Part == "Cord" && c.Check == "clearance");
+            Assert.That(initial.MeasuredMm, Is.InRange(-1d, 0d));
+            var result = window.BakeAnyway(_ => true);
+            if (result != null) generatedIds.Add(result.MeshGuid);
+            Assert.That(result, Is.Null);
+            Assert.That(pendant.position, Is.EqualTo(start));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            var actual = Fitter.ReviewBake().FailedChecks.Single(c => c.Part == "Cord" && c.Check == "clearance");
+            Assert.That(actual.MeasuredMm, Is.LessThan(initial.MeasuredMm - 1));
+            result = window.BakeAnyway(review => review.FailedChecks.Contains(actual));
+            Assert.That(result, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(result.MeshGuid);
+            Assert.That(result.MeasuredClearanceMm, Is.EqualTo(actual.MeasuredMm));
+        }
+
+        [Test]
+        public void AChangedSurfacePoseDuringAssignmentRollsBackWithoutApprovingTheNewFailure()
+        {
+            var pendant = SetUpMovingTab(-.006f);
+            var before = pendant.position;
             var files = AssetDatabase.GetAllAssetPaths();
             var review = Fitter.ReviewBake();
             Assert.That(review.HardStop, Is.Null);

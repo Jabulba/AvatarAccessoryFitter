@@ -45,7 +45,7 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitter
     {
         internal string ProjectionFailures(CordFitPreview fit) =>
-            string.Join("\n", ReviewFit(fit).Failures);
+            ReviewFit(fit).Problem ?? string.Empty;
 
         bool surfaceDraft;
 
