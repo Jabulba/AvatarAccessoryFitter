@@ -42,11 +42,19 @@ The surface the creator chooses for the accessory to follow in the **fit pose**.
 
 **Clearance**
 
-The gap between the outside of an accessory and the **fitting surface**.
+The signed distance from the outside of an accessory part to the **fitting surface**. Positive values mean a gap, zero means contact and negative values mean overlap.
+
+**Requested clearance**
+
+The minimum **clearance** allowed anywhere on a particular part. A negative value allows that much overlap.
 
 **Drape**
 
 The curve the **cord** takes where it hangs freely between points of support.
+
+**Front drop**
+
+How low the front of the **cord** hangs in the **fit pose**. Its height is measured at the **attachment point** or, for a necklace without a **pendant**, at the marked front point on the **cord path**.
 
 **Original setup**
 
