@@ -416,5 +416,47 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(Vector3.Angle(path[i] - path[i - 1], path[i + 1] - path[i]),
                     Is.LessThan(75), $"Turn at ring {i}");
         }
+
+        [Test]
+        public void TheDrapeClearsAWideNeckBetweenChestAndShoulderSupports()
+        {
+            AddNeckAndShoulders(.05f);
+            // The sides of the neck are outside the marked shoulder positions.
+            // Vertical rays alone can hit the shoulder inside this cylinder.
+            const int sides = 64;
+            const float radius = .095f;
+            var points = support.vertices.ToList();
+            var indices = support.triangles.ToList();
+            int start = points.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                var axis = Quaternion.AngleAxis(360f * i / sides, Vector3.up) * Vector3.forward;
+                points.Add(radius * axis - .01f * Vector3.up);
+                points.Add(radius * axis + .15f * Vector3.up);
+                int a = start + 2 * i;
+                int b = start + 2 * ((i + 1) % sides);
+                indices.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
+            }
+            support.vertices = points.ToArray();
+            support.triangles = indices.ToArray();
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < fit.Triangles.Count; i++)
+            {
+                var a = fit.Vertices[fit.Triangles[i]];
+                var b = fit.Vertices[fit.Triangles[i % 3 == 2 ? i - 2 : i + 1]];
+                for (int j = 0; j <= 4; j++)
+                {
+                    var p = Vector3.Lerp(a, b, j / 4f);
+                    if (p.y < -.01f || p.y > .15f) continue;
+                    nearest = Mathf.Min(nearest, new Vector2(p.x, p.z).magnitude);
+                }
+            }
+            Assert.That(nearest, Is.GreaterThan(radius));
+            Assert.That(fit.Path[24].x, Is.InRange(.097f, .105f));
+            Assert.That(Vector3.Distance(fit.Path[0], new Vector3(0, 0, .11708f)), Is.LessThan(.0001f));
+        }
     }
 }
