@@ -16,7 +16,7 @@ Select the necklace root to include the pendant and its hanging loop. Click a co
 
 - **Cord** (cyan) is the single flexible strand.
 - **Clasp** (orange) marks a rigid fastener, including a barrel in the cord mesh.
-- **Pendant** (violet) starts with all islands of the Pendant renderer or its Swing child. They form one assembly. Select individual islands to exclude unrelated details with Ignore.
+- **Pendant** (violet) starts with all islands of the Pendant renderer or its Swing child. They form one assembly. To leave a detail fixed, separate it into its own renderer outside the moving pivot and mark it **Ignore**.
 - **Ignore** (gray) leaves unrelated geometry alone.
 
 Inspect the proposed roles before confirming. Pieces named Clasp or Ignore receive those roles initially. Other unidentified details need a choice. Assigning a second Cord, Clasp or Pendant blocks confirmation. Undo and Redo work on role assignments. Changing the role of a detail keeps the current path. Choosing a different strand as the only Cord traces that strand instead. If a fastener is welded into the cord, separate it in a mesh editor first.
@@ -86,7 +86,7 @@ On the split Gankyil, **Width**, **Depth** and **Rise** remain editable at their
 
 Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the mesh, placements and affected prefab overrides in one step. Both actions keep the generated files and version settings.
 
-Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history.
+Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history. If a plain cord history has no placement for a newly assigned rigid part, the fitter records the part’s current pose before its first rigid bake.
 
 ## Editor tests
 
