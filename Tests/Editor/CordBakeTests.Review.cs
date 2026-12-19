@@ -377,8 +377,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.FitVersions, Is.Empty);
         }
 
-        [TestCase("PC")]
-        [TestCase("Mobile")]
+        [TestCaseSource(nameof(GankyilModels))]
         public void OffsetSwingCanLoseTheLoopEvenWhenThreadedAtRest(string model)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
@@ -419,8 +418,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(accepted.Failures, Has.Some.Contains("swing pivot"));
         }
 
-        [TestCase("PC")]
-        [TestCase("Mobile")]
+        [TestCaseSource(nameof(GankyilModels))]
         public void ADetachedSwingAndShortRigidClearancesNeedExplicitAcceptance(string model)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");

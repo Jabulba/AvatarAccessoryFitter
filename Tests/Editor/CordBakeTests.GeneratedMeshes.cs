@@ -91,8 +91,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(empty.Coverage, Does.Contain("Undo").And.Contain("Redo").And.Contain("code"));
         }
 
-        [TestCase("PC")]
-        [TestCase("Mobile")]
+        [TestCaseSource(nameof(GankyilModels))]
         public void GeneratedMeshesRequireConfirmationAndRestoreTheOriginalAfterDeletingASharedActiveFit(string model)
         {
             var saved = BakeBothVersions(model);

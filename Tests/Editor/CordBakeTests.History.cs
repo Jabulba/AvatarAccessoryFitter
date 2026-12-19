@@ -72,12 +72,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         sealed class SavedScene
         {
             public string path, modelPath, rootId;
-            public string[] overrides;
+            public string[] overrides, meshIds;
             public Vector3 pivot, pendant;
             public Vector3[] original, first, second, ornament;
         }
 
         bool keepSceneForRestart;
+        string restartRecord;
 
         [Test]
         public void MissingOriginalBlocksRefitButTheRetainedOutputCanStillBeSelected()
@@ -238,6 +239,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        [NUnit.Framework.Property("GankyilModel", "PC")]
         public void StartingAnotherRefitDistinguishesRestoredSlidersFromLaterHandEdits()
         {
             BakeBothVersions("PC");
@@ -370,8 +372,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Is.EqualTo(new[] { false, true, false, true }));
         }
 
-        [TestCase("PC")]
-        [TestCase("Mobile")]
+        [TestCaseSource(nameof(GankyilModels))]
         public void ValidRefitUpdatesTheCordForSliderChangesWithoutRepeatingConfirmation(string model)
         {
             BakeBothVersions(model);
@@ -401,8 +402,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3f));
         }
 
-        [TestCase("PC")]
-        [TestCase("Mobile")]
+        [TestCaseSource(nameof(GankyilModels))]
         public void RefitProtectsHandEditsAndStartsEachRevisionFromTheAdjustedOriginal(string model)
         {
             var saved = BakeBothVersions(model);
@@ -456,8 +456,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(two.FrontDropMm, Is.EqualTo(18));
         }
 
-        [TestCase("PC")]
-        [TestCase("Mobile")]
+        [TestCaseSource(nameof(GankyilModels))]
         public void GankyilHistorySurvivesSourceReimportAndProtectsLaterHandEdits(string model)
         {
             // In a disposable project the same test can run across two Editor processes.
@@ -468,18 +467,40 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 BakeBothVersions(model);
             if (phase == "save")
             {
+                saved.meshIds = generatedIds.ToArray();
                 File.WriteAllText(file, JsonUtility.ToJson(saved));
                 keepSceneForRestart = true;
                 return;
             }
 
+            Assert.That(GlobalObjectId.TryParse(saved.rootId, out var id), Is.True);
+            if (phase == "reopen")
+            {
+                // A stale record must never claim a replacement scene or an
+                // unrelated folder. Validate ownership before closing SetUp.
+                Assert.That(saved.path, Does.Match(@"^Assets/CordBakeTests( [0-9]+)?/Scene\.unity$"));
+                Assert.That(AssetDatabase.AssetPathToGUID(saved.path), Is.EqualTo(id.assetGUID.ToString()));
+                Assert.That(saved.meshIds, Has.Length.EqualTo(2));
+                foreach (var meshId in saved.meshIds)
+                    Assert.That(AssetDatabase.GUIDToAssetPath(meshId),
+                        Does.Match(@"^Assets/AvatarAccessoryFitter/Cord( [0-9]+)?\.asset$"));
+            }
+
             Object.DestroyImmediate(window);
             if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             EditorSceneManager.CloseScene(scene, true);
+            if (phase == "reopen")
+            {
+                // Release the fresh SetUp assets and adopt the previous
+                // process's fixture for TearDown, even if a check fails.
+                DeleteFixture();
+                folder = Path.GetDirectoryName(saved.path).Replace('\\', '/');
+                generatedIds.UnionWith(saved.meshIds);
+                restartRecord = file;
+            }
             foreach (string path in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(path));
             AssetDatabase.ImportAsset(saved.modelPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
             scene = EditorSceneManager.OpenScene(saved.path, OpenSceneMode.Additive);
-            Assert.That(GlobalObjectId.TryParse(saved.rootId, out var id), Is.True);
             var root = (GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.Select(root);
@@ -567,6 +588,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        [NUnit.Framework.Property("GankyilModel", "PC")]
         public void ADeletedFitLeavesTheOriginalCordRecoverableBesideTheRemainingPendant()
         {
             var saved = BakeBothVersions("PC");

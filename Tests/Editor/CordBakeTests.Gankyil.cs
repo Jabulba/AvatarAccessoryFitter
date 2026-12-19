@@ -20,8 +20,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             return cord;
         }
 
-        [TestCase("PC")]
-        [TestCase("Mobile")]
+        [TestCaseSource(nameof(GankyilModels))]
         public void AdjustedBarrelTravelsWithTheSupportedBackRing(string model)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
@@ -65,8 +64,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(gap, Is.GreaterThanOrEqualTo(0));
         }
 
-        [TestCase("PC")]
-        [TestCase("Mobile")]
+        [TestCaseSource(nameof(GankyilModels))]
         public void IgnoringAndReinstatingAPendantNeverAccumulatesEarlierDrops(string model)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
@@ -106,6 +104,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         [TestCase(true)]
         [TestCase(false)]
+        [NUnit.Framework.Property("GankyilModel", "PC")]
         public void AnIgnoredIslandOrChildOnTheSwingMustBeSeparatedBeforeConfirmation(bool island)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");
@@ -131,6 +130,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        [NUnit.Framework.Property("GankyilModel", "Mobile")]
         public void ReparentingAnIgnoredGroupUnderSwingInvalidatesAPreviouslyConfirmedFit()
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/Mobile/Jabulba.fbx");
@@ -159,6 +159,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        [NUnit.Framework.Property("GankyilModel", "PC")]
         public void AHiddenDetailBesideTheSwingStaysFixedWhenThePivotFollowsTheDrop()
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");
@@ -183,9 +184,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(swing.position, Is.EqualTo(start));
         }
 
-        [Test]
-        public void AdjustedGankyilRetainsThePreviewAfterBake([Values("PC", "Mobile")] string model,
-            [Values("Width", "Depth", "Rise", "All")] string adjustment)
+        [TestCaseSource(nameof(AdjustedGankyilModels))]
+        public void AdjustedGankyilRetainsThePreviewAfterBake(string model, string adjustment)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
             if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");

@@ -35,10 +35,29 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 .Where(path => path.Contains(sceneId));
         }
 
+        static IEnumerable<TestCaseData> GankyilModels =>
+            from model in new[] { "PC", "Mobile" }
+            select new TestCaseData(model).SetProperty("GankyilModel", model);
+
+        static IEnumerable<TestCaseData> AdjustedGankyilModels =>
+            from model in new[] { "PC", "Mobile" }
+            from adjustment in new[] { "Width", "Depth", "Rise", "All" }
+            select new TestCaseData(model, adjustment).SetProperty("GankyilModel", model);
+
         [SetUp]
         public void SetUp()
         {
+            scene = default;
+            folder = null;
+            window = null;
             keepSceneForRestart = false;
+            restartRecord = null;
+            generatedIds.Clear();
+            // Skip optional model cases before creating scene and prefab assets.
+            var model = TestContext.CurrentContext.Test.Properties.Get("GankyilModel") as string;
+            if (model is "PC" or "Mobile" &&
+                !AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx"))
+                Assert.Ignore($"Install the split Gankyil {model} fixture.");
             previous = SceneManager.GetActiveScene();
             if (previous.path == "" && !Application.isBatchMode) Assert.Ignore("Save your scene before running bake tests.");
             scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,
@@ -81,18 +100,33 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void TearDown()
         {
             Object.DestroyImmediate(window);
-            if (previous.isLoaded) SceneManager.SetActiveScene(previous);
-            else EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            EditorSceneManager.CloseScene(scene, true);
-            if (keepSceneForRestart) return;
-            foreach (var path in FixtureHistories().ToArray()) AssetDatabase.DeleteAsset(path);
+            if (scene.isLoaded)
+            {
+                if (previous.isLoaded) SceneManager.SetActiveScene(previous);
+                else EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+                EditorSceneManager.CloseScene(scene, true);
+            }
+            if (keepSceneForRestart || string.IsNullOrEmpty(folder)) return;
+            DeleteFixture();
+            if (restartRecord != null)
+            {
+                System.IO.File.Delete(restartRecord);
+                Assert.That(System.IO.File.Exists(restartRecord), Is.False);
+            }
+        }
+
+        void DeleteFixture()
+        {
+            foreach (var path in FixtureHistories().ToArray()) Assert.That(AssetDatabase.DeleteAsset(path), Is.True, path);
             foreach (var id in generatedIds)
             {
                 string path = AssetDatabase.GUIDToAssetPath(id);
-                if (!string.IsNullOrEmpty(path)) AssetDatabase.DeleteAsset(path);
+                // Unity can still resolve a deleted GUID to its old path.
+                if (System.IO.File.Exists(path) && AssetDatabase.AssetPathToGUID(path) == id)
+                    Assert.That(AssetDatabase.DeleteAsset(path), Is.True, path);
             }
             generatedIds.Clear();
-            AssetDatabase.DeleteAsset(folder);
+            Assert.That(AssetDatabase.DeleteAsset(folder), Is.True, folder);
         }
 
         [Test]
