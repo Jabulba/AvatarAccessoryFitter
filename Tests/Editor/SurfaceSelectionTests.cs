@@ -253,5 +253,116 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(recovered.Selections[0].Pieces[1].Included, Is.False);
             Assert.That(recovered.Triangles, Has.Count.EqualTo(2));
         }
+
+        [Test]
+        public void ChangingTheStartingCornerKeepsAnExclusionButAnEquivalentCopyIsAmbiguous()
+        {
+            var shirt = Surface("Shirt", Chest, Collar);
+            Fitter.AddFittingSurface(shirt);
+            Fitter.SetSurfacePieceIncluded(0, 1, false);
+
+            var replacement = new Mesh
+            {
+                vertices = new[] { Chest, Chest + .1f * Vector3.right, Chest + .1f * Vector3.up,
+                    Collar, Collar + .1f * Vector3.right, Collar + .1f * Vector3.up,
+                    Collar, Collar + .1f * Vector3.right, Collar + .1f * Vector3.up },
+                triangles = new[] { 0, 1, 2, 4, 5, 3 }
+            };
+            created.Add(replacement);
+            shirt.GetComponent<MeshFilter>().sharedMesh = replacement;
+            var same = Fitter.CaptureFittingSurface();
+            Assert.That(same.HasUsableSurface, Is.True);
+            Assert.That(same.Triangles.Single().A, Is.EqualTo(Chest));
+
+            replacement.triangles = new[] { 0, 1, 2, 4, 5, 3, 6, 7, 8 };
+            var ambiguous = Fitter.CaptureFittingSurface();
+            Assert.That(ambiguous.HasUsableSurface, Is.False);
+            Assert.That(ambiguous.Selections[0].Unresolved.Single(), Does.Contain("ambiguous"));
+        }
+
+        [Test]
+        public void InterleavedCopiesOfAQuadRemainSeparatelySelectable()
+        {
+            var shirt = Surface("Shirt", Chest);
+            var quad = new[] { Collar, Collar + Vector3.right, Collar + Vector3.up, Collar + Vector3.one };
+            var mesh = new Mesh
+            {
+                vertices = quad.Concat(quad).ToArray(),
+                triangles = new[] { 0, 1, 2, 4, 5, 6, 2, 1, 3, 6, 5, 7 }
+            };
+            created.Add(mesh);
+            shirt.GetComponent<MeshFilter>().sharedMesh = mesh;
+            Fitter.AddFittingSurface(shirt);
+            Fitter.SetSurfacePieceIncluded(0, 0, false);
+            var preview = Fitter.CaptureFittingSurface();
+            Assert.That(preview.HasUsableSurface, Is.True);
+            Assert.That(preview.Selections.Single().Pieces, Has.Count.EqualTo(2));
+            Assert.That(preview.Triangles, Has.Count.EqualTo(2));
+        }
+
+        SkinnedMeshRenderer SkinnedSurface(Vector3[] positions, bool separateBones, Vector3[] deltas = null)
+        {
+            var shirt = new GameObject("Skinned shirt").AddComponent<SkinnedMeshRenderer>();
+            created.Add(shirt.gameObject);
+            var collar = new GameObject("Collar bone").transform;
+            collar.SetParent(shirt.transform, false);
+            var fixedWeight = new BoneWeight { boneIndex0 = 0, weight0 = 1 };
+            var movingWeight = new BoneWeight { boneIndex0 = separateBones ? 1 : 0, weight0 = 1 };
+            var mesh = new Mesh
+            {
+                vertices = positions,
+                triangles = new[] { 0, 1, 2, 3, 4, 5 },
+                bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity },
+                boneWeights = new[] { fixedWeight, fixedWeight, fixedWeight, movingWeight, movingWeight, movingWeight }
+            };
+            created.Add(mesh);
+            if (deltas != null)
+                mesh.AddBlendShapeFrame("Raise collar", 100, deltas, null, null);
+            shirt.sharedMesh = mesh;
+            shirt.rootBone = shirt.transform;
+            shirt.bones = new[] { shirt.transform, collar };
+            return shirt;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SeparatelyMovingPiecesSharingAnEdgeAtRestStayIndependent(bool useBones)
+        {
+            var a = Collar;
+            var b = a + .1f * Vector3.right;
+            var c = a + .1f * Vector3.up;
+            var d = b + .1f * Vector3.up;
+            var lift = .02f * Vector3.forward;
+            var shirt = SkinnedSurface(new[] { a, b, c, c, b, d }, useBones, useBones ? null
+                : new[] { Vector3.zero, Vector3.zero, Vector3.zero, lift, lift, lift });
+            shirt.sharedMesh.UploadMeshData(true);
+            Fitter.AddFittingSurface(shirt.gameObject);
+            Assert.That(Fitter.CaptureFittingSurface().Selections[0].Pieces, Has.Count.EqualTo(2));
+            Fitter.SetSurfacePieceIncluded(0, 1, false);
+
+            if (useBones) shirt.bones[1].localPosition = lift;
+            else shirt.SetBlendShapeWeight(0, 100);
+            var raised = Fitter.CaptureFittingSurface();
+            Assert.That(raised.HasUsableSurface, Is.True);
+            Assert.That(raised.Triangles.Single().A.z, Is.EqualTo(.06f).Within(.00001f));
+            Assert.That(raised.Selections[0].Pieces[1].Bounds.center.z, Is.EqualTo(.08f).Within(.00001f));
+        }
+
+        [Test]
+        public void ReorderingCoincidentPiecesPreservesTheExclusionOnTheMovingCollar()
+        {
+            var patch = new[] { Collar, Collar + .1f * Vector3.right, Collar + .1f * Vector3.up };
+            var shirt = SkinnedSurface(patch.Concat(patch).ToArray(), true);
+            shirt.bones[1].localPosition = .02f * Vector3.forward;
+            Fitter.AddFittingSurface(shirt.gameObject);
+            Fitter.SetSurfacePieceIncluded(0, 1, false);
+            Assert.That(Fitter.CaptureFittingSurface().Triangles.Single().A.z, Is.EqualTo(.06f).Within(.00001f));
+
+            shirt.sharedMesh.triangles = new[] { 3, 4, 5, 0, 1, 2 };
+            var reordered = Fitter.CaptureFittingSurface();
+            Assert.That(reordered.HasUsableSurface, Is.True);
+            Assert.That(reordered.Triangles.Single().A.z, Is.EqualTo(.06f).Within(.00001f));
+            Assert.That(reordered.Selections[0].Pieces[0].Included, Is.False);
+        }
     }
 }

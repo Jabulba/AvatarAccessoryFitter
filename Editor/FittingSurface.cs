@@ -28,6 +28,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal int ChoiceIndex = -1;
         internal Mesh SourceMesh;
         internal Hash128 Signature;
+        internal Hash128 SourceIdentity;
         internal readonly List<FittingSurfaceTriangle> Faces = new();
         public bool Included { get; internal set; }
         public Bounds Bounds
@@ -182,14 +183,31 @@ namespace Jabulba.AvatarAccessoryFitter
                     signature.Append(submesh.baseVertex);
                     signature.Append((int)submesh.topology);
                 }
+                if (snapshot)
+                {
+                    signature.Append(mesh.GetInstanceID());
+                    signature.Append(EditorUtility.GetDirtyCount(mesh));
+                    signature.Append(mesh.blendShapeCount);
+                    var weights = mesh.GetAllBoneWeights();
+                    if (weights.Length != 0)
+                    {
+                        signature.Append(mesh.GetBonesPerVertex());
+                        signature.Append(weights);
+                    }
+                }
                 if (topology == null || signature != previousSignature)
                 {
-                    topology = ReadTopology(source, rest);
+                    topology = ReadTopology(source, rest, snapshot ? Deformation(mesh) : null);
                     previousSignature = signature;
                 }
                 foreach (var island in topology)
                 {
-                    var piece = new FittingSurfacePiece { SourceMesh = mesh, Signature = island.Signature };
+                    var piece = new FittingSurfacePiece
+                    {
+                        SourceMesh = mesh,
+                        Signature = island.Signature,
+                        SourceIdentity = island.SourceIdentity
+                    };
                     piece.Faces.Capacity = island.Faces.Count;
                     foreach (var (a, b, c) in island.Faces)
                         AppendTriangle(posed, a, b, c, mirrored, piece.Faces);
@@ -208,9 +226,41 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             internal readonly List<(int, int, int)> Faces = new();
             internal Hash128 Signature;
+            internal Hash128 SourceIdentity;
         }
 
-        static List<Island> ReadTopology(Mesh.MeshData mesh, NativeArray<Vector3> rest)
+        // A seam is continuous only if both copies move together in every pose.
+        static Hash128[] Deformation(Mesh mesh)
+        {
+            var motion = new Hash128[mesh.vertexCount];
+            var counts = mesh.GetBonesPerVertex();
+            var weights = mesh.GetAllBoneWeights();
+            int offset = 0;
+            for (int i = 0; i < counts.Length; i++)
+            {
+                if (counts[i] > 0) motion[i].Append(weights, offset, counts[i]);
+                offset += counts[i];
+            }
+            if (mesh.blendShapeCount == 0) return motion;
+            var deltas = new Vector3[mesh.vertexCount];
+            for (int shape = 0; shape < mesh.blendShapeCount; shape++)
+            {
+                for (int frame = 0; frame < mesh.GetBlendShapeFrameCount(shape); frame++)
+                {
+                    mesh.GetBlendShapeFrameVertices(shape, frame, deltas, null, null);
+                    for (int i = 0; i < motion.Length; i++)
+                    {
+                        if (deltas[i].Equals(Vector3.zero)) continue;
+                        motion[i].Append(shape);
+                        motion[i].Append(frame);
+                        motion[i].Append(ref deltas[i]);
+                    }
+                }
+            }
+            return motion;
+        }
+
+        static List<Island> ReadTopology(Mesh.MeshData mesh, NativeArray<Vector3> rest, Hash128[] motion)
         {
             // A piece is connected by source indices, even across material slots.
             var parents = new int[mesh.vertexCount];
@@ -253,20 +303,28 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
 
-            // Reconnect UV and normal splits across an oppositely wound shared edge.
-            // Keep coincident copies with the same winding distinct.
-            var edges = new Dictionary<(Vector3, Vector3), int>();
-            void JoinSeam(int a, int b)
+            // Only a unique pair of opposite boundary edges can close a UV or normal seam.
+            // Count all occurrences first so coincident copies cannot join along a shared diagonal.
+            var edges = new Dictionary<(Vector3, Vector3), (int a, int b)>();
+            void CountEdge(int a, int b)
             {
-                if (edges.Remove((rest[b], rest[a]), out int other)) parents[Root(a)] = Root(other);
-                else edges[(rest[a], rest[b])] = a;
+                var key = (rest[a], rest[b]);
+                if (!edges.TryAdd(key, (a, b))) edges[key] = (-1, -1);
             }
             foreach (var (a, b, c) in faces)
             {
-                JoinSeam(a, b);
-                JoinSeam(b, c);
-                JoinSeam(c, a);
+                CountEdge(a, b);
+                CountEdge(b, c);
+                CountEdge(c, a);
             }
+            foreach (var (a, b) in edges.Values)
+            {
+                if (a < 0 || ComparePosition(rest[a], rest[b]) >= 0) continue;
+                if (!edges.TryGetValue((rest[b], rest[a]), out var other) || other.a < 0) continue;
+                if (motion != null && (motion[a] != motion[other.b] || motion[b] != motion[other.a])) continue;
+                parents[Root(a)] = Root(other.a);
+            }
+
             var islands = new List<Island>();
             var byRoot = new Dictionary<int, Island>();
             foreach (var (a, b, c) in faces)
@@ -281,18 +339,47 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             // Hash rest geometry independently of vertex numbers and triangle order.
             var shape = new List<Hash128>();
+            var vertices = new List<int>();
             foreach (var island in islands)
             {
                 shape.Clear();
+                vertices.Clear();
                 foreach (var (a, b, c) in island.Faces)
                 {
-                    var face = new Matrix4x4(rest[a], rest[b], rest[c], Vector4.zero);
-                    shape.Add(Hash128.Compute(ref face));
+                    shape.Add(FaceSignature(rest[a], rest[b], rest[c]));
+                    vertices.Add(a);
+                    vertices.Add(b);
+                    vertices.Add(c);
                 }
                 shape.Sort();
                 island.Signature = Hash128.Compute(shape);
+
+                // Identical shapes on the same mesh can still use different vertices and bones.
+                vertices.Sort();
+                island.SourceIdentity = Hash128.Compute(vertices);
+                if (motion != null)
+                    foreach (int vertex in vertices)
+                        island.SourceIdentity.Append(ref motion[vertex]);
             }
             return islands;
+        }
+
+        static int ComparePosition(Vector3 a, Vector3 b)
+        {
+            int order = a.x.CompareTo(b.x);
+            if (order == 0) order = a.y.CompareTo(b.y);
+            return order == 0 ? a.z.CompareTo(b.z) : order;
+        }
+
+        static Hash128 FaceSignature(Vector3 a, Vector3 b, Vector3 c)
+        {
+            // Rotate to a consistent starting corner without reversing the winding.
+            if (ComparePosition(b, a) < 0 && ComparePosition(b, c) <= 0) (a, b, c) = (b, c, a);
+            else if (ComparePosition(c, a) < 0) (a, b, c) = (c, a, b);
+            var signature = Hash128.Compute(ref a);
+            signature.Append(ref b);
+            signature.Append(ref c);
+            return signature;
         }
 
         static void AppendTriangle(Vector3[] vertices, int a, int b, int c, bool mirrored,

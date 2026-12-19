@@ -13,6 +13,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             [SerializeField] Hash128 signature;
             [SerializeField] Mesh sourceMesh;
+            [SerializeField] Hash128 sourceIdentity;
             [SerializeField] int index;
             [SerializeField] int duplicates;
 
@@ -21,6 +22,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 this.index = index;
                 sourceMesh = pieces[index].SourceMesh;
                 signature = pieces[index].Signature;
+                sourceIdentity = pieces[index].SourceIdentity;
                 duplicates = pieces.Count(piece => piece.Signature == signature);
             }
 
@@ -33,10 +35,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (matches.Count > 1 || duplicates > 1)
                 {
                     // An explicit pick among identical pieces is valid only on that same mesh.
-                    if (matches.Count != duplicates || match.SourceMesh != sourceMesh ||
-                        index >= pieces.Count || pieces[index].Signature != signature)
-                        return label + " is ambiguous.";
-                    match = pieces[index];
+                    match = matches.Find(piece => piece.SourceMesh == sourceMesh &&
+                        piece.SourceIdentity == sourceIdentity);
+                    if (matches.Count != duplicates || match == null) return label + " is ambiguous.";
                 }
                 if (match.ChoiceIndex >= 0) return label + " is ambiguous.";
                 if (match.Faces.Count == 0) return label + " is unusable in this pose.";
