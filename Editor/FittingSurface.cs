@@ -90,18 +90,47 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static string Append(GameObject source, List<FittingSurfaceTriangle> triangles)
         {
             if (!source) return "The selected mesh is missing. Replace or remove it.";
-            if (!source.TryGetComponent<MeshRenderer>(out _) || !source.TryGetComponent(out MeshFilter filter))
-                return "Select a scene object with a static mesh, or remove this choice.";
-            if (!filter.sharedMesh) return "Assign a mesh to the Mesh Filter, replace this choice, or remove it.";
 
-            var transform = filter.transform.localToWorldMatrix;
+            var transform = source.transform.localToWorldMatrix;
             float determinant = transform.determinant;
             if (determinant == 0 || !float.IsFinite(determinant))
                 return "Give the mesh and its parents finite, nonzero scale, or remove this choice.";
 
+            bool mirrored = determinant < 0;
+            if (source.TryGetComponent<SkinnedMeshRenderer>(out var skinned))
+                return AppendSkinnedMesh(skinned, transform, mirrored, triangles);
+            if (!source.TryGetComponent<MeshRenderer>(out _) || !source.TryGetComponent(out MeshFilter filter))
+                return "Select a scene object with a static or skinned mesh, or remove this choice.";
+            if (!filter.sharedMesh) return "Assign a mesh to the Mesh Filter, replace this choice, or remove it.";
+
+            return AppendMesh(filter.sharedMesh, transform, mirrored, triangles);
+        }
+
+        static string AppendSkinnedMesh(SkinnedMeshRenderer renderer, Matrix4x4 transform, bool mirrored,
+            List<FittingSurfaceTriangle> triangles)
+        {
+            if (!renderer.sharedMesh)
+                return "Assign a mesh to the Skinned Mesh Renderer, replace this choice, or remove it.";
+
+            var snapshot = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                // Scale compensation leaves renderer-local vertices. The full matrix applies scale once.
+                renderer.BakeMesh(snapshot, useScale: true);
+                return AppendMesh(snapshot, transform, mirrored, triangles);
+            }
+            finally
+            {
+                Object.DestroyImmediate(snapshot);
+            }
+        }
+
+        static string AppendMesh(Mesh mesh, Matrix4x4 transform, bool mirrored,
+            List<FittingSurfaceTriangle> triangles)
+        {
             int firstTriangle = triangles.Count;
-            using var data = MeshUtility.AcquireReadOnlyMeshData(filter.sharedMesh);
-            ReadTriangles(data[0], transform, determinant < 0, triangles);
+            using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
+            ReadTriangles(data[0], transform, mirrored, triangles);
             return triangles.Count > firstTriangle ? null :
                 "The mesh has no usable triangles. Replace it with a surface mesh or remove it.";
         }
