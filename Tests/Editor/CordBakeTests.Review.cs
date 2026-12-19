@@ -58,8 +58,44 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(new SerializedObject(owner).FindProperty("m_Mesh").prefabOverride, Is.False);
             Assert.That(Fitter.FitVersions, Is.Empty);
             Assert.That(AssetDatabase.GetAllAssetPaths().Except(files).Where(path => path.EndsWith(".asset")), Is.Empty);
+            var measured = Fitter.ReviewBake();
+            Assert.That(measured.Failures, Has.Some.Contains("Cord clearance"));
+            Assert.That(window.BakeAnyway(_ => false), Is.Null);
+            Assert.That(owner.sharedMesh, Is.EqualTo(source));
+            Assert.That(pendant.position, Is.EqualTo(before));
             Undo.PerformUndo();
             Assert.That(Fitter.FrontDropMm, Is.Zero);
+            Assert.That(Fitter.ReviewBake().Failures, Is.Empty);
+            Undo.PerformRedo();
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.ReviewBake().Failures, Is.EqualTo(measured.Failures));
+
+            // A changed saved choice can leave the automatic geometry identical.
+            Assert.That(window.BakeAnyway(_ =>
+            {
+                Fitter.SetClaspClearance(Fitter.RequestedClearanceMm);
+                return true;
+            }), Is.Null);
+            Assert.That(Fitter.ReviewBake().Failures, Is.Empty);
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(Bake(), Is.Null);
+            var failed = Fitter.ReviewBake().FailedChecks.Single(c => c.Part == "Cord" && c.Check == "clearance");
+            Assert.That(failed.MeasuredMm, Is.LessThan(0));
+            int prompts = 0;
+            foreach (int number in new[] { 1, 2 })
+            {
+                Assert.That(Bake(), Is.Null);
+                var saved = window.BakeAnyway(current =>
+                {
+                    prompts++;
+                    return current.Failures.Any(message => message.Contains("Cord clearance"));
+                });
+                Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+                generatedIds.Add(saved.MeshGuid);
+                Assert.That(saved.MeasuredClearanceMm, Is.EqualTo(failed.MeasuredMm).Within(.00001));
+                Assert.That(prompts, Is.EqualTo(number));
+                Assert.That(Fitter.FitVersions.Count, Is.EqualTo(number));
+            }
         }
 
         [TestCase(-1)]
