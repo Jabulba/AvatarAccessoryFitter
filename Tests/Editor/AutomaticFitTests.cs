@@ -42,6 +42,56 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(support);
         }
 
+        void PlaceTiltedCone(float x, float degrees, bool reverse = false)
+        {
+            // A narrow octagonal spike wraps the cord between two rings.
+            // Near its axis several facets tie for the nearest point.
+            loop.transform.position = new Vector3(2, 1.36f, .09f);
+            var center = new Vector3(x, 1.36f, .17f);
+            var rotation = Quaternion.AngleAxis(degrees, Vector3.right);
+            var vertices = new Vector3[9];
+            vertices[8] = center - rotation * Vector3.up * .002f;
+            var indices = new List<int>();
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = Mathf.PI * i / 4;
+                vertices[i] = center + rotation * new Vector3(.008f * Mathf.Cos(angle), .03f, .008f * Mathf.Sin(angle));
+                indices.Add(8);
+                int side = reverse ? 7 - i : i;
+                indices.Add(side);
+                indices.Add((side + 1) % 8);
+            }
+            support.vertices = vertices;
+            support.triangles = indices.ToArray();
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheBackOfTheCordIsOutsideTheTiltedTipRegardlessOfFaceOrder(bool reverse)
+        {
+            PlaceTiltedCone(2.00239563f, 15, reverse);
+            var fit = fitter.PreviewAutomaticFit();
+            // The cone is at the front of the 160 mm loop. The opposite
+            // span sees its convex tip, beyond every face projection.
+            Assert.That(fit.SectionClearance(48).MeasuredMm, Is.InRange(155, 162));
+            Assert.That(fit.Clearance.MeasuredMm, Is.InRange(-1, 0));
+        }
+
+        [Test]
+        public void CompetingSidesOfATiltedConeResolveTheOverlapBetweenRings()
+        {
+            const float x = 2.00134683f;
+            PlaceTiltedCone(x, -2);
+            var gap = fitter.PreviewAutomaticFit().Clearance;
+            // At the top of the 1.08 mm cord the cone's apothem is
+            // (2 + 1.08) * (8 / 32) * cos(22.5°) mm. Measuring along
+            // the sloping face normal gives about 0.69 mm of overlap.
+            Assert.That(gap.MeasuredMm, Is.InRange(-.70, -.68));
+            Assert.That(gap.OutsidePoint.x, Is.EqualTo(x).Within(.00001f));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ABentShirtCoversTheCloserSkinEvenWithinOneRenderer(bool shared)
@@ -532,6 +582,73 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
         }
 
+        [TestCase(4)]
+        [TestCase(96)]
+        public void AShoulderOnTheRimStillFitsEveryRealSection(int rings)
+        {
+            if (rings == 4)
+            {
+                Object.DestroyImmediate(tube);
+                loop.GetComponent<MeshFilter>().sharedMesh = tube = CordPathTests.PlainLoop(4, 8, .00108f);
+                var rotation = Quaternion.AngleAxis(45, Vector3.up);
+                tube.vertices = tube.vertices.Select(p => rotation * p).ToArray();
+                tube.triangles = tube.triangles.Where((_, i) => i / 48 != 1).ToArray();
+            }
+            else tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = Vector3.back * (rings == 4 ? .05657f : .08f);
+            clasp.transform.localScale = new Vector3(rings == 4 ? .116f : .024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            var path = fitter.CordPath;
+            if (rings == 96)
+            {
+                fitter.Mark(CordLandmark.RightShoulder, path[0]);
+                fitter.Mark(CordLandmark.Back, path[^1]);
+            }
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path.Count, Is.EqualTo(path.Count));
+            Assert.That(fit.Path.All(p => float.IsFinite(p.magnitude) && p.magnitude > .001f), Is.True);
+            Assert.That(Vector3.Distance(fit.Path[0], fit.Path[^1]),
+                Is.EqualTo(Vector3.Distance(path[0], path[^1])).Within(.0001f));
+        }
+
+        [Test]
+        public void ARearPatchInAnOffCenterClaspGapCannotSupportTheTube()
+        {
+            var center = fitter.CordPath[36];
+            tube.triangles = tube.triangles.Where((_, i) => i / 48 < 34 || i / 48 >= 38).ToArray();
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = center;
+            clasp.transform.localRotation = Quaternion.AngleAxis(135, Vector3.up);
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            body.transform.position = Vector3.forward;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var free = fitter.PreviewAutomaticFit();
+            // Looking towards the back, this patch projects strictly between
+            // the rims (x = 48.7 and 63.5 mm). Only the clasp spans it.
+            body.transform.position = Vector3.zero;
+            support.vertices = new[]
+            {
+                new Vector3(.055f, -.01f, -.1f), new Vector3(.055f, .01f, -.1f),
+                new Vector3(.058f, .01f, -.1f), new Vector3(.058f, -.01f, -.1f)
+            };
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path, Is.EqualTo(free.Path));
+            Assert.That(fit.Clasp.Vertices, Is.EqualTo(free.Clasp.Vertices));
+            Assert.That(Vector3.Distance(fit.Path[0], fit.Path[^1]), Is.EqualTo(.020884f).Within(.0001f));
+        }
+
         [Test]
         public void ASplitClaspCarriesEachRealRimWithItAndLeavesTheGapOpen()
         {
@@ -577,6 +694,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var adjacent = tilted.Path[1] - tilted.Path[^2];
             Assert.That(Vector3.Angle(adjacent, Vector3.right), Is.GreaterThan(.1f));
             Assert.That(Vector3.Angle(through, adjacent), Is.LessThan(.1f));
+            // The rear wall is at -65 mm. With a 1.08 mm tube radius
+            // and a 1 mm request, the midpoint belongs at -67.08 mm.
+            var origin = (open[0] + open[^1]) * .5f;
+            var destination = Vector3.back * .06708f;
+            var turn = Quaternion.FromToRotation(Vector3.right, adjacent);
+            Vector3 Intended(Vector3 point) => destination + turn * (point - origin);
+            var barrelSource = clasp.GetComponent<MeshFilter>().sharedMesh.vertices;
+            for (int i = 0; i < tilted.Clasp.Vertices.Count; i++)
+            {
+                var point = clasp.transform.TransformPoint(barrelSource[tilted.Clasp.SourceIndices[i]]);
+                Assert.That(Vector3.Distance(tilted.Clasp.Vertices[i], Intended(point)), Is.LessThanOrEqualTo(.0001f));
+            }
+            foreach (var rim in new[] { open[0], open[^1] })
+            {
+                var vertices = Enumerable.Range(0, tilted.Vertices.Count)
+                    .Where(i => Vector3.Distance(source[tilted.SourceIndices[i]], rim) < .002f).ToArray();
+                Assert.That(vertices.Length, Is.EqualTo(8));
+                foreach (int i in vertices)
+                    Assert.That(Vector3.Distance(tilted.Vertices[i], Intended(source[tilted.SourceIndices[i]])),
+                        Is.LessThanOrEqualTo(.0001f));
+            }
             Assert.That(fitter.CordPath, Is.EqualTo(open));
             Assert.That(fitter.PathConfirmed, Is.True);
 

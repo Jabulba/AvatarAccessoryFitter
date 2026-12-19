@@ -179,6 +179,7 @@ namespace Jabulba.AvatarAccessoryFitter
             readonly HashSet<Vector3> boundary = new();
             readonly HashSet<(Vector3, Vector3)> rim = new();
             readonly byte[] vertexCones;
+            readonly Dictionary<Vector3, Point> vertexNormals = new();
 
             sealed class Node
             {
@@ -222,6 +223,24 @@ namespace Jabulba.AvatarAccessoryFitter
                     rim.Add(edge);
                     boundary.Add(edge.Item1);
                     boundary.Add(edge.Item2);
+                }
+                // At a shared tip, incident faces tie for nearest even
+                // when their normals disagree on the sign. Weight each
+                // normal by its corner angle so splitting a face leaves
+                // the sign unchanged.
+                if (!Closed)
+                {
+                    foreach (var face in faces)
+                    for (int j = 0; j < 3; j++)
+                    {
+                        var vertex = face.Corner(j);
+                        if (boundary.Contains(vertex.World)) continue;
+                        var a = face.Corner((j + 1) % 3) - vertex;
+                        var b = face.Corner((j + 2) % 3) - vertex;
+                        var angle = Math.Atan2(Math.Sqrt(face.Normal.Squared), a.Dot(b));
+                        vertexNormals.TryGetValue(vertex.World, out var sum);
+                        vertexNormals[vertex.World] = sum + face.Unit * angle;
+                    }
                 }
                 // One cone per interior end of a crease. The nearest-face
                 // check below accounts for every other incident triangle.
@@ -350,7 +369,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     var nearest = gap.Outside.ProjectToSegment(a, b);
                     if ((nearest - gap.Surface).Squared != 0) continue;
                     if ((nearest - a).Squared == 0 || (nearest - b).Squared == 0)
-                        return !boundary.Contains(nearest.World) && offset.Dot(face.Normal) < 0;
+                        return vertexNormals.TryGetValue(nearest.World, out var normal) && offset.Dot(normal) < 0;
                     int adjacent = folds[3 * gap.Face + i] - 1;
                     return adjacent >= 0 && offset.Dot(face.Normal) < 0 &&
                         offset.Dot(faces[adjacent].Normal) < 0;
@@ -465,12 +484,12 @@ namespace Jabulba.AvatarAccessoryFitter
                 internal double Depth, Maximum;
                 internal Point Outside, Surface, Normal;
 
-                static int Behind(Span<Point> polygon, in Triangle part, in Triangle face)
+                static int Behind(Span<Point> polygon, in Triangle part, Point origin, Point normal)
                 {
                     polygon[0] = part.A;
                     polygon[1] = part.B;
                     polygon[2] = part.C;
-                    return Clip(polygon, 3, face.A, face.Normal * -1);
+                    return Clip(polygon, 3, origin, normal * -1);
                 }
 
                 internal void CheckFace(in Triangle part, in Triangle face, Layer layer)
@@ -479,7 +498,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     if ((face.A - part.A).Dot(n) <= Depth && (face.A - part.B).Dot(n) <= Depth &&
                         (face.A - part.C).Dot(n) <= Depth) return;
                     Span<Point> polygon = stackalloc Point[7];
-                    int count = Behind(polygon, part, face);
+                    int count = Behind(polygon, part, face.A, face.Normal);
                     for (int i = 0; i < 3 && count > 0; i++)
                     {
                         var start = face.Corner(i);
@@ -492,8 +511,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 internal void CheckVertex(in Triangle part, in Triangle face, int corner, Layer layer)
                 {
                     Span<Point> polygon = stackalloc Point[6];
-                    int count = Behind(polygon, part, face);
                     var vertex = face.Corner(corner);
+                    var normal = layer.Closed ? face.Normal : layer.vertexNormals[vertex.World];
+                    int count = Behind(polygon, part, vertex, normal);
                     count = Clip(polygon, count, vertex, vertex - face.Corner((corner + 1) % 3));
                     count = Clip(polygon, count, vertex, vertex - face.Corner((corner + 2) % 3));
                     if (count > 0) Deepest(polygon.Slice(0, count), face, layer);
@@ -505,7 +525,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     // cut the opposing face may be split across several
                     // triangles. The exposed index resolves those rivals.
                     Span<Point> polygon = stackalloc Point[9];
-                    int count = Behind(polygon, part, face);
+                    int count = Behind(polygon, part, face.A, face.Normal);
                     var a = face.Corner(edge);
                     var b = face.Corner((edge + 1) % 3);
                     count = Clip(polygon, count, a, b - a);
@@ -545,12 +565,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 // closest point is on a shared edge. Cut away only regions
                 // where a rival beats this bound throughout.
                 List<Point> region, retained;
+                HashSet<(double, double, double)> trimmed;
 
                 void Deepest(Span<Point> polygon, in Triangle face, Layer layer)
                 {
                     region ??= new List<Point>(12);
                     retained ??= new List<Point>(12);
                     region.Clear();
+                    trimmed?.Clear();
                     foreach (var p in polygon) region.Add(p);
 
                     while (region.Count > 0 && Depth < Maximum)
@@ -601,6 +623,13 @@ namespace Jabulba.AvatarAccessoryFitter
                         }
                         if (!Closer(a, origin, n, rival)) return;
 
+                        // At a medial tie two successive cuts can round
+                        // back to each other's discarded corner. Its true
+                        // nearest distance was already considered. Keep
+                        // refining the remaining corners without reusing it.
+                        trimmed ??= new HashSet<(double, double, double)>();
+                        trimmed.Add((a[0], a[1], a[2]));
+
                         // The rival wins on a convex set. Remove one whole
                         // contiguous run of dominated corners, replacing it
                         // with the chord between its two transition points.
@@ -618,13 +647,15 @@ namespace Jabulba.AvatarAccessoryFitter
                         var last = Bisect(region[(prev + 1) % size], region[prev], origin, n, rival);
                         var first = Bisect(region[(next + size - 1) % size], region[next], origin, n, rival);
                         retained.Clear();
-                        if ((first - region[next]).Squared != 0) retained.Add(first);
+                        if ((first - region[next]).Squared != 0 &&
+                            !trimmed.Contains((first[0], first[1], first[2]))) retained.Add(first);
                         for (int i = next; ; i = (i + 1) % size)
                         {
                             retained.Add(region[i]);
                             if (i == prev) break;
                         }
-                        if ((last - region[prev]).Squared != 0) retained.Add(last);
+                        if ((last - region[prev]).Squared != 0 &&
+                            !trimmed.Contains((last[0], last[1], last[2]))) retained.Add(last);
                         (region, retained) = (retained, region);
                     }
                 }

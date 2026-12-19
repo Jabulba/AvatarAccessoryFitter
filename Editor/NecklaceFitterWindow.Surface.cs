@@ -34,7 +34,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var surface = fitter.CaptureFittingSurface();
                 displayedSurfaceChoices = surface.Selections;
                 hasSurface = surface.HasUsableSurface;
-                displayedFit = showAutomaticFit ? fitter.PreviewAutomaticFit(surface) : null;
+                displayedFit = showAutomaticFit ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(surface)) : null;
             }
             if (displayedSurfaceChoices.Count == 0)
                 EditorGUILayout.HelpBox("Select the fitting mesh in the Scene view or Hierarchy and add it.",
@@ -138,9 +138,8 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        void DrawFittingSurface()
+        void DrawFittingSurface(FittingSurfacePreview preview)
         {
-            var preview = fitter.CaptureFittingSurface();
             var triangles = preview.Triangles;
             if (inspectedSurface)
                 foreach (var selected in preview.Selections)
@@ -156,8 +155,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             if (fittingSurfaceLines.Length != triangles.Count * 6)
                 fittingSurfaceLines = new Vector3[triangles.Count * 6];
-            if (triangles.Count == 0) return;
-
             for (int i = 0; i < triangles.Count; i++)
             {
                 var triangle = triangles[i];
@@ -174,8 +171,7 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 using var drawing = new Handles.DrawingScope(new Color(.35f, 1f, .65f, .4f), Matrix4x4.identity);
-                Handles.DrawLines(fittingSurfaceLines);
-                if (showAutomaticFit) DrawAutomaticFit(preview);
+                if (fittingSurfaceLines.Length > 0) Handles.DrawLines(fittingSurfaceLines);
             }
             finally
             {

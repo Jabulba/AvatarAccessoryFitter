@@ -101,7 +101,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
             Assert.That(clasp.Clearance.MeasuredMm, Is.EqualTo((wall.z - clasp.Vertices.Max(p => p.z)) * 1000).Within(.0001));
             Assert.That(clasp.Clearance.RequestedMm, Is.EqualTo(1));
-            Assert.That(fit.SectionClearance(ringCount / 2).MeasuredMm, Is.GreaterThan(clasp.Clearance.MeasuredMm));
+            var fitted = BySourceIndex(fit);
+            for (int ring = ringCount / 2 - 1; ring <= ringCount / 2 + 1; ring++)
+            {
+                var center = fitter.CordPath[ring];
+                var indices = tube.Where(i => Vector3.Distance(sourceVertices[i], center) < .004f).ToArray();
+                Assert.That(indices.Select(i => sourceVertices[i]).Distinct().Count(), Is.EqualTo(sides));
+                foreach (int i in indices)
+                foreach (int j in indices)
+                    Assert.That(Vector3.Distance(fitted[i], fitted[j]),
+                        Is.EqualTo(Vector3.Distance(sourceVertices[i], sourceVertices[j])).Within(ThicknessTolerance));
+
+                if (ring != ringCount / 2) continue;
+                // The wall is parallel to the barrel axis. After translating
+                // this ring, its greatest z is its nearest point to the wall.
+                float nearest = indices.Max(i => sourceVertices[i].z) + (destination.z - back.z);
+                Assert.That(fit.SectionClearance(ring).MeasuredMm, Is.EqualTo((wall.z - nearest) * 1000).Within(.0001));
+            }
             AssertOriginalSetup();
         }
 
@@ -159,6 +175,67 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(Vector3.Distance(reading.SurfacePoint, patch), Is.LessThan(.000071f));
                 Assert.That(Vector3.Distance(reading.SurfacePoint - reading.OutsidePoint, normal * (gapMm / 1000)),
                     Is.LessThan(PositionTolerance));
+            }
+        }
+
+        [Test]
+        public void ABlendShapePoseChangeRetainsAShoulderLift()
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1), new Vector3(1, -.5f, 1),
+                new Vector3(1, -.5f, -1));
+            ConfirmFit();
+            var shoulder = CordLandmark.RightShoulder;
+            fitter.SetShoulderLift(shoulder, .3f);
+            var initial = fitter.PreviewAutomaticFit();
+
+            renderer.SetBlendShapeWeight(blendShapes[0], 30);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var posed = fitter.PreviewAutomaticFit();
+            Assert.That(posed.Vertices, Is.Not.EqualTo(initial.Vertices));
+            Assert.That(fitter.ShoulderLiftMm(shoulder), Is.EqualTo(.3f));
+            var mark = fitter.Landmark(shoulder).Value;
+            var path = fitter.CordPath;
+            int section = Enumerable.Range(0, path.Count).OrderBy(i => (path[i] - mark).sqrMagnitude).First();
+            Assert.That(fitter.PreviewEditedFit().Path[section].y,
+                Is.EqualTo(posed.Path[section].y + .0003f).Within(.00001f));
+        }
+
+        [Test]
+        public void EachShoulderLiftsAndResetsWithoutMovingTheOppositeShoulderOrAttachment()
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1), new Vector3(1, -.5f, 1),
+                new Vector3(1, -.5f, -1));
+            ConfirmFit();
+            var baseline = fitter.PreviewAutomaticFit();
+            var posedPath = fitter.CordPath;
+            var front = fitter.Landmark(CordLandmark.Front).Value;
+            foreach (var shoulder in new[] { CordLandmark.LeftShoulder, CordLandmark.RightShoulder })
+            {
+                var mark = fitter.Landmark(shoulder).Value;
+                var opposite = fitter.Landmark(shoulder == CordLandmark.LeftShoulder
+                    ? CordLandmark.RightShoulder : CordLandmark.LeftShoulder).Value;
+                int index = Enumerable.Range(0, posedPath.Count).OrderBy(i => (posedPath[i] - mark).sqrMagnitude).First();
+                fitter.SetShoulderLift(shoulder, .3f);
+                var edited = fitter.PreviewEditedFit();
+                var expected = baseline.Path[index] + Vector3.up * .0003f;
+                Assert.That(Vector3.Distance(edited.Path[index], expected), Is.LessThan(.00001f));
+                AssertRingMotion(mark, Vector3.up * .0003f);
+                AssertRingMotion(front, Vector3.zero);
+                AssertRingMotion(opposite, Vector3.zero);
+                AssertOriginalSetup();
+                fitter.SetShoulderLift(shoulder, 0);
+                Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(baseline.Vertices));
+
+                void AssertRingMotion(Vector3 center, Vector3 displacement)
+                {
+                    var indices = Enumerable.Range(0, baseline.SourceIndices.Count)
+                        .Where(i => Vector3.Distance(sourceVertices[baseline.SourceIndices[i]], center) < .004f)
+                        .ToArray();
+                    Assert.That(indices.Length, Is.GreaterThanOrEqualTo(sides));
+                    foreach (int vertex in indices)
+                        Assert.That(Vector3.Distance(edited.Vertices[vertex], baseline.Vertices[vertex] + displacement),
+                            Is.LessThanOrEqualTo(ThicknessTolerance));
+                }
             }
         }
 

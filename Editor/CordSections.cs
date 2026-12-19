@@ -7,7 +7,12 @@ namespace Jabulba.AvatarAccessoryFitter
     internal sealed class CordSections
     {
         readonly bool open;
+        readonly int[] startRim, endRim;
+        internal int[] Rim(int index) => !open ? null :
+            index == 0 ? startRim : index == path.Length - 1 ? endRim : null;
+
         readonly Vector3[] path;
+        internal Vector3[] SourcePath => path;
         readonly Vector3[] tangents;
         readonly (int a, int b, float t)[] positions;
         readonly Vector3[] offsets;
@@ -22,10 +27,12 @@ namespace Jabulba.AvatarAccessoryFitter
             return ((curve[i] - previous).normalized + (next - curve[i]).normalized).normalized;
         }
 
-        internal CordSections(Vector3[] path, Vector3[] vertices, Vector3[] sectionCenters, bool open)
+        internal CordSections(Vector3[] path, Vector3[] vertices, Vector3[] sectionCenters, CordGeometry geometry)
         {
             this.path = path;
-            this.open = open;
+            open = geometry.OpenTube;
+            startRim = geometry.StartRim;
+            endRim = geometry.EndRim;
             tangents = new Vector3[path.Length];
             for (int i = 0; i < path.Length; i++) tangents[i] = Tangent(path, i, open);
             Radii = new float[path.Length];

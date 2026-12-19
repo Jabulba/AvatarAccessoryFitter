@@ -32,13 +32,16 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             var boundary = edges.Where(pair => pair.Value == 1).Select(pair => pair.Key).ToList();
             var rims = new List<HashSet<int>>();
+            var contours = new List<int[]>();
             while (boundary.Count != 0)
             {
                 var rim = new HashSet<int>();
+                var contour = new List<int>();
                 int start = boundary[0].Item1, current = start;
                 do
                 {
                     if (!rim.Add(current)) return System.Array.Empty<Vector3>();
+                    contour.Add(current);
                     int i = boundary.FindIndex(edge => edge.Item1 == current || edge.Item2 == current);
                     if (i < 0) return System.Array.Empty<Vector3>();
                     var (a, b) = boundary[i];
@@ -47,6 +50,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 } while (current != start);
                 if (rim.Count < 3 || rims.Any(set => set.Overlaps(rim))) return System.Array.Empty<Vector3>();
                 rims.Add(rim);
+                contours.Add(contour.ToArray());
             }
             if (rims.Count != 2) return System.Array.Empty<Vector3>();
 
@@ -76,7 +80,10 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 (first, last) = (last, first);
                 rims.Reverse();
+                contours.Reverse();
             }
+            geometry.StartRim = contours[0];
+            geometry.EndRim = contours[1];
             geometry.Start = first;
             geometry.End = last;
             geometry.StartDiameter = 2 * rims[0].Max(i => Vector3.Distance(vertices[i], first));
