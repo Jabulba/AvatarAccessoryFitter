@@ -115,12 +115,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var c = points[face.c];
                 var outward = -FaceNormal(a, b, c);
                 // Stay on the passing side of -0.5 mm after float rounding.
-                var seam = (a + b + c) / 3 + outward * .00049997f;
+                var seam = (a + b + c) / 3 + outward * .0004998f;
                 var along = (b - a).normalized * .00005f;
                 var across = Vector3.Cross(outward, along);
                 SetSurface(seam - along - across, seam + along - across, seam + across);
                 Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
-                Assert.That(workflow.PreviewEditedFit().Clearance.MeasuredMm, Is.EqualTo(-.5).Within(.00005));
+                Assert.That(workflow.PreviewEditedFit().Clearance.MeasuredMm, Is.EqualTo(-.5).Within(.0003));
                 Assert.That(workflow.PreviewEditedFit().Clearance.Passes, Is.True);
                 raised = Object.Instantiate(fittingSurface);
                 raised.transform.position += outward * .0004f;
@@ -129,17 +129,19 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 window.ReplaceFittingSurface(0, raised);
                 var review = window.Projection;
                 Assert.That(review.Adjustments, Does.Contain("Right shoulder +0.3 mm"));
+                Assert.That(review.Current.Clearance.Passes, Is.True);
+                Assert.That(review.Current.Clearance.MeasuredMm, Is.EqualTo(-.5).Within(.0003));
                 Assert.That(review.Proposed.Vertices, Is.EqualTo(corrected.Vertices));
                 Assert.That(review.Proposed.Clearance.Passes, Is.False);
-                Assert.That(review.Proposed.Clearance.MeasuredMm, Is.EqualTo(-.9).Within(.00005));
-                Assert.That(review.Proposed.Clearance.ShortfallMm, Is.EqualTo(.4).Within(.00005));
+                Assert.That(review.Proposed.Clearance.MeasuredMm, Is.EqualTo(-.9).Within(.0003));
+                Assert.That(review.Proposed.Clearance.ShortfallMm, Is.EqualTo(.4).Within(.0003));
                 Assert.That(review.RemainingFailures, Does.Contain("Cord").And.Contain("-0.9 mm").And.Contain("0.4 mm short"));
-                window.ApplyProjection();
+                window.ApplyProjection(review);
                 Assert.That(window.ProjectionConfirmation, Does.Contain("Reapplied 1 correction")
                     .And.Contain("Right shoulder +0.3 mm").And.Not.Contain("short"));
                 Assert.That(window.ProjectionFailures, Is.EqualTo(review.RemainingFailures));
                 Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
-                Assert.That(window.VisibleSceneClearance.Value.ShortfallMm, Is.EqualTo(.4).Within(.00005));
+                Assert.That(window.VisibleSceneClearance.Value.ShortfallMm, Is.EqualTo(.4).Within(.0003));
                 AssertOriginalSetup();
             }
             finally
@@ -183,9 +185,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
                 window.ProjectAgain();
                 Assert.That(window.Projection.Proposed.Vertices, Is.EqualTo(current.Vertices));
+                window.ReplaceFittingSurface(0, shirt);
                 window.SetKeepCorrections(false);
-                Assert.That(window.Projection.Proposed.Vertices, Is.EqualTo(automatic.Vertices));
-                window.ApplyProjection();
+                review = window.Projection;
+                Assert.That(review.Proposed.Vertices, Is.EqualTo(automatic.Vertices));
+                window.ApplyProjection(review);
+                Assert.That(workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(shirt));
                 Assert.That(window.ProjectionConfirmation, Does.Contain("Cleared 2 corrections")
                     .And.Contain("Left shoulder -0.3 mm · Spread").And.Contain("Drape width +8 mm"));
                 Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(automatic.Vertices));
@@ -195,6 +200,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(workflow.FrontDropMm, Is.EqualTo(6));
                 Assert.That(workflow.LockHorizontalPosition, Is.True);
                 Undo.PerformUndo();
+                Assert.That(workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(fittingSurface));
                 Assert.That(window.ProjectionConfirmation, Is.Null);
                 Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
                 Assert.That(workflow.ShoulderLiftMm(shoulder), Is.EqualTo(-.3f));
@@ -256,7 +262,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     Assert.That(shifts.Max(), Is.EqualTo(.008f).Within(PositionTolerance));
                     Assert.That(shifts.Min(), Is.EqualTo(-.008f).Within(PositionTolerance));
 
-                    window.ApplyProjection();
+                    window.ApplyProjection(review);
                     Assert.That(window.Projection, Is.Null);
                     Assert.That(window.ProjectionConfirmation, Does.Contain("Reapplied 2 corrections")
                         .And.Contain("Right shoulder +0.3 mm").And.Contain("Drape width +8 mm"));

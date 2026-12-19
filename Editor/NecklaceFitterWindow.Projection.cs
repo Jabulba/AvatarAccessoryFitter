@@ -89,7 +89,7 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitterWindow
     {
         NecklaceFitter proposedSurfaces;
-        ProjectionReview projection;
+        ProjectionReview projection, displayedProjection;
         bool keepCorrections;
         CordFitPreview appliedFit;
         string projectionConfirmation, projectionFailures;
@@ -127,9 +127,8 @@ namespace Jabulba.AvatarAccessoryFitter
             return projection;
         }
 
-        public void ApplyProjection()
+        public void ApplyProjection(ProjectionReview reviewed)
         {
-            var reviewed = projection;
             if (reviewed == null || reviewed != Projection) return;
             fitter.ApplyProjection(proposedSurfaces, keepCorrections);
             appliedFit = fitter.PreviewEditedFit();
@@ -146,6 +145,9 @@ namespace Jabulba.AvatarAccessoryFitter
             SetKeepCorrections(GUILayout.Toolbar(keepCorrections ? 0 : 1,
                 new[] { "Keep corrections", "Clear corrections" }) == 0);
             var review = Projection;
+            // Layout, Scene view and mouse input can all recalculate the fit.
+            // Only a repaint shows the creator the new proposal.
+            if (Event.current.type == EventType.Repaint) displayedProjection = review;
             if (review == null)
             {
                 EditorGUILayout.HelpBox("Check the confirmed path and both fitting surfaces.", MessageType.Warning);
@@ -159,7 +161,7 @@ namespace Jabulba.AvatarAccessoryFitter
             DrawRemainingFailures(review.RemainingFailures);
             using var row = new EditorGUILayout.HorizontalScope();
             if (GUILayout.Button("Cancel")) CancelProjection();
-            if (GUILayout.Button(review.ActionLabel)) ApplyProjection();
+            if (GUILayout.Button(review.ActionLabel)) ApplyProjection(displayedProjection);
         }
 
         static void DrawRemainingFailures(string failures)
@@ -172,6 +174,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (proposedSurfaces) DestroyImmediate(proposedSurfaces);
             proposedSurfaces = null;
+            displayedProjection = null;
             displayedSurfaceChoices = null;
             projection = null;
             Refresh();
