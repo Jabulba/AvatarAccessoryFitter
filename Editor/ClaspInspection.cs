@@ -103,7 +103,9 @@ namespace Jabulba.AvatarAccessoryFitter
         bool ConnectsCordEnds(NecklacePiece piece)
         {
             if (!geometry.OpenTube || piece == null) return false;
-            var matrix = piece.Renderer.transform.worldToLocalMatrix * cord.transform.localToWorldMatrix;
+            var source = piece.Role == PieceRole.Clasp ? ClaspSource(piece) :
+                Matrix4x4.Translate(-BakedPendantOffset()) * piece.Renderer.transform.localToWorldMatrix;
+            var matrix = source.inverse * cord.transform.localToWorldMatrix;
             return piece.Connects(matrix.MultiplyPoint3x4(geometry.Start), matrix.MultiplyPoint3x4(geometry.End));
         }
 
