@@ -88,17 +88,48 @@ namespace Jabulba.AvatarAccessoryFitter
             return preview = new RigidFitPreview(assembly, Matrix4x4.Translate(point - source), surface, requestMm);
         }
 
-        internal Vector3 Clear(Vector3 point, Vector3 forward)
+        internal Vector3 Clear(Vector3 point, Vector3 forward, float reach)
         {
-            for (int i = 0; i < 6; i++)
+            var initial = At(point);
+            var gap = initial.Clearance;
+            if (gap.Passes) return point;
+
+            // Predict travel on a slope. For a parallel shelf, search
+            // progressively farther for the edge, up to a shoulder span.
+            // A different face can win after any move, so check the whole
+            // assembly at every candidate, including the final position.
+            float low = 0;
+            float step = .001f;
+            for (int i = 0; i < 16 && low < reach; i++)
             {
-                var gap = At(point).Clearance;
-                if (gap.Passes) break;
-                var incidence = Vector3.Dot(forward, gap.SurfaceNormal);
-                if (incidence <= 0) break;
-                float distance = (float)gap.ShortfallMm * .001f;
-                point += forward * Mathf.Max(.0000005f, distance / Mathf.Max(.25f, incidence));
+                float incidence = Vector3.Dot(forward, gap.SurfaceNormal);
+                float travel = incidence > 0 ? (float)gap.ShortfallMm * .001f / incidence : step;
+                float high = Mathf.Min(reach, low + Mathf.Max(.0000005f, travel));
+                var next = At(point + forward * high).Clearance;
+                if (next.Passes)
+                {
+                    // Refine an overshoot at a finite rim, retaining the
+                    // passing endpoint even when the label rounds up.
+                    if (next.MeasuredMm > requestMm + .001)
+                    {
+                        for (int j = 0; j < 24 && high - low > .000001f; j++)
+                        {
+                            float mid = (low + high) * .5f;
+                            if (At(point + forward * mid).Clearance.Passes) high = mid;
+                            else low = mid;
+                        }
+                    }
+                    return point + forward * high;
+                }
+                step *= 2;
+                low = high;
+                gap = next;
             }
+
+            // No reachable outward solution. Keep the requested placement
+            // and show its actual shortfall.
+            attachment = point;
+            preview = initial;
             return point;
         }
     }

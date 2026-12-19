@@ -189,11 +189,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             pendant.transform.SetParent(loop.transform, false);
             pendant.transform.localPosition = new Vector3(0, -.01f, .08f);
             pendant.transform.localScale = new Vector3(.016f, .02f, .01f);
-            // The small shelf lies under the middle of the pendant base.
-            // All corners are more than a millimetre away.
+            // This narrow shelf extends beyond the reach of the necklace.
+            // All pendant corners are more than a millimetre away.
             seam.vertices = new[]
             {
-                new Vector3(.002f, -.0204f, .079f), new Vector3(.002f, -.0204f, .080f),
+                new Vector3(.002f, -.0204f, .079f), new Vector3(.002f, -.0204f, .5f),
                 new Vector3(.003f, -.0204f, .079f)
             };
             Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
@@ -204,8 +204,44 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.VisiblePendantClearance.Value.Label, Does.Contain("+0.4 mm").And.Contain("0.6 mm short"));
             Assert.That(window.VisiblePendantClearance.Value.Color, Is.EqualTo(Color.red));
             Assert.That(window.VisibleSceneClearance.Value.RequestedMm, Is.EqualTo(-.5f));
+            window.CommitPendantClearance(null);
+            surface.transform.position = Vector3.up * .0008f;
+            var signed = window.VisiblePendantClearance.Value;
+            Assert.That(signed.MeasuredMm, Is.EqualTo(-.4).Within(.00001));
+            Assert.That(signed.Passes, Is.True);
+            window.CommitPendantClearance(-.39998f);
+            var shortfall = window.VisiblePendantClearance.Value;
+            Assert.That(shortfall.MeasuredMm, Is.EqualTo(signed.MeasuredMm));
+            Assert.That(shortfall.Passes, Is.False);
+            Assert.That(shortfall.Label, Does.Contain("-0.4 mm / minimum -0.4 mm"));
+            Assert.That(window.VisibleSceneClearance.Value.RequestedMm, Is.EqualTo(-.5f));
             window.SetAutomaticFitVisible(false);
             Assert.That(window.VisiblePendantClearance, Is.Null);
+        }
+
+        [TestCase(.125f, .0048f)]
+        [TestCase(0f, .0069165f)]
+        public void TheFrontMovesPastShallowSupportAndTheEdgeOfAShelf(float incidence, float travel)
+        {
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pendant.name = "Pendant";
+            pendant.transform.SetParent(loop.transform, false);
+            pendant.transform.localPosition = new Vector3(0, -.01f, .08f);
+            pendant.transform.localScale = new Vector3(.016f, .02f, .01f);
+            var n = new Vector3(0, Mathf.Sqrt(1 - incidence * incidence), incidence);
+            var origin = new Vector3(0, -.02f, .075f) - n * .0004f;
+            var along = Vector3.Cross(Vector3.right, n);
+            var across = Vector3.right * .025f;
+            var end = origin + along * (incidence == 0 ? .006f : .025f);
+            var start = origin - along * .01f;
+            seam.vertices = new[] { start - across, end - across, end + across, start + across };
+            seam.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
+            window.SetAutomaticFitVisible(true);
+            var fit = window.Workflow.PreviewAutomaticFit();
+            Assert.That(fit.Pendant.Clearance.Passes, Is.True, fit.Pendant.Clearance.Label);
+            Assert.That(fit.Path[0].z, Is.EqualTo(.08f + travel).Within(.00002f));
+            Assert.That(fit.Path[0].y, Is.EqualTo(0).Within(.00001f));
         }
     }
 }

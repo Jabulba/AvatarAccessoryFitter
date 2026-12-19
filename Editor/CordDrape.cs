@@ -120,7 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var requested = Mark(Front) - Vector3.up * drop;
             var chest = Support(requested, forward, Offset(Front));
             var front = chest ?? requested;
-            if (pendant != null) front = pendant.Clear(front, forward);
+            if (pendant != null) front = pendant.Clear(front, forward, reach);
             var neck = BackSupport(Offset(Back));
             var back = neck ?? Mark(Back);
             float sourceDepth = Vector3.Dot(Mark(Front) - Mark(Back), forward);
