@@ -5,6 +5,15 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public sealed partial class NecklaceFitterWindow
     {
+        public ClearanceReading? VisiblePendantClearance =>
+            showAutomaticFit ? fitter.PreviewAutomaticFit()?.Pendant?.Clearance : null;
+
+        public void CommitPendantClearance(float? millimeters)
+        {
+            fitter.SetPendantClearance(millimeters);
+            Refresh();
+        }
+
         public ClearanceReading? VisibleClaspClearance =>
             showAutomaticFit ? fitter.PreviewAutomaticFit()?.Clasp?.Clearance : null;
 
@@ -14,19 +23,19 @@ namespace Jabulba.AvatarAccessoryFitter
             Refresh();
         }
 
-        internal void DrawClaspControls(CordFitPreview fit)
+        void DrawRigidControls(string part, RigidFitPreview fit, bool useOverride, float requested,
+            System.Action<float?> commit)
         {
-            if (fit.Clasp == null) return;
-            bool useOverride = EditorGUILayout.ToggleLeft("Override clasp clearance", fitter.OverrideClaspClearance);
-            if (useOverride != fitter.OverrideClaspClearance)
-                CommitClaspClearance(useOverride ? fitter.RequestedClaspClearanceMm : null);
-            if (useOverride)
+            if (fit == null) return;
+            bool custom = EditorGUILayout.ToggleLeft($"Override {part.ToLowerInvariant()} clearance", useOverride);
+            if (custom != useOverride) commit(custom ? requested : null);
+            if (custom)
             {
                 EditorGUI.BeginChangeCheck();
-                float mm = EditorGUILayout.DelayedFloatField("Clasp clearance (mm)", fitter.RequestedClaspClearanceMm);
-                if (EditorGUI.EndChangeCheck()) CommitClaspClearance(mm);
+                float mm = EditorGUILayout.DelayedFloatField($"{part} clearance (mm)", requested);
+                if (EditorGUI.EndChangeCheck()) commit(mm);
             }
-            EditorGUILayout.LabelField("Clasp  " + fit.Clasp.Clearance.Label, EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField(part + "  " + fit.Clearance.Label, EditorStyles.wordWrappedLabel);
         }
 
         internal void DrawClaspFit(CordFitPreview fit)

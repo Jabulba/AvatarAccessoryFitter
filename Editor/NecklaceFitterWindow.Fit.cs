@@ -78,7 +78,10 @@ namespace Jabulba.AvatarAccessoryFitter
             EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
             if (displayedFit != null)
             {
-                DrawClaspControls(displayedFit);
+                DrawRigidControls("Pendant", displayedFit.Pendant, fitter.OverridePendantClearance,
+                    fitter.RequestedPendantClearanceMm, CommitPendantClearance);
+                DrawRigidControls("Clasp", displayedFit.Clasp, fitter.OverrideClaspClearance,
+                    fitter.RequestedClaspClearanceMm, CommitClaspClearance);
                 DrawClearanceReview(displayedFit);
             }
         }
@@ -93,20 +96,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 fitter.SetFrontDrop(drop);
                 Refresh();
             }
-            var pendant = displayedFit?.Pendant;
-            if (pendant == null) return;
-            EditorGUI.BeginChangeCheck();
-            bool custom = EditorGUILayout.Toggle("Override pendant clearance", fitter.OverridePendantClearance);
-            using (new EditorGUI.DisabledScope(!custom))
-            {
-                float request = EditorGUILayout.DelayedFloatField("Pendant clearance (mm)", fitter.RequestedPendantClearanceMm);
-                if (EditorGUI.EndChangeCheck())
-                {
-                    fitter.SetPendantClearance(custom ? request : null);
-                    Refresh();
-                }
-            }
-            EditorGUILayout.LabelField("Pendant  " + pendant.Clearance.Label, EditorStyles.wordWrappedLabel);
         }
 
         void DrawAutomaticFit(FittingSurfacePreview surface)

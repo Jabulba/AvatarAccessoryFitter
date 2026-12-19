@@ -149,5 +149,32 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(restored.Label, Is.EqualTo(minimum.Label));
             Assert.That(restored.OutsidePoint, Is.EqualTo(minimum.OutsidePoint));
         }
+
+        [Test]
+        public void PendantLabelIncludesAHiddenShortfallInsideAFace()
+        {
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pendant.name = "Pendant";
+            pendant.transform.SetParent(loop.transform, false);
+            pendant.transform.localPosition = new Vector3(0, -.01f, .08f);
+            pendant.transform.localScale = new Vector3(.016f, .02f, .01f);
+            // The small shelf lies under the middle of the pendant base.
+            // All corners are more than a millimetre away.
+            seam.vertices = new[]
+            {
+                new Vector3(.002f, -.0204f, .079f), new Vector3(.002f, -.0204f, .080f),
+                new Vector3(.003f, -.0204f, .079f)
+            };
+            Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
+            window.SetAutomaticFitVisible(true);
+            window.CommitCordClearance(-.5f);
+            Assert.That(window.VisiblePendantClearance.Value.Passes, Is.True);
+            window.CommitPendantClearance(1);
+            Assert.That(window.VisiblePendantClearance.Value.Label, Does.Contain("+0.4 mm").And.Contain("0.6 mm short"));
+            Assert.That(window.VisiblePendantClearance.Value.Color, Is.EqualTo(Color.red));
+            Assert.That(window.VisibleSceneClearance.Value.RequestedMm, Is.EqualTo(-.5f));
+            window.SetAutomaticFitVisible(false);
+            Assert.That(window.VisiblePendantClearance, Is.Null);
+        }
     }
 }

@@ -16,13 +16,13 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] float frontDropMm;
 
         public bool OverridePendantClearance => overridePendantClearance;
-        public float RequestedPendantClearanceMm => overridePendantClearance ? pendantClearanceMm : RequestedClearanceMm;
+        public float? PendantClearanceOverrideMm => overridePendantClearance ? pendantClearanceMm : null;
+        public float RequestedPendantClearanceMm => PendantClearanceOverrideMm ?? RequestedClearanceMm;
 
         public void SetPendantClearance(float? millimeters)
         {
-            if (millimeters.HasValue && !float.IsFinite(millimeters.Value)) return;
-            if (millimeters.HasValue == overridePendantClearance && (!overridePendantClearance || millimeters == pendantClearanceMm))
-                return;
+            if (millimeters == PendantClearanceOverrideMm ||
+                millimeters.HasValue && !float.IsFinite(millimeters.Value)) return;
             Undo.IncrementCurrentGroup();
             Undo.RegisterCompleteObjectUndo(this, "Set pendant clearance");
             overridePendantClearance = millimeters.HasValue;
@@ -46,7 +46,7 @@ namespace Jabulba.AvatarAccessoryFitter
             signature.Append(RequestedPendantClearanceMm);
             foreach (var piece in pieces.Where(p => p.Role == PieceRole.Pendant))
             {
-                var matrix = piece.Renderer.localToWorldMatrix;
+                var matrix = piece.Renderer.transform.localToWorldMatrix;
                 signature.Append(ref matrix);
                 signature.Append(piece.Renderer.GetInstanceID());
                 signature.Append(piece.Vertices.ToArray());
