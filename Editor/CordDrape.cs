@@ -217,7 +217,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void Conform(Vector3[] curve, float[] radii, float clearance, int locked, int rightShoulder, int leftShoulder)
         {
-            var skin = new ClearanceSurface(surface);
+            var skin = surface.ClearanceIndex;
             int n = curve.Length;
             var nominal = (Vector3[])curve.Clone();
             var changes = new Vector3[n];
