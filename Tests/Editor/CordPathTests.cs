@@ -65,6 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     .Select(v => v * .01f).ToArray(),
                 triangles = new[] { 0, 1, 2, 3, 4, 5 }
             };
+            var detailMesh = new Mesh();
             try
             {
                 item.GetComponent<MeshFilter>().sharedMesh = ornament;
@@ -78,9 +79,37 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(fitter.Pieces[fitter.SelectedPiece].Role, Is.EqualTo(PieceRole.Pendant));
                 Assert.That(Pick(.022f), Is.True);
                 Assert.That(fitter.Pieces[fitter.SelectedPiece].Role, Is.EqualTo(PieceRole.Ignore));
+                Assert.That(fitter.ConfirmPath(), Is.False);
+                Assert.That(fitter.PathProblem, Does.Contain("Ignore").And.Contain("Pendant").And.Contain("Separate"));
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Problem, Is.EqualTo(fitter.PathProblem));
+
+                // Split the picked triangle onto a sibling so it can stay fixed
+                // while the other triangle follows the pendant transform.
+                var points = ornament.vertices;
+                var original = points.Skip(3).Select(item.transform.TransformPoint).ToArray();
+                ornament.triangles = new[] { 0, 1, 2 };
+                ornament.vertices = points.Take(3).ToArray();
+                var detail = new GameObject("Trim", typeof(MeshFilter), typeof(MeshRenderer));
+                detail.transform.SetParent(loop.transform, false);
+                detailMesh.vertices = points.Skip(3).ToArray();
+                detailMesh.triangles = new[] { 0, 1, 2 };
+                detail.GetComponent<MeshFilter>().sharedMesh = detailMesh;
+                fitter.SelectNecklace(loop);
+                Assert.That(Pick(.022f), Is.True);
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Renderer.gameObject, Is.SameAs(detail));
+                fitter.AssignRole(PieceRole.Ignore);
                 Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Role, Is.EqualTo(PieceRole.Ignore));
+                Assert.That(detail.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(detailMesh));
+                Assert.That(detailMesh.vertices.Select(detail.transform.TransformPoint), Is.EqualTo(original));
+                Assert.That(Pick(.002f), Is.True);
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Role, Is.EqualTo(PieceRole.Pendant));
             }
-            finally { Object.DestroyImmediate(ornament); }
+            finally
+            {
+                Object.DestroyImmediate(detailMesh);
+                Object.DestroyImmediate(ornament);
+            }
         }
 
         [Test]
