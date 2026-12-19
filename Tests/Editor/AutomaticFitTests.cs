@@ -43,6 +43,31 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AConfirmedTwoEndedCordKeepsItsPathUntilAnOpenFitIsAvailable()
+        {
+            var full = tube.triangles;
+            tube.triangles = full.Where((_, i) => i / 48 < 46 || i / 48 >= 50).ToArray();
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = Vector3.back * .08f;
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var open = fitter.CordPath;
+            Assert.That(fitter.PreviewAutomaticFit(), Is.Null);
+            Assert.That(fitter.AutomaticFitProblem, Does.Contain("closed loop"));
+            Assert.That(fitter.CordPath, Is.EqualTo(open));
+            Assert.That(fitter.PathConfirmed, Is.True);
+
+            tube.triangles = full;
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.AutomaticFitProblem, Is.Null);
+            Assert.That(fitter.PreviewAutomaticFit(), Is.Not.Null);
+        }
+
+        [Test]
         public void ConfirmedLoopKeepsTheOffCenterFrontAtItsMarkedHeightAndClearsTheChest()
         {
             var front = fitter.CordPath[3];

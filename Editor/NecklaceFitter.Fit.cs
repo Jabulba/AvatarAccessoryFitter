@@ -12,8 +12,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
-        public bool LockHorizontalPosition => true;
-        public float RequestedClearanceMm => 1;
+        public bool LockHorizontalPosition => NecklaceFitter.LockHorizontalPosition;
+        public float RequestedClearanceMm => NecklaceFitter.RequestedClearanceMm;
 
         internal CordFitPreview(Vector3[] path, CordSections sections, Vector3[] marks, FittingSurfacePreview surface,
             IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles)
@@ -31,11 +31,20 @@ namespace Jabulba.AvatarAccessoryFitter
         Hash128 fitSignature;
         CordFitPreview automaticFit;
 
+        internal const bool LockHorizontalPosition = true;
+        internal const float RequestedClearanceMm = 1;
+
+        // A two-ended fit needs its connector to place the real ends.
+        // Dispatch it separately before entering the cyclic projection below.
+        public string AutomaticFitProblem => PathConfirmed && OpenCord
+            ? "This cord has two real ends. You can keep reviewing them or select a closed loop for automatic fitting."
+            : null;
+
         public CordFitPreview PreviewAutomaticFit() => PreviewAutomaticFit(CaptureFittingSurface());
 
         internal CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface)
         {
-            if (!PathConfirmed || !surface.HasUsableSurface) return null;
+            if (!PathConfirmed || AutomaticFitProblem != null || !surface.HasUsableSurface) return null;
             // Scene repaints reuse a fit until the actual pose or input changes.
             var signature = surface.Signature;
             var transform = cord.transform.localToWorldMatrix;

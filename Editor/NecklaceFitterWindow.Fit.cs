@@ -1,6 +1,5 @@
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
@@ -12,7 +11,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawFitControls()
         {
-            bool ready = fitter.PathConfirmed && hasSurface && placement == Placement.None;
+            var problem = fitter.AutomaticFitProblem;
+            if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Info);
+            bool ready = fitter.PathConfirmed && problem == null && hasSurface && placement == Placement.None;
             if (!ready) showAutomaticFit = false;
             using (new EditorGUI.DisabledScope(!ready))
             {
@@ -25,8 +26,8 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!showAutomaticFit) return;
             EditorGUILayout.HelpBox("White shows the fitted cord. Inspect the front, back and both sides. " +
                 "The original necklace stays in place.", MessageType.Info);
-            EditorGUILayout.LabelField("Requested clearance", "+1 mm");
-            EditorGUILayout.LabelField("Lock Horizontal Position", "On");
+            EditorGUILayout.LabelField("Requested clearance", $"{NecklaceFitter.RequestedClearanceMm:+0.###;-0.###;0} mm");
+            EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
         }
 
         void DrawAutomaticFit(FittingSurfacePreview surface)
@@ -43,18 +44,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 cordLines[2 * i] = fit.Vertices[fit.Triangles[i]];
                 cordLines[2 * i + 1] = fit.Vertices[fit.Triangles[next]];
             }
-            var previous = Handles.zTest;
-            try
-            {
-                Handles.zTest = CompareFunction.Always;
-                using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
-                Handles.DrawLines(cordLines);
-                Handles.Label(fit.Path[0], "Automatic fit");
-            }
-            finally
-            {
-                Handles.zTest = previous;
-            }
+            using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
+            Handles.DrawLines(cordLines);
+            Handles.Label(fit.Path[0], "Automatic fit");
         }
     }
 }
