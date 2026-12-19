@@ -40,6 +40,31 @@ namespace Jabulba.AvatarAccessoryFitter
             frontDropMm = millimeters;
         }
 
+        // A threaded section can be off center. Keep the existing shoulder
+        // and back marks, and let an explicit Front mark supersede this hint.
+        Vector3 SuggestAttachment(Vector3[] sections)
+        {
+            var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
+            foreach (var piece in assembly)
+            {
+                var local = piece.Renderer.transform.worldToLocalMatrix * cord.transform.localToWorldMatrix;
+                var bounds = piece.Bounds;
+                var size = bounds.size;
+                var axis = size.x <= Mathf.Min(size.y, size.z) ? Vector3.right :
+                    size.y <= size.z ? Vector3.up : Vector3.forward;
+                for (int distance = 0; distance < sections.Length / 4; distance++)
+                for (int side = 1; side >= -1; side -= 2)
+                {
+                    int i = (sections.Length + side * distance) % sections.Length;
+                    var center = local.MultiplyPoint3x4(sections[i]);
+                    if (!bounds.Contains(center) || CordTrace.Inside(center, piece.Vertices, piece.Triangles)) continue;
+                    var tangent = local.MultiplyVector(CordSections.Tangent(sections, i, false)).normalized;
+                    if (piece.ThroughEye(center, axis, assembly) || piece.ThroughEye(center, tangent, assembly)) return sections[i];
+                }
+            }
+            return sections[0];
+        }
+
         void AppendPendantSignature(ref Hash128 signature)
         {
             signature.Append(frontDropMm);

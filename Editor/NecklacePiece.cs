@@ -42,17 +42,25 @@ namespace Jabulba.AvatarAccessoryFitter
             // Test the bore in a plane perpendicular to the gap. A threaded
             // end is surrounded by the connector even in its hollow interior.
             var axis = (b - a).normalized;
-            var u = Vector3.Cross(axis, Mathf.Abs(axis.y) < .9f ? Vector3.up : Vector3.forward).normalized;
-            var v = Vector3.Cross(axis, u);
             bool Surrounds(Vector3 end)
             {
                 if (!Bounds.Contains(end)) return false;
                 if (CordTrace.Inside(end, vertices, triangles)) return true;
-                bool Across(Vector3 direction) =>
-                    CordTrace.Hits(end, direction, vertices, triangles, out _, out float back) && !float.IsInfinity(back);
-                return Across(u) && Across(v) && Across(u + v) && Across(u - v);
+                return ThroughEye(end, axis);
             }
             return Surrounds(a) && Surrounds(b);
+        }
+
+        internal bool ThroughEye(Vector3 center, Vector3 axis, NecklacePiece[] assembly = null)
+        {
+            var u = Vector3.Cross(axis, Mathf.Abs(axis.y) < .9f ? Vector3.up : Vector3.forward).normalized;
+            var v = Vector3.Cross(axis, u);
+            bool Hits(Vector3 direction) =>
+                CordTrace.Hits(center, direction, vertices, triangles, out _, out float back) && !float.IsInfinity(back);
+            bool Across(Vector3 direction) => assembly == null ? Hits(direction) :
+                assembly.Any(part => CordTrace.Hits(center, direction, part.vertices, part.triangles, out _, out _)) &&
+                assembly.Any(part => CordTrace.Hits(center, -direction, part.vertices, part.triangles, out _, out _));
+            return Across(u) && Across(v) && Across(u + v) && Across(u - v);
         }
 
         internal float Distance(Ray ray)

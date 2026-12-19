@@ -83,6 +83,24 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AnOffCenterHangingLoopSuggestsTheThreadedSectionAndAllowsManualCorrection()
+        {
+            var original = fitter.CordPath.ToArray();
+            var eye = original[1];
+            pendant.position = eye;
+            fitter.SelectNecklace(necklace);
+            Assert.That(Vector3.Distance(fitter.Landmark(CordLandmark.Front).Value, eye), Is.LessThan(.0001f));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var preview = fitter.PreviewAutomaticFit();
+            Assert.That(Vector3.Distance(preview.Path[0], eye), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(preview.Pendant.RendererToWorld.MultiplyPoint3x4(Vector3.zero), eye),
+                Is.LessThan(.0001f));
+            fitter.Mark(CordLandmark.Front, original[0]);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(Vector3.Distance(fitter.PreviewAutomaticFit().Path[0], original[0]), Is.LessThan(.0001f));
+        }
+
+        [Test]
         public void AStaticPendantAndEveryIslandFollowTheAttachmentWithoutChangingTheSource()
         {
             var rest = pendant.localToWorldMatrix;
