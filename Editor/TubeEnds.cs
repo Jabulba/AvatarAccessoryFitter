@@ -87,12 +87,14 @@ namespace Jabulba.AvatarAccessoryFitter
             // Walking one edge at a time from a whole rim follows transverse
             // sections, even when the shortest edges point along the tube.
             var samples = new List<Vector3>();
+            var sections = new Dictionary<Vector3, Vector3>();
             var visited = new HashSet<int>();
             var ring = rims[0];
             while (ring.Count != 0)
             {
                 if (!Center(ring, out var point)) return System.Array.Empty<Vector3>();
                 samples.Add(point);
+                foreach (int index in ring) sections[vertices[index]] = point;
                 visited.UnionWith(ring);
                 if (ring.SetEquals(rims[1])) break;
                 ring = ring.SelectMany(i => neighbors[i]).Where(i => !visited.Contains(i)).ToHashSet();
@@ -100,6 +102,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!ring.SetEquals(rims[1]) || samples.Count < 4 || visited.Count != neighbors.Count)
                 return System.Array.Empty<Vector3>();
 
+            // Preserve the section for seam duplicates, including on flat caps.
+            geometry.SectionCentersByVertex = vertices.Select(p => sections.TryGetValue(p, out var center)
+                ? center : (p - first).sqrMagnitude < (p - last).sqrMagnitude ? first : last).ToArray();
             return samples.ToArray();
         }
 

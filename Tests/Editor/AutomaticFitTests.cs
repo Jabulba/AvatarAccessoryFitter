@@ -485,7 +485,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void AConfirmedTwoEndedCordKeepsItsPathUntilAnOpenFitIsAvailable()
+        public void ASplitClaspCarriesEachRealRimWithItAndLeavesTheGapOpen()
         {
             var full = tube.triangles;
             tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
@@ -494,12 +494,33 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             clasp.transform.SetParent(loop.transform, false);
             clasp.transform.localPosition = Vector3.back * .08f;
             clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            AddNeckAndShoulders(.05f);
             fitter.SelectNecklace(loop);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
             fitter.AddFittingSurface(body);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var open = fitter.CordPath;
-            Assert.That(fitter.PreviewAutomaticFit(), Is.Null);
-            Assert.That(fitter.AutomaticFitProblem, Does.Contain("closed loop"));
+            var preview = fitter.PreviewAutomaticFit();
+            Assert.That(preview, Is.Not.Null, fitter.AutomaticFitProblem);
+            Assert.That(preview.Path.Count, Is.EqualTo(open.Count));
+            Assert.That(preview.Path[0].z, Is.EqualTo(-.06708f).Within(.0001f));
+            Assert.That(preview.Path[^1].z, Is.EqualTo(-.06708f).Within(.0001f));
+            Assert.That(preview.Path[open.Count / 2].z, Is.EqualTo(.11708f).Within(.0001f));
+            Assert.That(preview.Triangles.Select(i => preview.SourceIndices[i]), Is.EqualTo(tube.triangles));
+            var move = preview.Clasp.Displacement;
+            var source = tube.vertices;
+            foreach (int end in new[] { 0, open.Count - 1 })
+            {
+                Assert.That(Vector3.Distance(preview.Path[end], move.MultiplyPoint3x4(open[end])),
+                    Is.LessThanOrEqualTo(.0001f));
+                var rim = Enumerable.Range(0, preview.Vertices.Count)
+                    .Where(i => Vector3.Distance(source[preview.SourceIndices[i]], open[end]) < .002f).ToArray();
+                Assert.That(rim.Length, Is.EqualTo(8));
+                foreach (int i in rim)
+                    Assert.That(Vector3.Distance(preview.Vertices[i], move.MultiplyPoint3x4(source[preview.SourceIndices[i]])),
+                        Is.LessThanOrEqualTo(.0001f));
+            }
             Assert.That(fitter.CordPath, Is.EqualTo(open));
             Assert.That(fitter.PathConfirmed, Is.True);
 

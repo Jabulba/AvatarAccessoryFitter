@@ -27,8 +27,20 @@ namespace Jabulba.AvatarAccessoryFitter
             var barrel = InspectionBarrel();
             if (barrel == null) return;
             var pivot = barrel.Renderer.transform.TransformPoint(barrel.Bounds.center);
-            var move = AlongCord(pivot, source, fitted);
+            var move = OpenCord && ConnectsCordEnds(barrel)
+                ? CarryEnds(source, fitted) : AlongCord(pivot, source, fitted);
             preview.Clasp = new RigidFitPreview(new[] { barrel }, move, surface, RequestedClearanceMm);
+        }
+
+        static Matrix4x4 CarryEnds(Vector3[] source, Vector3[] fitted)
+        {
+            var turn = Quaternion.FromToRotation(source[^1] - source[0], fitted[^1] - fitted[0]);
+            var start = (source[0] + source[^1]) * .5f;
+            var target = (fitted[0] + fitted[^1]) * .5f;
+            var move = Matrix4x4.TRS(target - turn * start, turn, Vector3.one);
+            fitted[0] = move.MultiplyPoint3x4(source[0]);
+            fitted[^1] = move.MultiplyPoint3x4(source[^1]);
+            return move;
         }
 
         // Locate the barrel on the original centerline, including between
@@ -50,8 +62,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 (a, b, t) = (i, j, u);
             }
 
-            Vector3 Axis(Vector3[] path) => Vector3.Lerp(CordSections.Tangent(path, a),
-                CordSections.Tangent(path, b), t).normalized;
+            Vector3 Axis(Vector3[] path) => Vector3.Lerp(CordSections.Tangent(path, a, OpenCord),
+                CordSections.Tangent(path, b, OpenCord), t).normalized;
             var turn = Quaternion.FromToRotation(Axis(source), Axis(fitted));
             var start = Vector3.Lerp(source[a], source[b], t);
             var target = Vector3.Lerp(fitted[a], fitted[b], t);

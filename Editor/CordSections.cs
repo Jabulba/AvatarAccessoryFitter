@@ -6,24 +6,28 @@ namespace Jabulba.AvatarAccessoryFitter
     // move the planes apart without scaling the offsets inside a plane.
     internal sealed class CordSections
     {
+        readonly bool open;
         readonly Vector3[] path;
         readonly Vector3[] tangents;
         readonly (int a, int b, float t)[] positions;
         readonly Vector3[] offsets;
         internal readonly float[] Radii;
 
-        internal static Vector3 Tangent(Vector3[] curve, int i)
+        internal static Vector3 Tangent(Vector3[] curve, int i, bool open = false)
         {
+            if (open && i == 0) return (curve[1] - curve[0]).normalized;
+            if (open && i == curve.Length - 1) return (curve[^1] - curve[^2]).normalized;
             var previous = curve[(i + curve.Length - 1) % curve.Length];
             var next = curve[(i + 1) % curve.Length];
             return ((curve[i] - previous).normalized + (next - curve[i]).normalized).normalized;
         }
 
-        internal CordSections(Vector3[] path, Vector3[] vertices, Vector3[] sectionCenters)
+        internal CordSections(Vector3[] path, Vector3[] vertices, Vector3[] sectionCenters, bool open)
         {
             this.path = path;
+            this.open = open;
             tangents = new Vector3[path.Length];
-            for (int i = 0; i < path.Length; i++) tangents[i] = Tangent(path, i);
+            for (int i = 0; i < path.Length; i++) tangents[i] = Tangent(path, i, open);
             Radii = new float[path.Length];
             positions = new (int, int, float)[vertices.Length];
             offsets = new Vector3[vertices.Length];
@@ -37,6 +41,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 // between the bracketing planes using signed axial distances.
                 float d = Vector3.Dot(point - path[i], tangents[i]);
                 int next = (i + (d > 0 ? 1 : -1) + path.Length) % path.Length;
+                if (open && Mathf.Abs(next - i) > 1) next = i;
                 float e = Vector3.Dot(point - path[next], tangents[next]);
                 float t = d * e < 0 ? d / (d - e) : 0;
                 positions[j] = (i, next, t);
@@ -57,11 +62,12 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        public Vector3[] Bend(Vector3[] target)
+        public Vector3[] Bend(Vector3[] target, Quaternion? endTurn = null)
         {
             var turns = new Quaternion[path.Length];
             for (int i = 0; i < path.Length; i++)
-                turns[i] = Quaternion.FromToRotation(tangents[i], Tangent(target, i));
+                turns[i] = Quaternion.FromToRotation(tangents[i], Tangent(target, i, open));
+            if (endTurn.HasValue) turns[0] = turns[^1] = endTurn.Value;
             var vertices = new Vector3[positions.Length];
             for (int j = 0; j < vertices.Length; j++)
             {

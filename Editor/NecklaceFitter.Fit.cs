@@ -9,6 +9,7 @@ namespace Jabulba.AvatarAccessoryFitter
     /// mapping those vertices back to the original renderer mesh.</summary>
     public sealed partial class CordFitPreview
     {
+        public bool OpenCord { get; }
         public IReadOnlyList<Vector3> Path { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> SourceIndices { get; }
@@ -55,10 +56,17 @@ namespace Jabulba.AvatarAccessoryFitter
             RequestedClearanceMm = clearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
-            var fitted = new CordDrape(marks, surface).Project(path, sections.Radii, RequestedClearanceMm * .001f);
+            OpenCord = fitter.OpenCord;
+            if (OpenCord)
+            {
+                int back = (int)CordLandmark.Back;
+                if (marks[back] == path[0] || marks[back] == path[^1])
+                    marks[back] = (path[0] + path[^1]) * .5f;
+            }
+            var fitted = new CordDrape(marks, surface).Project(path, sections.Radii, RequestedClearanceMm * .001f, OpenCord);
             fitter.FitClasp(this, path, fitted, surface);
             Path = System.Array.AsReadOnly(fitted);
-            Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
+            Vertices = System.Array.AsReadOnly(sections.Bend(fitted, OpenCord ? Clasp?.Displacement.rotation : null));
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
             FaceClearances = System.Array.AsReadOnly(readings);
         }
@@ -81,11 +89,7 @@ namespace Jabulba.AvatarAccessoryFitter
             requestedClearanceMm = millimeters;
         }
 
-        // A two-ended fit needs its connector to place the real ends.
-        // Dispatch it separately before entering the cyclic projection below.
-        public string AutomaticFitProblem => PathConfirmed && OpenCord
-            ? "This cord has two real ends. You can keep reviewing them or select a closed loop for automatic fitting."
-            : null;
+        public string AutomaticFitProblem => null;
 
         public CordFitPreview PreviewAutomaticFit() => PreviewAutomaticFit(CaptureFittingSurface());
 
@@ -111,7 +115,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var sourcePath = World(path);
             var centers = geometry.SectionCentersByVertex.Length > 0
                 ? geometry.SectionCentersByVertex : CordTrace.ManualSectionCenters(tube, path);
-            var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers));
+            var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers), OpenCord);
             automaticFit = new CordFitPreview(this, sourcePath, sections, World(landmarks), surface,
                 System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles), requestedClearanceMm);
             fitSignature = signature;

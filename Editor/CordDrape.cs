@@ -104,7 +104,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return mark;
         }
 
-        internal Vector3[] Project(Vector3[] path, float[] radii, float clearance)
+        internal Vector3[] Project(Vector3[] path, float[] radii, float clearance, bool open = false)
         {
             var result = new Vector3[path.Length];
             var indices = marks.Select(mark => Enumerable.Range(0, path.Length)
@@ -129,13 +129,26 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 var shoulder = Shoulder(mark, Offset(side));
                 int step = side == RightShoulder ? winding : -winding;
-                FitArc(Index(Front), Index(side), step, front, shoulder, forward);
-                FitArc(Index(Back), Index(side), -step, back, shoulder, -forward);
+                FitSide(Front, step, front, forward);
+                FitSide(Back, -step, back, -forward);
+
+                void FitSide(CordLandmark landmark, int direction, Vector3 target, Vector3 outwards)
+                {
+                    int start = Index(landmark);
+                    if (open && (start == 0 || start == path.Length - 1))
+                    {
+                        // Start on the rim facing this shoulder. Neither arc
+                        // travels across the empty space inside the fastener.
+                        start = direction > 0 ? 0 : path.Length - 1;
+                        target += path[start] - Mark(landmark);
+                    }
+                    FitArc(start, Index(side), direction, target, shoulder, outwards);
+                }
             }
             if (chest.HasValue && neck.HasValue)
             {
                 ClearSides(result, Index(Front));
-                Conform(result, radii, clearance, Index(Front), Index(RightShoulder), Index(LeftShoulder));
+                Conform(result, radii, clearance, Index(Front), Index(RightShoulder), Index(LeftShoulder), open);
             }
             return result;
 
@@ -213,7 +226,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 curve[i] += right * (Mathf.Sign(Vector3.Dot(curve[i] - center, right)) * shifts[i]);
         }
 
-        void Conform(Vector3[] curve, float[] radii, float clearance, int locked, int rightShoulder, int leftShoulder)
+        void Conform(Vector3[] curve, float[] radii, float clearance, int locked, int rightShoulder, int leftShoulder, bool open)
         {
             var clearanceIndex = surface.ClearanceIndex;
             int n = curve.Length;
@@ -227,6 +240,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 bool contact = false;
                 for (int i = 0; i < n; i++)
                 {
+                    if (open && i == n - 1) break;
                     int next = (i + 1) % n;
                     int steps = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(curve[i], curve[next]) / .004f), 1, 16);
                     for (int j = 0; j < steps; j++)
