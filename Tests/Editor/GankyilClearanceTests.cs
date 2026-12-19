@@ -232,7 +232,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 int shoulder = Enumerable.Range(0, ringCount).OrderBy(i => (path[i] - mark).sqrMagnitude).First();
                 foreach (float height in new[] { .004f, .011f })
                 {
-                    GameObject shirt = null;
+                    var shirt = Object.Instantiate(fittingSurface);
                     shirts.Add(shirt);
                     shirt.transform.position = new Vector3(mark.x, mark.y + height + .5f, mark.z);
                     shirt.transform.localScale = new Vector3(.02f, 1, .025f);
