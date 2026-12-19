@@ -559,6 +559,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fit.Clasp, Is.Not.Null);
             var shift = fit.Path[0] - original[0];
             Assert.That(shift.z, Is.GreaterThan(.035f));
+            Assert.That(Vector3.Distance(fit.Pendant.Displacement.MultiplyPoint3x4(Vector3.zero), shift), Is.LessThan(.0001f));
+            Assert.That(fit.Pendant.Clearance.Passes, Is.True, fit.Pendant.Clearance.Label);
+            fitter.SetFrontDrop(20);
+            var lowered = fitter.PreviewAutomaticFit();
+            Assert.That(lowered.Path[0].y, Is.EqualTo(-.020f).Within(.0001f));
+            Assert.That(lowered.Path[6].y, Is.EqualTo(lowered.Path[^7].y).Within(.0001f));
             Assert.That(Mathf.Abs((fit.Path[0].x + fit.Path[^1].x) * .5f), Is.LessThan(.0001f));
             Assert.That(Vector3.Distance(fit.Path[^1], original[^1] + shift), Is.LessThan(.0001f));
             Assert.That(fit.Path[fit.Path.Count / 2].z, Is.EqualTo(-.08f).Within(.0001f));

@@ -148,10 +148,14 @@ namespace Jabulba.AvatarAccessoryFitter
             EditorGUI.BeginChangeCheck();
             float requested = EditorGUILayout.DelayedFloatField("Cord clearance (mm)", fitter.RequestedClearanceMm);
             if (EditorGUI.EndChangeCheck()) CommitCordClearance(requested);
+            DrawFrontControls();
             EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
             if (displayedFit != null)
             {
-                DrawClaspControls(displayedFit);
+                DrawRigidControls("Pendant", displayedFit.Pendant, fitter.OverridePendantClearance,
+                    fitter.RequestedPendantClearanceMm, CommitPendantClearance);
+                DrawRigidControls("Clasp", displayedFit.Clasp, fitter.OverrideClaspClearance,
+                    fitter.RequestedClaspClearanceMm, CommitClaspClearance);
                 DrawClearanceReview(displayedFit);
                 DrawShoulderControls(displayedFit, CordLandmark.LeftShoulder);
                 DrawShoulderControls(displayedFit, CordLandmark.RightShoulder);
@@ -262,8 +266,28 @@ namespace Jabulba.AvatarAccessoryFitter
             Handles.Label(point + Vector3.up * size * .45f, ObjectNames.NicifyVariableName(shoulder.ToString()));
         }
 
+        void DrawFrontControls()
+        {
+            EditorGUI.BeginChangeCheck();
+            float drop = EditorGUILayout.DelayedFloatField(
+                new GUIContent("Front drop (mm)", "Positive lowers the front from its original height."), fitter.FrontDropMm);
+            if (EditorGUI.EndChangeCheck())
+            {
+                fitter.SetFrontDrop(drop);
+                Refresh();
+            }
+        }
+
         void DrawFitGeometry(CordFitPreview fit)
         {
+            DrawRigidPart("Pendant", fit.Pendant);
+            if (fit.SwingPivotToWorld is Matrix4x4 swing)
+            {
+                var pivot = swing.MultiplyPoint3x4(Vector3.zero);
+                Handles.color = new Color(.84f, .47f, 1);
+                Handles.DrawWireDisc(pivot, SceneView.currentDrawingSceneView.camera.transform.forward,
+                    HandleUtility.GetHandleSize(pivot) * .04f);
+            }
             DrawClaspFit(fit);
             for (int i = 0; i < fit.FaceClearances.Count; i++)
             {
