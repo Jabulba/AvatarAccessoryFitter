@@ -269,11 +269,17 @@ namespace Jabulba.AvatarAccessoryFitter
             int number = 0;
             foreach (var version in versions)
             {
-                using var row = new EditorGUILayout.HorizontalScope();
-                using (new EditorGUI.DisabledScope(true))
-                    EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
-                using (new EditorGUI.DisabledScope(!version.Mesh))
-                    if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) ChooseSetup(version);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    using (new EditorGUI.DisabledScope(true))
+                        EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
+                    using (new EditorGUI.DisabledScope(!version.Mesh))
+                        if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) ChooseSetup(version);
+                }
+                foreach (string failure in version.Failures)
+                    EditorGUILayout.HelpBox("Accepted failure · " + failure, MessageType.Warning);
+                foreach (string advisory in version.Advisories)
+                    EditorGUILayout.HelpBox(advisory, MessageType.Info);
             }
             if (GUILayout.Button("Restore Original")) ChooseSetup(null);
             if (fitter.HistoryProblem != null)

@@ -202,6 +202,11 @@ namespace Jabulba.AvatarAccessoryFitter
     [Serializable]
     public sealed class FitVersion
     {
+        [SerializeField] internal FailedFitCheck[] failures;
+        [SerializeField] internal string[] advisories;
+        public IReadOnlyList<string> Advisories => advisories ?? Array.Empty<string>();
+        public IReadOnlyList<FailedFitCheck> FailedChecks => failures ?? Array.Empty<FailedFitCheck>();
+        public IReadOnlyList<string> Failures => FailedChecks.Select(check => check.Message).ToArray();
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
         [SerializeField] internal string generatedFileStamp, necklaceName;
@@ -306,12 +311,18 @@ namespace Jabulba.AvatarAccessoryFitter
             PendantRoot(preview), preview.SwingPivot, ClaspRoot(preview), PlacementCandidates(),
             preview.Pendant?.Renderer.transform);
 
-        FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview) => new()
+        FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview)
         {
-            meshGuid = meshGuid,
+            var result = CaptureChoices();
+            result.meshGuid = meshGuid;
+            result.generatedFileStamp = FitVersion.FileStamp(meshGuid, AssetDatabase.GUIDToAssetPath(meshGuid));
+            result.setup = CaptureSetup(owner, preview);
+            return result;
+        }
+
+        FitVersion CaptureChoices() => new()
+        {
             necklaceName = necklace.name,
-            generatedFileStamp = FitVersion.FileStamp(meshGuid, AssetDatabase.GUIDToAssetPath(meshGuid)),
-            setup = CaptureSetup(owner, preview),
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,
             overridePendantClearance = overridePendantClearance,

@@ -99,26 +99,25 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var local = piece.Renderer.transform.worldToLocalMatrix * toWorld;
                 var bounds = piece.Bounds;
-                var size = bounds.size;
-                var axis = size.x <= Mathf.Min(size.y, size.z) ? Vector3.right :
-                    size.y <= size.z ? Vector3.up : Vector3.forward;
                 for (int distance = 0; distance < sections.Length / 4; distance++)
                 for (int side = 1; side >= -1; side -= 2)
                 {
                     int i = (sections.Length + side * distance) % sections.Length;
                     var center = local.MultiplyPoint3x4(sections[i]);
-                    if (!bounds.Contains(center) || CordTrace.Inside(center, piece.Vertices, piece.Triangles)) continue;
+                    if (!bounds.Contains(center)) continue;
                     var tangent = local.MultiplyVector(CordSections.Tangent(sections, i, false)).normalized;
-                    if (piece.ThroughEye(center, axis, assembly) || piece.ThroughEye(center, tangent, assembly)) return sections[i];
+                    if (piece.ThreadsLoop(center, tangent, assembly)) return sections[i];
                 }
             }
             return sections[0];
         }
 
-        Transform FindSwingPivot()
+        Transform FindSwingPivot() => FindSwing().pivot;
+
+        (Transform pivot, float angle, Vector3 axis) FindSwing()
         {
             var renderer = pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer;
-            if (!renderer || renderer == cord) return null;
+            if (!renderer || renderer == cord) return default;
             // Resolve the existing driver without requiring the SDK. A
             // static child mesh can be offset from its driven pivot.
             foreach (var component in necklace.GetComponentsInChildren<MonoBehaviour>(true))
@@ -127,18 +126,25 @@ namespace Jabulba.AvatarAccessoryFitter
                 using var driver = new SerializedObject(component);
                 var root = driver.FindProperty("rootTransform")?.objectReferenceValue as Transform;
                 if (!root) root = component.transform;
-                if (renderer.transform.IsChildOf(root) && !cord.transform.IsChildOf(root)) return root;
+                if (!renderer.transform.IsChildOf(root) || cord.transform.IsChildOf(root)) continue;
+                float angle = driver.FindProperty("maxAngleX")?.floatValue ?? 0;
+                var turn = driver.FindProperty("limitRotation")?.vector3Value ?? Vector3.zero;
+                return (root, angle, Quaternion.Euler(turn) * Vector3.forward);
             }
+            // Bare Gankyil FBXs with the authored Swing hierarchy use
+            // the stock 12° inspection range. Never add a driver.
             for (var node = renderer.transform; node && node != necklace.transform; node = node.parent)
-                if (NecklacePiece.AuthoredSwing(node)) return node;
-            return null;
+                if (NecklacePiece.AuthoredSwing(node)) return (node, 12, Vector3.forward);
+            return default;
         }
 
-        void AppendPendantSignature(ref Hash128 signature, Transform pivot)
+        void AppendPendantSignature(ref Hash128 signature, Transform pivot, float angle, Vector3 axis)
         {
             if (pivot)
             {
                 signature.Append(pivot.GetInstanceID());
+                signature.Append(angle);
+                signature.Append(ref axis);
                 var pose = pivot.localToWorldMatrix;
                 signature.Append(ref pose);
             }
