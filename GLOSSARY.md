@@ -4,6 +4,10 @@ An avatar creator fits an accessory to a particular avatar. A necklace fit descr
 
 ## Language
 
+**Mobile counterpart**
+
+The mobile version of a PC accessory. Each version has its own fit and can belong to a different avatar.
+
 **Cord**
 
 The continuous, flexible part of a necklace that wraps around the neck and passes over the shoulders.
@@ -71,6 +75,10 @@ The accessory as the creator had it just before the first fit, including any adj
 **Bake**
 
 Save the adjusted shape as a new **fit version** on the selected accessory while keeping its **original setup** available.
+
+**Bake anyway**
+
+A **bake** the creator explicitly approves despite unresolved fit problems. Approval applies only to that **fit version**, which keeps a record of the warnings.
 
 **Fit version**
 
