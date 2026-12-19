@@ -114,6 +114,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             var normals = new Vector3[patches.Length];
             var adjacent = new Dictionary<(int, int), int>();
+            var sideFaces = new HashSet<int>();
             for (int f = 0; f < patches.Length; f++)
             {
                 int j = f * 3;
@@ -125,9 +126,19 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     int u = faces[j + i], v = faces[j + (i + 1) % 3];
                     var edge = u < v ? (u, v) : (v, u);
-                    if (adjacent.TryGetValue(edge, out int other) &&
-                        Mathf.Abs(Vector3.Dot(normals[other], normals[f])) > .999999f)
-                        patches[Root(f)] = Root(other);
+                    if (adjacent.TryGetValue(edge, out int other))
+                    {
+                        float alignment = Mathf.Abs(Vector3.Dot(normals[other], normals[f]));
+                        if (alignment > .999999f) patches[Root(f)] = Root(other);
+                        else if (alignment * alignment > .5f)
+                        {
+                            // A shallow bend (under 45°) continues a side wall.
+                            // At a flat cap the wall turns across the tube along
+                            // the entire rim, even for a single triangular face.
+                            sideFaces.Add(f);
+                            sideFaces.Add(other);
+                        }
+                    }
                     adjacent[edge] = f;
                 }
             }
@@ -141,7 +152,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 return box.size.sqrMagnitude;
             }
             var disks = Enumerable.Range(0, patches.Length).GroupBy(Root)
-                .Where(g => g.Count() > 2).OrderBy(Span).Take(2).ToArray();
+                .Where(g => !g.Any(sideFaces.Contains)).OrderBy(Span).Take(2).ToArray();
             if (disks.Length != 2) return System.Array.Empty<int>();
             var caps = disks.SelectMany(g => g).ToHashSet();
             return faces.Where((_, i) => !caps.Contains(i / 3)).ToArray();

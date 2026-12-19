@@ -139,24 +139,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally { Object.DestroyImmediate(second); }
         }
 
-        [TestCase(48, true)]
-        [TestCase(640, false)]
-        [TestCase(64, false)]
-        public void PhysicalEndsSurviveDenseSamplingOrEndCaps(int rings, bool capped)
+        [TestCase(48, true, 3)]
+        [TestCase(48, true, 4)]
+        [TestCase(48, true, 6)]
+        [TestCase(640, true, 4)]
+        [TestCase(640, false, 6)]
+        [TestCase(64, false, 6)]
+        public void PhysicalEndsSurviveDenseSamplingOrEndCaps(int rings, bool capped, int sides)
         {
             Object.DestroyImmediate(mesh);
-            mesh = PlainLoop(rings);
+            mesh = PlainLoop(rings, sides);
             loop.GetComponent<MeshFilter>().sharedMesh = mesh;
             int back = rings / 2;
             int left = back - rings / 48, right = back + rings / 48;
-            var triangles = mesh.triangles.Where((_, i) => i / 36 < left || i / 36 >= right).ToList();
+            var triangles = mesh.triangles.Where((_, i) => i / (6 * sides) < left || i / (6 * sides) >= right).ToList();
             if (capped)
             {
                 // Flat disks triangulated from the first vertex on each rim.
-                for (int i = 1; i < 5; ++i)
+                for (int i = 1; i < sides - 1; ++i)
                 {
-                    triangles.AddRange(new[] { left * 6, left * 6 + i + 1, left * 6 + i });
-                    triangles.AddRange(new[] { right * 6, right * 6 + i, right * 6 + i + 1 });
+                    triangles.AddRange(new[] { left * sides, left * sides + i + 1, left * sides + i });
+                    triangles.AddRange(new[] { right * sides, right * sides + i, right * sides + i + 1 });
                 }
             }
             if (rings == 64)
