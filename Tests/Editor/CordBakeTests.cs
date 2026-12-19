@@ -773,6 +773,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void EachRendererInTheAssemblyKeepsItsOwnSource()
         {
             var root = new GameObject("Two alternative cords");
+            var alternate = CordPathTests.PlainLoop(64);
+            AssetDatabase.CreateAsset(alternate, folder + "/Alternate.asset");
+            var filter = second.GetComponent<MeshFilter>();
+            filter.sharedMesh = alternate;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(filter);
             first.transform.SetParent(root.transform);
             second.transform.SetParent(root.transform);
             second.transform.localPosition = Vector3.right;
@@ -797,6 +802,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.FitVersions.Count, Is.EqualTo(1));
             Assert.That(window.SwitchToFit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
             Assert.That(Fitter.CordRenderer.gameObject, Is.SameAs(second));
+            Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.CordRenderer.gameObject, Is.SameAs(second));
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
             Assert.That(Fitter.Pieces.Single(p => p.Renderer.gameObject == first).Role, Is.EqualTo(PieceRole.Ignore));
             ChooseCord(first, second);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);

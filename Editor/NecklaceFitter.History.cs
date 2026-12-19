@@ -181,7 +181,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
 
                 DiscoverPieces();
-                if (version != null) LoadChoices(version, operation == SetupAction.Refit);
+                if (version != null) LoadChoices(version, operation == SetupAction.Refit ? setup.Mesh : null);
                 Undo.FlushUndoRecordObjects();
                 if (operation == SetupAction.Refit)
                     refitBaseline = new CordSetup(necklace, renderer, owner, external: parts.Select(part => part.Transform));
@@ -247,7 +247,7 @@ namespace Jabulba.AvatarAccessoryFitter
             PrefabUtility.SetPropertyModifications(root, changes.ToArray());
         }
 
-        void LoadChoices(FitVersion version, bool refit)
+        void LoadChoices(FitVersion version, Mesh refitSource)
         {
             requestedClearanceMm = version.requestedClearanceMm;
             overrideClaspClearance = version.overrideClaspClearance;
@@ -264,7 +264,7 @@ namespace Jabulba.AvatarAccessoryFitter
             leftShoulderLiftMm = version.leftShoulderLiftMm;
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 
-            if (refit && !SameTopology(SharedMesh(cord), version.Mesh)) return;
+            if (refitSource && !SameTopology(refitSource, version.Mesh)) return;
 
             // Island sizes and display order can change with the sliders.
             var unmatched = version.pieces.ToList();
@@ -275,7 +275,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 piece.Role = match?.role ?? PieceRole.Unknown;
                 unmatched.Remove(match);
             }
-            if (refit)
+            if (refitSource)
                 missingRoles.AddRange(unmatched.Select(p => p.role)
                     .Where(role => role == PieceRole.Pendant || role == PieceRole.Clasp).Distinct());
             int index = pieces.FindIndex(p => p.Role == PieceRole.Cord);
