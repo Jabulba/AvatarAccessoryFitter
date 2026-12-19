@@ -36,6 +36,14 @@ namespace Jabulba.AvatarAccessoryFitter
             Vector3 origin = point + direction * Vector3.Dot(center - point, direction);
             if (vertical) origin -= direction * reach;
             float range = reach * (vertical ? 1.5f : 2f);
+            if (direction == -forward)
+            {
+                // A shallow starting loop can place both shoulder marks
+                // near the chest. Search behind that frame by the missing
+                // depth instead of stopping partway through the neck.
+                float depth = Vector3.Dot(Mark(Front) - center, forward);
+                range += Mathf.Max(0, reach - depth);
+            }
             return ProjectAlong(origin, direction, range, offset);
         }
 
@@ -111,9 +119,17 @@ namespace Jabulba.AvatarAccessoryFitter
             var chest = Support(Mark(Front), forward, Offset(Front));
             var front = chest ?? Mark(Front);
             var back = BackSupport(Offset(Back));
+            float sourceDepth = Vector3.Dot(Mark(Front) - Mark(Back), forward);
+            float fittedDepth = Vector3.Dot(front - back, forward);
             foreach (var side in new[] { RightShoulder, LeftShoulder })
             {
-                var shoulder = Shoulder(Mark(side), Offset(side));
+                var mark = Mark(side);
+                if (sourceDepth > 0 && fittedDepth > sourceDepth + reach * .5f)
+                {
+                    float fraction = Vector3.Dot(Mark(Front) - mark, forward) / sourceDepth;
+                    mark += forward * (Vector3.Dot(front - mark, forward) - fittedDepth * fraction);
+                }
+                var shoulder = Shoulder(mark, Offset(side));
                 int step = side == RightShoulder ? winding : -winding;
                 FitArc(Index(Front), Index(side), step, front, shoulder, forward);
                 FitArc(Index(Back), Index(side), -step, back, shoulder, -forward);
@@ -121,7 +137,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (chest.HasValue && back != Mark(Back))
             {
                 ClearSides(result);
-                Conform(result, radii, clearance, Index(Front));
+                Conform(result, radii, clearance, Index(Front), Index(RightShoulder), Index(LeftShoulder));
             }
             return result;
 
@@ -198,7 +214,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 curve[i] += right * (Mathf.Sign(Vector3.Dot(curve[i] - center, right)) * shifts[i]);
         }
 
-        void Conform(Vector3[] curve, float[] radii, float clearance, int locked)
+        void Conform(Vector3[] curve, float[] radii, float clearance, int locked, int rightShoulder, int leftShoulder)
         {
             var skin = new ClearanceSurface(surface);
             int n = curve.Length;
@@ -236,7 +252,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     changes[i] = i == locked || weights[i] == 0 ? Vector3.zero : changes[i] / weights[i];
                 for (int i = 0; i < n; i++)
                 {
-                    if (i == locked) continue;
+                    if (i == locked || ((i == rightShoulder || i == leftShoulder) && weights[i] == 0)) continue;
                     var shift = changes[i] * .375f
                         + (changes[(i + n - 1) % n] + changes[(i + 1) % n]) * .25f
                         + (changes[(i + n - 2) % n] + changes[(i + 2) % n]) * .0625f;

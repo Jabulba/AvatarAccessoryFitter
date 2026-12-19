@@ -458,5 +458,28 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fit.Path[24].x, Is.InRange(.097f, .105f));
             Assert.That(Vector3.Distance(fit.Path[0], new Vector3(0, 0, .11708f)), Is.LessThan(.0001f));
         }
+
+        [Test]
+        public void AShallowLoopStillReachesTheBackAndBothShoulderCrests()
+        {
+            // The necklace starts at the right chest depth but is too shallow
+            // for this body. Its shoulder marks initially sit over empty space.
+            loop.transform.position = Vector3.forward * .12f;
+            AddNeckAndShoulders(.05f);
+            var vertices = support.vertices;
+            for (int i = 0; i < 4; i++) vertices[i].z = .195f;
+            for (int i = 4; i < 8; i++) vertices[i].z = -.215f;
+            support.vertices = vertices;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.PreviewAutomaticFit().Path;
+            Assert.That(path[48].z, Is.EqualTo(-.21708f).Within(.0001f));
+            Assert.That(path[24].z, Is.InRange(-.03f, .045f));
+            Assert.That(path[24].y, Is.EqualTo(.05208f).Within(.0001f));
+            Assert.That(path[72].y, Is.EqualTo(.03208f).Within(.0001f));
+            for (int i = 1; i < path.Count - 1; i++)
+                Assert.That(Vector3.Angle(path[i] - path[i - 1], path[i + 1] - path[i]),
+                    Is.LessThan(75), $"Turn at ring {i}");
+        }
     }
 }
