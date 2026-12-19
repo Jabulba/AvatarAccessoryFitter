@@ -41,6 +41,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return nearest;
         }
 
+        internal ClearanceSurface ClearanceIndex => fittingSurface.ClearanceIndex;
         readonly FittingSurfacePreview fittingSurface;
         readonly CordSections sections;
         readonly PendantPlacement pendant;

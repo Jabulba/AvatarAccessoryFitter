@@ -7,32 +7,6 @@ using static Jabulba.AvatarAccessoryFitter.NecklaceHistory;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
-    public sealed class BakeReview
-    {
-        public string HardStop { get; internal set; }
-        readonly List<string> failures = new();
-        public IReadOnlyList<string> Failures => failures.AsReadOnly();
-        readonly List<string> advisories = new();
-        public IReadOnlyList<string> Advisories => advisories.AsReadOnly();
-
-        internal void Fail(string message)
-        {
-            if (!failures.Contains(message)) failures.Add(message);
-        }
-
-        internal void Advise(string message) => advisories.Add(message);
-
-        internal void CheckClearance(string part, ClearanceReading reading)
-        {
-            if (reading.Passes) return;
-            string consequence = reading.MeasuredMm < 0 ? "The part clips into the surface." :
-                "The smaller gap leaves less room for motion.";
-            Fail($"{part} clearance · {reading.Label}. {consequence} Lift the cord or adjust the minimum.");
-        }
-
-        internal string Problem => HardStop ?? (failures.Count == 0 ? null : string.Join("\n", failures));
-    }
-
     public sealed partial class NecklaceFitter
     {
         NecklaceHistory SelectedHistory
@@ -92,31 +66,13 @@ namespace Jabulba.AvatarAccessoryFitter
         CordFitPreview reviewedFit;
         BakeReview lastReview;
 
-        internal BakeReview ReviewFit(CordFitPreview preview)
+        static void CheckPath(CordFitPreview preview, BakeReview review)
         {
-            var review = new BakeReview();
-            // The editable mesh stores points in single-precision local
-            // coordinates. A large local origin can move or flatten a ring.
-            if (cord is MeshRenderer)
-            {
-                var node = cord.transform;
-                var world = preview.Vertices.Select(point => node.TransformPoint(node.InverseTransformPoint(point))).ToArray();
-                CheckCordShape(preview, world, review);
-            }
-            if (ClaspPlacementProblem(preview) is string placement) review.Fail(placement);
-            review.CheckClearance("Cord", preview.Clearance);
-            if (preview.Clasp != null) review.CheckClearance("Clasp", preview.Clasp.Clearance);
-            if (preview.Pendant != null)
-            {
-                review.CheckClearance("Pendant", preview.Pendant.Clearance);
-                CheckAttachment(preview, preview.Pendant.RendererToWorld, preview.SwingPivotToWorld, review);
-            }
             foreach (var finding in preview.PathFindings)
                 if (finding.IsFailure)
-                    review.Fail($"Cord section {finding.Section + 1} · {finding.Explanation}. The loop may fold or overlap. Reduce the lift or adjust drape width.");
+                    review.Fail("Cord", $"{finding.Kind} {finding.Section}", $"Cord section {finding.Section + 1} · {finding.Explanation}. The loop may fold or overlap. Reduce the lift or adjust drape width.");
                 else
                     review.Advise($"Cord section {finding.Section + 1} · {finding.Explanation}. Check the silhouette or spread the lift.");
-            return review;
         }
 
         // The selected front should still pass through the hanging loop or
@@ -150,7 +106,7 @@ namespace Jabulba.AvatarAccessoryFitter
             string Where(Vector3 point) => (point * 1000).ToString("F3") + " mm";
             string location = $"Pendant at {Where(ornament.MultiplyPoint3x4(Vector3.zero))}";
             if (!attached)
-                review.Fail($"{location} misses the attachment at {Where(fit.Front)}. The pendant may hang detached. Align the loop with the cord or move the front mark.");
+                review.Fail("Pendant", "attachment", $"{location} misses the attachment at {Where(fit.Front)}. The pendant may hang detached. Align the loop with the cord or move the front mark.");
             if (swing is not Matrix4x4 pivot) return;
             var position = pivot.MultiplyPoint3x4(Vector3.zero);
             var intended = fit.SwingPivotToWorld.Value;
@@ -164,7 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!attached || Vector3.Distance(position, intended.MultiplyPoint3x4(Vector3.zero)) > .0001f ||
                 Vector3.Angle(pivot.MultiplyVector(swingAxis), intended.MultiplyVector(swingAxis)) > .01f ||
                 throughLoop && angle > 0 && (!StillThreaded(angle) || !StillThreaded(-angle)))
-                review.Fail($"{location} · swing pivot at {Where(position)}. Swing may separate from the cord or rotate off axis. Check the pivot offset, parent scale and hanging loop.");
+                review.Fail("Pendant", "swing", $"{location} · swing pivot at {Where(position)}. Swing may separate from the cord or rotate off axis. Check the pivot offset, parent scale and hanging loop.");
         }
 
         public string LastBakeError { get; private set; }
@@ -304,7 +260,7 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int i = 0; i < world.Length; i++)
                 motion = Mathf.Max(motion, Vector3.Distance(world[i], preview.Vertices[i]));
             if (motion > limit)
-                review.Fail($"Cord placement changes by {motion * 1000:0.###} mm. The cord can miss its supports. Check the origin, scale and skinning.");
+                review.Fail("Cord", "placement", $"Cord placement changes by {motion * 1000:0.###} mm. The cord can miss its supports. Check the origin, scale and skinning.", motion * 1000, .1);
 
             // A displacement under half the tolerance at each endpoint
             // guarantees that the distance between them stays in budget.
@@ -324,44 +280,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
             if (change > limit)
-                review.Fail($"Cord thickness changes by {change * 1000:0.###} mm. Sections may flatten or bulge. Check the origin, scale and skinning.");
-        }
-
-        ClearanceReading CheckAssignment(CordFitPreview preview, Vector3[] pose, BakeReview review)
-        {
-            var world = preview.SourceIndices.Select(i => cord.transform.TransformPoint(pose[i])).ToArray();
-            CheckCordShape(preview, world, review);
-            if (review.HardStop != null) throw new InvalidOperationException(review.HardStop);
-            var surface = CaptureFittingSurface().ClearanceIndex;
-            var reading = surface.Measure(world, preview.Triangles,
-                preview.RequestedClearanceMm, out _);
-            review.CheckClearance("Cord", reading);
-            CheckPart("Clasp", preview.Clasp);
-            CheckPart("Pendant", preview.Pendant);
-            if (preview.Pendant != null && preview.Pendant.Renderer != cord)
-                CheckAttachment(preview, preview.Pendant.Renderer.transform.localToWorldMatrix,
-                    preview.SwingPivot ? preview.SwingPivot.localToWorldMatrix : null, review);
-            return reading;
-
-            void CheckPart(string name, RigidFitPreview part)
-            {
-                if (part == null) return;
-                var renderer = part.Renderer;
-                var local = renderer == cord ? pose : renderer is SkinnedMeshRenderer skinned
-                    ? NecklacePiece.CapturePose(skinned) : SharedMesh(renderer).vertices;
-                var points = part.SourceIndices.Select(i => renderer.transform.TransformPoint(local[i])).ToArray();
-                if (points.Any(point => !float.IsFinite(point.sqrMagnitude)))
-                    throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
-                for (int i = 0; i < points.Length; ++i)
-                {
-                    if (Vector3.Distance(points[i], part.Vertices[i]) <= .0001f) continue;
-                    review.Fail(name == "Clasp" && ClaspPlacementProblem(preview) is string placement ? placement :
-                        $"{name} placement or shape differs from the preview. The connection may shift or distort. Check parent scale and skinning.");
-                    break;
-                }
-                var gap = surface.Measure(points, part.Triangles, part.Clearance.RequestedMm, out _);
-                review.CheckClearance(name, gap);
-            }
+                review.Fail("Cord", "thickness", $"Cord thickness changes by {change * 1000:0.###} mm. Sections may flatten or bulge. Check the origin, scale and skinning.", change * 1000, .1);
         }
 
         Transform PendantRoot(CordFitPreview preview)
@@ -387,20 +306,6 @@ namespace Jabulba.AvatarAccessoryFitter
             var local = (node.parent ? node.parent.worldToLocalMatrix : Matrix4x4.identity) * clasp.RendererToWorld;
             var turn = local * Matrix4x4.Scale(node.localScale).inverse;
             return (local.MultiplyPoint3x4(Vector3.zero), turn.rotation);
-        }
-
-        string ClaspPlacementProblem(CordFitPreview preview)
-        {
-            var node = ClaspRoot(preview);
-            if (!node) return null;
-            var pose = ClaspPose(node, preview.Clasp);
-            var matrix = (node.parent ? node.parent.localToWorldMatrix : Matrix4x4.identity)
-                * Matrix4x4.TRS(pose.position, pose.rotation, node.localScale);
-            var vertices = InspectionBarrel().Vertices;
-            for (int i = 0; i < vertices.Count; ++i)
-                if (!(Vector3.Distance(matrix.MultiplyPoint3x4(vertices[i]), preview.Clasp.Vertices[i]) <= .0001f))
-                    return "Clasp would change shape under nonuniform scale. Use a uniformly scaled parent or join the clasp to the cord mesh as a separate island.";
-            return null;
         }
 
         void PlaceRigidParts(CordFitPreview preview)
@@ -469,14 +374,13 @@ namespace Jabulba.AvatarAccessoryFitter
                     PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 PlaceRigidParts(preview);
                 Undo.FlushUndoRecordObjects();
-                int reviewed = review.Failures.Count;
-                var reading = CheckAssignment(preview, pose, review);
-                if (review.Failures.Count > reviewed)
-                    throw new InvalidOperationException(review.Problem);
+                var measured = MeasureOutput(preview, pose, null, out var clearance);
+                if (!review.Includes(measured))
+                    throw new InvalidOperationException("The assigned result changed since review. " + measured.Problem);
                 version = CaptureVersion(owner, AssetDatabase.AssetPathToGUID(assetPath), preview);
-                version.failures = review.Failures.ToArray();
-                version.advisories = review.Advisories.ToArray();
-                version.measuredClearanceMm = reading.MeasuredMm;
+                version.failures = measured.FailedChecks.ToArray();
+                version.advisories = measured.Advisories.ToArray();
+                version.measuredClearanceMm = clearance;
                 record.versions.Add(version);
                 if (!existing)
                 {

@@ -16,6 +16,38 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(prompted, Is.False);
         }
 
+        [Test]
+        public void ApprovalAndHistoryUseTheActualClaspEvenWhenItsIdealClearanceDiffers()
+        {
+            var clasp = ShearingClasp();
+            Fitter.SetClaspClearance(700);
+            double ideal = Fitter.PreviewEditedFit().Clasp.Clearance.MeasuredMm;
+            var review = Fitter.ReviewBake();
+            var printed = review.Failures.ToArray();
+            var actual = review.FailedChecks.Single(check => check.Part == "Clasp" && check.Check == "clearance");
+            Assert.That(actual.MeasuredMm, Is.Not.EqualTo(ideal).Within(.00001));
+            Assert.That(actual.Message, Does.Contain("clasp clearance"));
+            string[] confirmed = null;
+            var saved = window.BakeAnyway(current =>
+            {
+                confirmed = current.Failures.ToArray();
+                return true;
+            });
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(saved.MeshGuid);
+            var local = clasp.GetComponent<MeshFilter>().sharedMesh.vertices;
+            var gap = (local.Min(v => clasp.transform.TransformPoint(v).y) + .5) * 1000;
+            Assert.That(actual.MeasuredMm, Is.EqualTo(gap).Within(.00001));
+            Assert.That(saved.FailedChecks.Single(c => c.Check == "clearance").MeasuredMm, Is.EqualTo(gap).Within(.00001));
+            Assert.That(saved.Failures, Is.EqualTo(confirmed));
+            Assert.That(review.Failures, Is.EqualTo(printed));
+
+            Fitter.SetClaspClearance((float)((ideal + gap) / 2));
+            var next = Fitter.ReviewBake();
+            Assert.That(next.FailedChecks.Any(c => c.Check == "clearance"), Is.EqualTo(gap < ideal));
+            Assert.That(review.Failures, Is.EqualTo(printed));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ApprovalIsLimitedToTheReviewedChoicesEvenWhenGeometryIsIdentical(bool replace)
@@ -87,6 +119,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Vector3.Distance(fit.Front, pendant.position), Is.LessThan(.0001f));
             Assert.That(Bake(), Is.Null);
             var review = Fitter.ReviewBake();
+            var snapshot = review.Failures.ToArray();
             Assert.That(review.Failures, Has.Some.Contains("swing pivot"));
             Assert.That(review.Failures, Has.None.Contains("hang detached"));
             window.SetAutomaticFitVisible(true);
@@ -96,7 +129,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.BakeAnyway(_ => true), Is.Null);
             window.ApplyProjection(projection);
             Assert.That(window.ProjectionFailures, Does.Contain("swing pivot"));
-            var accepted = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            var accepted = window.BakeAnyway(current => current.Failures.SequenceEqual(snapshot));
             Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(accepted.MeshGuid);
             Assert.That(accepted.Failures, Has.Some.Contains("swing pivot"));
@@ -122,6 +155,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var before = swing.position;
             var sourceMesh = cord.sharedMesh;
             var review = Fitter.ReviewBake();
+            var snapshot = review.Failures.ToArray();
             Assert.That(review.HardStop, Is.Null);
             Assert.That(review.Failures, Has.Some.Contains("attachment"));
             Assert.That(review.Failures, Has.Some.Contains("swing").And.Some.Contains("pivot"));
@@ -131,10 +165,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.BakeAnyway(_ => false), Is.Null);
             Assert.That(swing.position, Is.EqualTo(before));
             Assert.That(cord.sharedMesh, Is.EqualTo(sourceMesh));
-            var saved = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            var saved = window.BakeAnyway(current => current.Failures.SequenceEqual(snapshot));
             Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(saved.MeshGuid);
-            Assert.That(saved.Failures, Is.EqualTo(review.Failures));
+            Assert.That(saved.Failures, Is.EqualTo(snapshot));
             Assert.That(Vector3.Distance(swing.position, before - Vector3.up * .012f), Is.LessThan(.0001f));
             Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(sourceMesh));
             Assert.That(Bake(), Is.Null);
@@ -155,11 +189,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
             Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
             var review = Fitter.ReviewBake();
+            var snapshot = review.Failures.ToArray();
             Assert.That(review.HardStop, Is.Null);
             Assert.That(review.Failures, Has.Some.Contains("doubles back"));
             Assert.That(review.Failures, Has.Some.Contains("Cord clearance").And.Some.Contains("clip"));
             Assert.That(Bake(), Is.Null);
-            var version = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            var version = window.BakeAnyway(current => current.Failures.SequenceEqual(snapshot));
             Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(version.MeshGuid);
             Assert.That(version.MeasuredClearanceMm, Is.LessThan(-.5));
@@ -174,7 +209,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(path));
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
             window.Select(first);
-            Assert.That(Fitter.FitVersions[0].Failures, Is.EqualTo(review.Failures));
+            Assert.That(Fitter.FitVersions[0].Failures, Is.EqualTo(snapshot));
             Assert.That(Fitter.FitVersions[1].Failures, Is.Empty);
         }
 
