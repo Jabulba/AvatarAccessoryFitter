@@ -518,6 +518,18 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Mathf.Abs((fit.Path[0].x + fit.Path[^1].x) * .5f), Is.LessThan(.0001f));
             Assert.That(Vector3.Distance(fit.Path[^1], original[^1] + shift), Is.LessThan(.0001f));
             Assert.That(fit.Path[fit.Path.Count / 2].z, Is.EqualTo(-.08f).Within(.0001f));
+
+            // Unequal support under the rims must never drag the locked
+            // attachment away from its lateral position.
+            AddNeckAndShoulders(.05f);
+            foreach (var slope in new[] { -.5f, .5f })
+            {
+                var points = support.vertices;
+                for (int i = 0; i < 4; i++) points[i].z = .115f + slope * points[i].x;
+                support.vertices = points;
+                var path = fitter.PreviewAutomaticFit().Path;
+                Assert.That(Mathf.Abs((path[0].x + path[^1].x) * .5f), Is.LessThan(.0001f));
+            }
         }
 
         [Test]
