@@ -74,8 +74,35 @@ namespace Jabulba.AvatarAccessoryFitter
             EditorGUI.BeginChangeCheck();
             float requested = EditorGUILayout.DelayedFloatField("Cord clearance (mm)", fitter.RequestedClearanceMm);
             if (EditorGUI.EndChangeCheck()) CommitCordClearance(requested);
+            DrawFrontControls();
             EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
             if (displayedFit != null) DrawClearanceReview(displayedFit);
+        }
+
+        void DrawFrontControls()
+        {
+            EditorGUI.BeginChangeCheck();
+            float drop = EditorGUILayout.DelayedFloatField(
+                new GUIContent("Front drop (mm)", "Positive lowers the front from its original height."), fitter.FrontDropMm);
+            if (EditorGUI.EndChangeCheck())
+            {
+                fitter.SetFrontDrop(drop);
+                Refresh();
+            }
+            var pendant = displayedFit?.Pendant;
+            if (pendant == null) return;
+            EditorGUI.BeginChangeCheck();
+            bool custom = EditorGUILayout.Toggle("Override pendant clearance", fitter.OverridePendantClearance);
+            using (new EditorGUI.DisabledScope(!custom))
+            {
+                float request = EditorGUILayout.DelayedFloatField("Pendant clearance (mm)", fitter.RequestedPendantClearanceMm);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    fitter.SetPendantClearance(custom ? request : null);
+                    Refresh();
+                }
+            }
+            EditorGUILayout.LabelField("Pendant  " + pendant.Clearance.Label, EditorStyles.wordWrappedLabel);
         }
 
         void DrawAutomaticFit(FittingSurfacePreview surface)
@@ -92,6 +119,14 @@ namespace Jabulba.AvatarAccessoryFitter
                     var b = fit.Vertices[fit.Triangles[3 * i + (j + 1) % 3]];
                     Handles.DrawLine(a, b);
                 }
+            }
+            DrawRigidPart("Pendant", fit.Pendant);
+            if (fit.Pendant != null && fit.Pendant.Renderer.name == "Swing")
+            {
+                var pivot = fit.Pendant.RendererToWorld.MultiplyPoint3x4(Vector3.zero);
+                Handles.color = new Color(.84f, .47f, 1);
+                Handles.DrawWireDisc(pivot, SceneView.currentDrawingSceneView.camera.transform.forward,
+                    HandleUtility.GetHandleSize(pivot) * .04f);
             }
             var section = Inspect(fit);
             if (section.Reading is not ClearanceReading reading) return;
