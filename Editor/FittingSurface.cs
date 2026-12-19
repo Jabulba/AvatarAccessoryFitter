@@ -162,7 +162,21 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal FittingSurfacePreview(List<FittingSurfaceTriangle> triangles, List<FittingSurfaceSelection> selections)
         {
-            Signature = Hash128.Compute(triangles);
+            var signature = Hash128.Compute(triangles);
+            // Identical flattened triangles can form different open and
+            // closed layers when a renderer is split or replaced.
+            foreach (var selection in selections)
+            {
+                int count = 0;
+                foreach (var piece in selection.Pieces)
+                {
+                    if (!piece.Included || !piece.Usable) continue;
+                    signature.Append(piece.Faces.Count);
+                    count += piece.Faces.Count;
+                }
+                signature.Append(count);
+            }
+            Signature = signature;
             Triangles = triangles.AsReadOnly();
             Selections = selections.AsReadOnly();
             HasUsableSurface = triangles.Count != 0 && !selections.Exists(selection =>

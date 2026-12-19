@@ -43,6 +43,129 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ALayerOfShirtOverAnOpenSkinPatchHidesTheBuriedFace()
+        {
+            support.vertices = new[]
+            {
+                new Vector3(-.01f, -.00128f, .06f), new Vector3(-.01f, -.00128f, .09f),
+                new Vector3(.01f, -.00128f, .09f), new Vector3(.01f, -.00128f, .06f)
+            };
+            var shirt = Object.Instantiate(body);
+            try
+            {
+                shirt.transform.position = Vector3.up * .001f;
+                fitter.AddFittingSurface(body);
+                fitter.AddFittingSurface(shirt);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                var dressed = fitter.PreviewAutomaticFit().Clearance;
+                Assert.That(dressed.MeasuredMm, Is.EqualTo(-.8).Within(.00001));
+                fitter.RemoveFittingSurface(1);
+                var skin = fitter.PreviewAutomaticFit().Clearance;
+                Assert.That(skin.MeasuredMm, Is.EqualTo(.2).Within(.00001));
+            }
+            finally { Object.DestroyImmediate(shirt); }
+        }
+
+        [Test]
+        public void ARecessEndsAtAnInteriorVertexButAnOpenRimHasNoBackWall()
+        {
+            // Four shallow facets meet at an interior vertex directly
+            // underneath a polygon corner, clear of the projection rays.
+            var rotation = Quaternion.AngleAxis(3.75f, Vector3.up);
+            body.transform.position = Vector3.forward;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var initial = fitter.PreviewAutomaticFit();
+            var corner = initial.Vertices[initial.SourceIndices.ToList().IndexOf(8)];
+            body.transform.position = Vector3.zero;
+            support.vertices = new[]
+            {
+                new Vector3(-.0002f, -.0002f, .080278f), new Vector3(-.0002f, .0002f, .080278f),
+                new Vector3(.0002f, .0002f, .080278f), new Vector3(.0002f, -.0002f, .080278f),
+                new Vector3(0, 0, .08028f)
+            }.Select(p => corner + rotation * (p - Vector3.forward * .08108f)).ToArray();
+            support.triangles = new[] { 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4 };
+            var crease = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(crease.MeasuredMm, Is.EqualTo(-.8).Within(.0001));
+            Assert.That(Vector3.Distance(crease.SurfacePoint, support.vertices[4]), Is.LessThan(.00001f));
+
+            // The sheet now ends 0.92 mm beyond the frontmost polygon
+            // vertex. No point on the cord is under its finite footprint.
+            support.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            support.vertices = new[]
+            {
+                new Vector3(-.001f, .0002f, .082f), new Vector3(-.001f, .0002f, .083f),
+                new Vector3(.001f, .0002f, .083f), new Vector3(.001f, .0002f, .082f)
+            };
+            var beyond = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(beyond.MeasuredMm, Is.InRange(.92, .95));
+            Assert.That(beyond.SurfacePoint.z, Is.EqualTo(.082f));
+        }
+
+        [Test]
+        public void CrossingLayersExposeTheirCommonCornerInsteadOfEitherBuriedFace()
+        {
+            var upright = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var flat = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                // Two 1.6 mm slabs cross at the bottom edge between rings.
+                // Leaving both requires 0.8 mm travel on each axis.
+                upright.transform.position = flat.transform.position = new Vector3(.002f, -.00108f, .08f);
+                upright.transform.localScale = new Vector3(.0016f, .008f, .008f);
+                flat.transform.localScale = new Vector3(.0038f, .0016f, .008f);
+                fitter.AddFittingSurface(upright);
+                fitter.SetCordClearance(-1);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                Assert.That(fitter.PreviewAutomaticFit().Clearance.Passes, Is.True);
+
+                fitter.AddFittingSurface(flat);
+                var crossing = fitter.PreviewAutomaticFit().Clearance;
+                Assert.That(crossing.MeasuredMm, Is.EqualTo(-1.13137085).Within(.0001));
+                Assert.That(crossing.Passes, Is.False);
+                Assert.That(Mathf.Abs(crossing.SurfacePoint.x - .002f), Is.EqualTo(.0008f).Within(.0000001f));
+                Assert.That(Mathf.Abs(crossing.SurfacePoint.y + .00108f), Is.EqualTo(.0008f).Within(.0000001f));
+
+                // Replacing the two meshes by the same closed islands in a
+                // shared renderer must still expose the intersection.
+                support.CombineMeshes(new[] { upright, flat }.Select(source => new CombineInstance
+                {
+                    mesh = source.GetComponent<MeshFilter>().sharedMesh,
+                    transform = source.transform.localToWorldMatrix
+                }).ToArray());
+                fitter.RemoveFittingSurface(1);
+                fitter.ReplaceFittingSurface(0, body);
+                var joined = fitter.PreviewAutomaticFit().Clearance;
+                Assert.That(joined.MeasuredMm, Is.EqualTo(-1.13137085).Within(.0001));
+            }
+            finally
+            {
+                Object.DestroyImmediate(flat);
+                Object.DestroyImmediate(upright);
+            }
+        }
+
+        [Test]
+        public void AClosedRidgeIsClearRegardlessOfWhichIncidentFaceComesFirst()
+        {
+            // The bottom of the cord spans directly over the ridge. At the
+            // first ring, the right-hand face alone sees the cord behind it.
+            support.vertices = new[]
+            {
+                new Vector3(.002f, -.00258f, .079f), new Vector3(.002f, -.00258f, .081f),
+                new Vector3(.001f, -.00458f, .08f), new Vector3(.003f, -.00458f, .08f)
+            };
+            support.triangles = new[] { 0, 1, 3, 1, 0, 2, 0, 3, 2, 1, 2, 3 };
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var first = fitter.PreviewAutomaticFit().Clearance;
+            support.triangles = new[] { 1, 0, 2, 0, 1, 3, 0, 3, 2, 1, 2, 3 };
+            var second = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(first.MeasuredMm, Is.EqualTo(1.5).Within(.00001));
+            Assert.That(second.MeasuredMm, Is.EqualTo(1.5).Within(.00001));
+        }
+
+        [Test]
         public void ACloserPassingPatchCannotHidePenetrationBetweenTheSameRings()
         {
             // Both patches cross the same bottom cord edge. Neither

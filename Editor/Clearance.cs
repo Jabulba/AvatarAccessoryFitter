@@ -36,7 +36,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
     }
 
-    internal sealed class ClearanceSurface
+    internal sealed partial class ClearanceSurface
     {
         // Perform feature tests in double precision. A cord face can be much
         // smaller than either the body triangle or its world coordinates.
@@ -52,6 +52,13 @@ namespace Jabulba.AvatarAccessoryFitter
             public double Dot(Point b) => x * b.x + y * b.y + z * b.z;
             public Point Cross(Point b) => new Point(y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x);
             public double Squared => Dot(this);
+            public Point ProjectToSegment(Point a, Point b)
+            {
+                var edge = b - a;
+                if (edge.Squared == 0) return a;
+                double t = (this - a).Dot(edge) / edge.Squared;
+                return t <= 0 ? a : t >= 1 ? b : a + edge * t;
+            }
             public double this[int index] => index == 0 ? x : index == 1 ? y : z;
             public int Longest => x > y ? (x > z ? 0 : 2) : y > z ? 1 : 2;
             public static Point Min(Point a, Point b) => new Point(Math.Min(a.x, b.x), Math.Min(a.y, b.y), Math.Min(a.z, b.z));
@@ -80,8 +87,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 for (int i = 0; i < 3; i++)
                 {
                     var a = Corner(i);
-                    var edge = Corner((i + 1) % 3) - a;
-                    var q = a + edge * Math.Clamp((p - a).Dot(edge) / edge.Squared, 0, 1);
+                    var q = p.ProjectToSegment(a, Corner((i + 1) % 3));
                     if ((q - p).Squared < (best - p).Squared) best = q;
                 }
                 return best;
@@ -151,9 +157,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 var v = d - c;
                 var w = c - a;
                 // Each endpoint is the start of its triangle's next edge.
-                Consider(a, c + v * Math.Clamp(-w.Dot(v) / v.Squared, 0, 1));
-                if (u.Squared == 0) return;
-                Consider(a + u * Math.Clamp(w.Dot(u) / u.Squared, 0, 1), c);
+                Consider(a, a.ProjectToSegment(c, d));
+                Consider(c.ProjectToSegment(a, b), c);
                 var normal = u.Cross(v);
                 if (normal.Squared == 0) return;
                 double s = w.Cross(v).Dot(normal) / normal.Squared;
@@ -164,7 +169,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // The hierarchy belongs to one captured pose. Keep selected layers
         // separate so skin cannot hide a deeper penetration of clothing.
-        sealed class Layer
+        sealed partial class Layer
         {
             readonly Triangle[] faces;
             readonly Node root;
@@ -186,14 +191,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
 
-            internal Layer(List<FittingSurfaceTriangle> source)
+            internal Layer(List<Triangle> source)
             {
-                faces = new Triangle[source.Count];
-                for (int i = 0; i < source.Count; i++)
-                {
-                    var f = source[i];
-                    faces[i] = new Triangle(f.A, f.B, f.C);
-                }
+                faces = source.ToArray();
                 root = Build(0, source.Count);
                 // Where two outward faces form a valley, a point on
                 // their shared edge can be closer than either projection.
@@ -210,6 +210,7 @@ namespace Jabulba.AvatarAccessoryFitter
                         if ((opposite - faces[i].A).Dot(faces[i].Normal) > 0)
                         {
                             folds[3 * i + j] = other.face + 1;
+                            folds[3 * other.face + other.edge] = i + 1;
                         }
                     }
                     else edges[(a, b)] = (i, j);
@@ -294,21 +295,64 @@ namespace Jabulba.AvatarAccessoryFitter
                 return result;
             }
 
+            // Count oriented crossings of the positive X ray. Half-open
+            // projected edges count a shared diagonal once even if the
+            // closest feature is a ridge with two different normal signs.
+            int Winding(Node node, Point p)
+            {
+                if (p[0] > node.Max[0] || p[1] < node.Min[1] || p[1] > node.Max[1] ||
+                    p[2] < node.Min[2] || p[2] > node.Max[2]) return 0;
+                if (node.Left != null) return Winding(node.Left, p) + Winding(node.Right, p);
+
+                int hits = 0;
+                for (int i = node.Start; i < node.End; i++)
+                {
+                    var f = faces[i];
+                    int sign = Math.Sign(f.Normal[0]);
+                    if (sign == 0 || (f.A - p).Dot(f.Normal) * sign <= 0) continue;
+                    var a = f.A - p;
+                    var b = f.B - p;
+                    var c = f.C - p;
+                    if (sign < 0) (b, c) = (c, b);
+                    if (Covers(a, b) && Covers(b, c) && Covers(c, a)) hits += sign;
+                }
+                return hits;
+
+                static bool Covers(Point a, Point b)
+                {
+                    double cross = a[1] * b[2] - a[2] * b[1];
+                    return cross > 0 || (cross == 0 && (a[1] < b[1] || a[1] == b[1] && a[2] < b[2]));
+                }
+            }
+
             bool Inside(in Gap gap)
             {
+                if (gap.Squared == 0) return false;
+                if (solids != null)
+                {
+                    foreach (var solid in solids)
+                        if (solid.Winding(solid.root, gap.Outside) != 0) return true;
+                    return false;
+                }
+                if (Closed) return Winding(root, gap.Outside) != 0;
                 var face = faces[gap.Face];
-                if ((gap.Outside - gap.Surface).Dot(face.Normal) >= 0) return false;
-                if (face.ContainsProjection(gap.Outside)) return true;
-                // A finite open sheet ends at its rim.
-                if (boundary.Contains(gap.Surface.World)) return false;
+                var offset = gap.Outside - gap.Surface;
+                if (face.ContainsProjection(gap.Outside)) return offset.Dot(face.Normal) < 0;
+                // A finite open sheet ends at its rim. Only a shared valley
+                // has a negative distance in the wedge between projections.
                 for (int i = 0; i < 3; i++)
                 {
                     var a = face.Corner(i);
                     var b = face.Corner((i + 1) % 3);
-                    if ((b - a).Cross(gap.Outside - a).Dot(face.Normal) < 0 &&
-                        rim.Contains((a.World, b.World))) return false;
+                    var nearest = gap.Outside.ProjectToSegment(a, b);
+                    if ((nearest - gap.Surface).Squared != 0) continue;
+                    if ((nearest - a).Squared == 0 || (nearest - b).Squared == 0)
+                        return !boundary.Contains(nearest.World) && offset.Dot(face.Normal) < 0;
+                    int adjacent = folds[3 * gap.Face + i] - 1;
+                    return adjacent >= 0 && offset.Dot(face.Normal) < 0 &&
+                        offset.Dot(faces[adjacent].Normal) < 0;
                 }
-                return true;
+                return false;
             }
 
             internal ClearanceReading Nearest(Point point)
@@ -320,6 +364,32 @@ namespace Jabulba.AvatarAccessoryFitter
                     (inside ? -1 : 1) * Math.Sqrt(gap.Squared), 0);
             }
 
+            // Any inward point can escape a closed volume by moving
+            // along an axis. Bound that distance with the enclosing
+            // boxes of only the solids intersecting that axis line.
+            double DepthLimit(Point min, Point max)
+            {
+                if (!Closed) return double.PositiveInfinity;
+                var span = root.Max - root.Min;
+                double width = Math.Min(Math.Min(span[0], span[1]), span[2]);
+                if (solids != null)
+                    for (int i = 0; i < 3; i++)
+                    {
+                        int u = (i + 1) % 3, v = (i + 2) % 3;
+                        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+                        foreach (var solid in solids)
+                        {
+                            var box = solid.root;
+                            if (min[u] > box.Max[u] || max[u] < box.Min[u] ||
+                                min[v] > box.Max[v] || max[v] < box.Min[v]) continue;
+                            lo = Math.Min(lo, box.Min[i]);
+                            hi = Math.Max(hi, box.Max[i]);
+                        }
+                        width = Math.Min(width, hi - lo);
+                    }
+                return width * .5;
+            }
+
             internal ClearanceReading Measure(in Triangle part, float request)
             {
                 var gap = new Gap { Squared = double.PositiveInfinity };
@@ -327,7 +397,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var face = faces[gap.Face];
                 double distance = Math.Sqrt(gap.Squared);
                 var best = new ClearanceReading(gap.Outside.World, gap.Surface.World, face.Unit.World, distance, request);
-                var overlap = new Overlap();
+                var overlap = new Overlap { Maximum = DepthLimit(part.Min, part.Max) };
                 // Distance to a fixed convex triangle bounds distance to
                 // the entire layer. Only faces within this radius can win.
                 double limit = double.PositiveInfinity;
@@ -345,7 +415,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     limit = Math.Min(limit, Math.Max((rival.Closest(part.A) - part.A).Squared,
                         Math.Max((rival.Closest(part.B) - part.B).Squared, (rival.Closest(part.C) - part.C).Squared)));
                 }
-                if (rim.Count == 0 && overlap.Depth == 0 && (gap.Outside - gap.Surface).Dot(face.Normal) > 0) return best;
+                if (Closed && overlap.Depth == 0 && (gap.Outside - gap.Surface).Dot(face.Normal) > 0) return best;
                 if (Math.Sqrt(limit) > overlap.Depth)
                     Examine(root, part, part.Min, part.Max, limit, ref overlap);
                 if (overlap.Depth > 0)
@@ -365,69 +435,76 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 for (int i = node.Start; i < node.End; i++)
                 {
-                    overlap.Check(part, faces[i], this);
+                    overlap.CheckFace(part, faces[i], this);
                     for (int j = 0; j < 3; j++)
                     {
                         if ((vertexCones[i] & (1 << j)) != 0)
-                            overlap.Check(part, faces[i], this, j);
+                            overlap.CheckVertex(part, faces[i], j, this);
                         int adjacent = folds[3 * i + j] - 1;
-                        if (adjacent >= 0) overlap.Check(part, faces[i], this, j, adjacent);
+                        if (adjacent > i) overlap.CheckEdge(part, faces[i], j, this, faces[adjacent].Normal);
+                        else if (solids != null && rim.Contains((faces[i].Corner(j).World, faces[i].Corner((j + 1) % 3).World)))
+                            overlap.CheckEdge(part, faces[i], j, this);
                     }
                 }
             }
 
             internal struct Overlap
             {
-                internal double Depth;
+                internal double Depth, Maximum;
                 internal Point Outside, Surface, Normal;
 
-                // Project the entire part triangle into the finite footprint
-                // of this surface face, including edge-edge intersections.
-                internal void Check(in Triangle part, in Triangle face, Layer layer, int edge = -1, int adjacent = -1)
+                static int Behind(Span<Point> polygon, in Triangle part, in Triangle face)
                 {
-                    var n = face.Unit;
-                    double bound = edge < 0 ? Depth : 0;
-                    if ((face.A - part.A).Dot(n) <= bound && (face.A - part.B).Dot(n) <= bound &&
-                        (face.A - part.C).Dot(n) <= bound) return;
-
-                    Span<Point> polygon = stackalloc Point[9];
                     polygon[0] = part.A;
                     polygon[1] = part.B;
                     polygon[2] = part.C;
-                    int count = Clip(polygon, 3, face.A, n * -1);
-                    if (edge >= 0 && adjacent < 0)
+                    return Clip(polygon, 3, face.A, face.Normal * -1);
+                }
+
+                internal void CheckFace(in Triangle part, in Triangle face, Layer layer)
+                {
+                    var n = face.Unit;
+                    if ((face.A - part.A).Dot(n) <= Depth && (face.A - part.B).Dot(n) <= Depth &&
+                        (face.A - part.C).Dot(n) <= Depth) return;
+                    Span<Point> polygon = stackalloc Point[7];
+                    int count = Behind(polygon, part, face);
+                    for (int i = 0; i < 3 && count > 0; i++)
                     {
-                        var vertex = face.Corner(edge);
-                        count = Clip(polygon, count, vertex, vertex - face.Corner((edge + 1) % 3));
-                        count = Clip(polygon, count, vertex, vertex - face.Corner((edge + 2) % 3));
+                        var start = face.Corner(i);
+                        var inward = n.Cross(face.Corner((i + 1) % 3) - start);
+                        count = Clip(polygon, count, start, inward);
                     }
-                    else if (edge >= 0)
+                    if (count > 0) Deepest(polygon.Slice(0, count), face, layer);
+                }
+
+                internal void CheckVertex(in Triangle part, in Triangle face, int corner, Layer layer)
+                {
+                    Span<Point> polygon = stackalloc Point[6];
+                    int count = Behind(polygon, part, face);
+                    var vertex = face.Corner(corner);
+                    count = Clip(polygon, count, vertex, vertex - face.Corner((corner + 1) % 3));
+                    count = Clip(polygon, count, vertex, vertex - face.Corner((corner + 2) % 3));
+                    if (count > 0) Deepest(polygon.Slice(0, count), face, layer);
+                }
+
+                internal void CheckEdge(in Triangle part, in Triangle face, int edge, Layer layer, Point? neighbor = null)
+                {
+                    // Bound the wedge by the crease endpoints. At a union
+                    // cut the opposing face may be split across several
+                    // triangles. The exposed index resolves those rivals.
+                    Span<Point> polygon = stackalloc Point[9];
+                    int count = Behind(polygon, part, face);
+                    var a = face.Corner(edge);
+                    var b = face.Corner((edge + 1) % 3);
+                    count = Clip(polygon, count, a, b - a);
+                    count = Clip(polygon, count, b, a - b);
+                    count = Clip(polygon, count, a, (b - a).Cross(face.Normal));
+                    if (neighbor is Point other)
                     {
-                        // Only the wedge between the two inward normals,
-                        // bounded by the actual endpoints of the crease.
-                        var a = face.Corner(edge);
-                        var b = face.Corner((edge + 1) % 3);
-                        var other = layer.faces[adjacent].Normal;
-                        count = Clip(polygon, count, a, b - a);
-                        count = Clip(polygon, count, b, a - b);
                         count = Clip(polygon, count, a, other * -1);
-                        count = Clip(polygon, count, a, (b - a).Cross(n));
                         count = Clip(polygon, count, a, other.Cross(b - a));
                     }
-                    else
-                    {
-                        for (int i = 0; i < 3 && count > 0; i++)
-                        {
-                            var start = face.Corner(i);
-                            var inward = n.Cross(face.Corner((i + 1) % 3) - start);
-                            count = Clip(polygon, count, start, inward);
-                        }
-                    }
-                    if (count == 0) return;
-                    for (int i = 1; i + 1 < count; i++)
-                        Deepest(polygon[0], polygon[i], polygon[i + 1], face, layer);
-                    if (count < 3)
-                        Deepest(polygon[0], polygon[count - 1], polygon[count - 1], face, layer);
+                    if (count > 0) Deepest(polygon.Slice(0, count), face, layer);
                 }
 
                 static int Clip(Span<Point> polygon, int count, Point start, Point inward)
@@ -455,72 +532,89 @@ namespace Jabulba.AvatarAccessoryFitter
                 // The tangent there bounds distance from below, even if the
                 // closest point is on a shared edge. Cut away only regions
                 // where a rival beats this bound throughout.
-                void Deepest(Point a, Point b, Point c, in Triangle face, Layer layer)
+                List<Point> region, retained;
+
+                void Deepest(Span<Point> polygon, in Triangle face, Layer layer)
                 {
-                    double da = (a - face.Closest(a)).Squared;
-                    double db = (b - face.Closest(b)).Squared;
-                    double dc = (c - face.Closest(c)).Squared;
-                    if (db > da)
+                    region ??= new List<Point>(12);
+                    retained ??= new List<Point>(12);
+                    region.Clear();
+                    foreach (var p in polygon) region.Add(p);
+
+                    while (region.Count > 0 && Depth < Maximum)
                     {
-                        (a, b) = (b, a);
-                        da = db;
-                    }
-                    if (dc > da)
-                    {
-                        (a, c) = (c, a);
-                        da = dc;
-                    }
-                    double depth = Math.Sqrt(da);
-                    if (depth <= Depth) return;
-                    var nearest = layer.Closest(a);
-                    var origin = face.Closest(a);
-                    var n = (origin - a) * (1 / depth);
-                    if (depth <= Math.Sqrt(nearest.Squared))
-                    {
-                        Depth = depth;
-                        Outside = a;
-                        Surface = origin;
-                        Normal = n;
-                        return;
-                    }
-                    var rival = layer.faces[nearest.Face];
-                    // A rival can itself give a deeper admissible point.
-                    if (nearest.Squared > Depth * Depth && (rival.A - a).Dot(rival.Normal) > 0 &&
-                        rival.ContainsProjection(a))
-                    {
-                        Depth = Math.Sqrt(nearest.Squared);
-                        Outside = a;
-                        Surface = nearest.Surface;
-                        Normal = rival.Unit;
-                    }
-                    if (depth <= Depth || !Closer(a, origin, n, rival)) return;
-                    if ((rival.Closest(b) - b).Squared <= Depth * Depth &&
-                        (rival.Closest(c) - c).Squared <= Depth * Depth && nearest.Squared <= Depth * Depth)
-                        return;
-                    bool keepB = !Closer(b, origin, n, rival);
-                    bool keepC = !Closer(c, origin, n, rival);
-                    if (!keepB && !keepC) return;
-                    if (!keepB) (b, c) = (c, b);
-                    var ab = Bisect(a, b, origin, n, rival);
-                    if (keepB && keepC)
-                    {
-                        var ac = Bisect(a, c, origin, n, rival);
-                        if (ab.World.Equals(a.World) && ac.World.Equals(a.World))
+                        if (layer.solids != null)
                         {
-                            // The cut coincides with this corner at mesh
-                            // precision. Bisect the rest of the region.
-                            var mb = (a + b) * .5;
-                            var mc = (a + c) * .5;
-                            if (mb.World.Equals(a.World) && mc.World.Equals(a.World)) return;
-                            Deepest(mb, b, c, face, layer);
-                            Deepest(mb, c, mc, face, layer);
-                            Deepest(a, mb, mc, face, layer);
+                            var min = region[0];
+                            var max = min;
+                            foreach (var p in region)
+                            {
+                                min = Point.Min(min, p);
+                                max = Point.Max(max, p);
+                            }
+                            if (Depth >= layer.DepthLimit(min, max)) return;
+                        }
+                        int peak = 0;
+                        double squared = 0;
+                        for (int i = 0; i < region.Count; i++)
+                        {
+                            var p = region[i];
+                            double distance = (p - face.Closest(p)).Squared;
+                            if (distance <= squared) continue;
+                            squared = distance;
+                            peak = i;
+                        }
+                        double depth = Math.Sqrt(squared);
+                        if (depth <= Depth) return;
+                        var a = region[peak];
+                        var nearest = layer.Closest(a);
+                        var origin = face.Closest(a);
+                        var n = (origin - a) * (1 / depth);
+                        if (depth <= Math.Sqrt(nearest.Squared))
+                        {
+                            Depth = depth;
+                            Outside = a;
+                            Surface = origin;
+                            Normal = n;
                             return;
                         }
-                        Deepest(ab, ac, c, face, layer);
-                        Deepest(ab, b, c, face, layer);
+
+                        var rival = layer.faces[nearest.Face];
+                        if (nearest.Squared > Depth * Depth && layer.Inside(nearest))
+                        {
+                            Depth = Math.Sqrt(nearest.Squared);
+                            Outside = a;
+                            Surface = nearest.Surface;
+                            Normal = (Surface - a) * (1 / Depth);
+                        }
+                        if (!Closer(a, origin, n, rival)) return;
+
+                        // The rival wins on a convex set. Remove one whole
+                        // contiguous run of dominated corners, replacing it
+                        // with the chord between its two transition points.
+                        int size = region.Count;
+                        int prev = peak;
+                        int next = peak;
+                        do
+                        {
+                            prev = (prev + size - 1) % size;
+                            if (prev == peak) return;
+                        } while (Closer(region[prev], origin, n, rival));
+                        do next = (next + 1) % size;
+                        while (Closer(region[next], origin, n, rival));
+
+                        var last = Bisect(region[(prev + 1) % size], region[prev], origin, n, rival);
+                        var first = Bisect(region[(next + size - 1) % size], region[next], origin, n, rival);
+                        retained.Clear();
+                        if ((first - region[next]).Squared != 0) retained.Add(first);
+                        for (int i = next; ; i = (i + 1) % size)
+                        {
+                            retained.Add(region[i]);
+                            if (i == prev) break;
+                        }
+                        if ((last - region[prev]).Squared != 0) retained.Add(last);
+                        (region, retained) = (retained, region);
                     }
-                    else Deepest(ab, b, Bisect(c, b, origin, n, rival), face, layer);
                 }
 
                 static bool Closer(Point p, Point origin, Point n, in Triangle rival)
@@ -542,29 +636,11 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        readonly List<Layer> layers = new();
+        readonly Layer exposed;
 
-        internal ClearanceSurface(FittingSurfacePreview surface)
-        {
-            foreach (var selection in surface.Selections)
-            {
-                var selected = new List<FittingSurfaceTriangle>();
-                foreach (var piece in selection.Pieces)
-                    if (piece.Included) selected.AddRange(piece.Faces);
-                if (selected.Count > 0) layers.Add(new Layer(selected));
-            }
-        }
+        internal ClearanceSurface(FittingSurfacePreview surface) => exposed = Layer.Exposed(surface);
 
-        internal ClearanceReading Nearest(Vector3 point)
-        {
-            var best = layers[0].Nearest(point);
-            for (int i = 1; i < layers.Count; i++)
-            {
-                var next = layers[i].Nearest(point);
-                if (next.MeasuredMm < best.MeasuredMm) best = next;
-            }
-            return best;
-        }
+        internal ClearanceReading Nearest(Vector3 point) => exposed.Nearest(point);
 
         internal ClearanceReading Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices,
             float request, out ClearanceReading[] readings)
@@ -574,12 +650,7 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int i = 0; i < readings.Length; i++)
             {
                 var part = new Triangle(vertices[indices[3 * i]], vertices[indices[3 * i + 1]], vertices[indices[3 * i + 2]]);
-                var best = layers[0].Measure(part, request);
-                for (int j = 1; j < layers.Count; j++)
-                {
-                    var next = layers[j].Measure(part, request);
-                    if (next.MeasuredMm < best.MeasuredMm) best = next;
-                }
+                var best = exposed.Measure(part, request);
                 readings[i] = best;
                 if (best.MeasuredMm < readings[worst].MeasuredMm) worst = i;
             }
