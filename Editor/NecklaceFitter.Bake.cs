@@ -56,6 +56,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before baking.";
             preview = PreviewEditedFit();
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before baking.";
+            if (ClaspPlacementProblem(preview) is string placement) return placement;
             if (preview.Clasp != null && !preview.Clasp.Clearance.Passes) return "Clasp clearance: " + preview.Clasp.Clearance.Label;
             if (preview.Pendant != null && !preview.Pendant.Clearance.Passes) return "Pendant clearance: " + preview.Pendant.Clearance.Label;
             if (!preview.Clearance.Passes) return "Cord clearance: " + preview.Clearance.Label;
@@ -205,6 +206,30 @@ namespace Jabulba.AvatarAccessoryFitter
         Transform ClaspRoot(CordFitPreview preview) =>
             preview.Clasp != null && preview.Clasp.Renderer != cord ? preview.Clasp.Renderer.transform : null;
 
+        // Extract the turn in parent coordinates, removing the clasp's own
+        // scale first. A rotated nonuniform parent can demand shear, which a
+        // Transform cannot express. Check the actual proposed TRS on the mesh.
+        static (Vector3 position, Quaternion rotation) ClaspPose(Transform node, RigidFitPreview clasp)
+        {
+            var local = (node.parent ? node.parent.worldToLocalMatrix : Matrix4x4.identity) * clasp.RendererToWorld;
+            var turn = local * Matrix4x4.Scale(node.localScale).inverse;
+            return (local.MultiplyPoint3x4(Vector3.zero), turn.rotation);
+        }
+
+        string ClaspPlacementProblem(CordFitPreview preview)
+        {
+            var node = ClaspRoot(preview);
+            if (!node) return null;
+            var pose = ClaspPose(node, preview.Clasp);
+            var matrix = (node.parent ? node.parent.localToWorldMatrix : Matrix4x4.identity)
+                * Matrix4x4.TRS(pose.position, pose.rotation, node.localScale);
+            var vertices = InspectionBarrel().Vertices;
+            for (int i = 0; i < vertices.Count; ++i)
+                if (!(Vector3.Distance(matrix.MultiplyPoint3x4(vertices[i]), preview.Clasp.Vertices[i]) <= .00005f))
+                    return "Clasp would change shape under nonuniform scale. Use a uniformly scaled parent or join the clasp to the cord mesh as a separate island.";
+            return null;
+        }
+
         void PlaceRigidParts(CordFitPreview preview)
         {
             var root = PendantRoot(preview);
@@ -217,9 +242,9 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             var node = ClaspRoot(preview);
             if (!node) return;
-            var target = preview.Clasp.RendererToWorld;
+            var pose = ClaspPose(node, preview.Clasp);
             Undo.RecordObject(node, "Bake necklace");
-            node.SetPositionAndRotation(target.MultiplyPoint3x4(Vector3.zero), target.rotation);
+            node.SetLocalPositionAndRotation(pose.position, pose.rotation);
             if (PrefabUtility.IsPartOfPrefabInstance(node))
                 PrefabUtility.RecordPrefabInstancePropertyModifications(node);
         }

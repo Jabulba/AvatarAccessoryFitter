@@ -96,6 +96,28 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ASeparateClaspThatWouldShearWarnsBeforeChangingTheInstance()
+        {
+            first.transform.localScale = new Vector3(1, .3f, 1);
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(first.transform, false);
+            clasp.transform.localScale = new Vector3(.012f, .012f, .003f);
+            clasp.transform.position = Fitter.CordPath[4];
+            var before = clasp.transform.localToWorldMatrix;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(22);
+            var fit = Fitter.PreviewEditedFit();
+            Assert.That(Quaternion.Angle(Quaternion.identity, fit.Clasp.Displacement.rotation), Is.GreaterThan(1));
+            Assert.That(Fitter.BakeProblem, Does.Contain("nonuniform").And.Contain("Clasp"));
+            Assert.That(Bake(), Is.Null);
+            Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+        }
+
+        [Test]
         public void ASeparateClaspMovesWithItsSectionAndKeepsTheOriginalAnchorOnRevision()
         {
             first.transform.localScale = Vector3.one;
@@ -110,6 +132,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             foreach (float drop in new[] { 8f, 14f })
             {
+                var before = clasp.transform.localToWorldMatrix;
                 Fitter.SetFrontDrop(drop);
                 var fit = Fitter.PreviewEditedFit();
                 var expected = original - Vector3.up * (drop * .001f);
@@ -118,6 +141,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
                 Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
                 Assert.That(Fitter.OriginalSetup.Clasp.LocalPosition, Is.EqualTo(original));
+                Undo.PerformUndo();
+                Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
+                Undo.PerformRedo();
+                Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
             }
         }
 

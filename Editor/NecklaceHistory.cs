@@ -41,11 +41,13 @@ namespace Jabulba.AvatarAccessoryFitter
     [Serializable]
     public sealed class Placement
     {
-        [SerializeField] string id;
+        [SerializeField] string id, parentId;
+        [SerializeField] bool capturedParent;
         [SerializeField] Vector3 localPosition, localScale;
         [SerializeField] Quaternion localRotation;
 
         internal string TransformId => id;
+        internal string ParentId => capturedParent ? parentId : null;
         public Transform Transform => NecklaceHistory.Resolve<Transform>(id);
         public Vector3 LocalPosition => localPosition;
         public Quaternion LocalRotation => localRotation;
@@ -54,6 +56,8 @@ namespace Jabulba.AvatarAccessoryFitter
         internal Placement(Transform transform)
         {
             id = NecklaceHistory.Id(transform);
+            parentId = NecklaceHistory.ParentId(transform);
+            capturedParent = true;
             localPosition = transform.localPosition;
             localRotation = transform.localRotation;
             localScale = transform.localScale;
@@ -69,6 +73,11 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] Bounds localBounds;
         [SerializeField] SetupOverride[] overrides;
         [SerializeField] string transformId, meshOwnerId;
+        [SerializeField] string rootParentId, cordParentId;
+        [SerializeField] bool capturedParents;
+
+        internal string RootParentId => capturedParents ? rootParentId : null;
+        internal string CordParentId => capturedParents ? cordParentId : null;
         [SerializeField] float[] blendShapeWeights;
         [SerializeField] Vector3 localPosition, localScale, rootPosition, rootScale;
         [SerializeField] Quaternion localRotation, rootRotation;
@@ -110,6 +119,9 @@ namespace Jabulba.AvatarAccessoryFitter
             localBounds = cord.localBounds;
             blendShapeWeights = cord is SkinnedMeshRenderer skinned ?
                 Enumerable.Range(0, mesh.blendShapeCount).Select(skinned.GetBlendShapeWeight).ToArray() : Array.Empty<float>();
+            capturedParents = true;
+            rootParentId = NecklaceHistory.ParentId(root.transform);
+            cordParentId = NecklaceHistory.ParentId(cord.transform);
             transformId = NecklaceHistory.Id(cord.transform);
             meshOwnerId = NecklaceHistory.Id(owner);
             var targets = new HashSet<Object> { cord, owner };
@@ -215,6 +227,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal Mesh SourceFor(Mesh assigned) =>
             assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) ? original.Mesh : assigned;
+
+        internal static string ParentId(Transform node) => node.parent ? Id(node.parent) : string.Empty;
 
         internal static string Id(Object item) => GlobalObjectId.GetGlobalObjectIdSlow(item).ToString();
 
