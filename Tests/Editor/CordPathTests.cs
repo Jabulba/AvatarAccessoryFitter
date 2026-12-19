@@ -499,7 +499,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, guide)), Is.LessThan(.000001f));
         }
 
-        static Mesh PlainLoop(int rings = 48, int sides = 6)
+        internal static Mesh PlainLoop(int rings = 48, int sides = 6, float radius = .001f)
         {
             Vector3[] vertices = new Vector3[rings * sides];
             int[] triangles = new int[vertices.Length * 6];
@@ -513,8 +513,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     int c = (a + sides) % vertices.Length;
                     int d = (b + sides) % vertices.Length;
                     float angle = 2 * Mathf.PI * side / sides;
-                    vertices[a] = radial * (.08f + .001f * Mathf.Cos(angle))
-                        + Vector3.up * (.001f * Mathf.Sin(angle));
+                    vertices[a] = radial * (.08f + radius * Mathf.Cos(angle))
+                        + Vector3.up * (radius * Mathf.Sin(angle));
                     new[] { a, c, b, b, c, d }.CopyTo(triangles, a * 6);
                 }
             }

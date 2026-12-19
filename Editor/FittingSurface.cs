@@ -52,8 +52,13 @@ namespace Jabulba.AvatarAccessoryFitter
             TryGetOutermostPoint(Triangles, outward, out point, maxDistance);
 
         internal static bool TryGetOutermostPoint(IReadOnlyList<FittingSurfaceTriangle> triangles,
-            Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity)
+            Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity) =>
+            TryGetOutermostPoint(triangles, outward, out point, out _, maxDistance);
+
+        internal static bool TryGetOutermostPoint(IReadOnlyList<FittingSurfaceTriangle> triangles,
+            Ray outward, out Vector3 point, out Vector3 normal, float maxDistance)
         {
+            normal = default;
             float farthest = -1;
             for (int i = 0; i < triangles.Count; i++)
             {
@@ -71,7 +76,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 float v = Vector3.Dot(outward.direction, q) / det;
                 if (v < -edgeTolerance || u + v > 1 + edgeTolerance) continue;
                 float distance = Vector3.Dot(ac, q) / det;
-                if (distance >= 0 && distance <= maxDistance && distance > farthest) farthest = distance;
+                if (distance >= 0 && distance <= maxDistance && distance > farthest)
+                {
+                    farthest = distance;
+                    normal = face.Normal;
+                }
             }
             point = farthest >= 0 ? outward.GetPoint(farthest) : default;
             return farthest >= 0;
