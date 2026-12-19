@@ -551,6 +551,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     Assert.That(Vector3.Distance(preview.Vertices[i], move.MultiplyPoint3x4(source[preview.SourceIndices[i]])),
                         Is.LessThanOrEqualTo(.0001f));
             }
+            // A high shoulder beside the clasp tilts the axis spanning
+            // the two neighboring sections. The fastener turns with it.
+            AddNeckAndShoulders(.068f);
+            var tilted = fitter.PreviewAutomaticFit();
+            var through = tilted.Path[0] - tilted.Path[^1];
+            var adjacent = tilted.Path[1] - tilted.Path[^2];
+            Assert.That(Vector3.Angle(adjacent, Vector3.right), Is.GreaterThan(.1f));
+            Assert.That(Vector3.Angle(through, adjacent), Is.LessThan(.1f));
             Assert.That(fitter.CordPath, Is.EqualTo(open));
             Assert.That(fitter.PathConfirmed, Is.True);
 

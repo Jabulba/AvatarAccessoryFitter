@@ -76,7 +76,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
         static Matrix4x4 CarryEnds(Vector3[] source, Vector3[] fitted)
         {
-            var turn = Quaternion.FromToRotation(source[^1] - source[0], fitted[^1] - fitted[0]);
+            // The two rims are constrained to the fastener. Read the
+            // change in axis from the first free section on either side.
+            var turn = Quaternion.FromToRotation(source[^2] - source[1], fitted[^2] - fitted[1]);
             var start = (source[0] + source[^1]) * .5f;
             var target = (fitted[0] + fitted[^1]) * .5f;
             var move = Matrix4x4.TRS(target - turn * start, turn, Vector3.one);
