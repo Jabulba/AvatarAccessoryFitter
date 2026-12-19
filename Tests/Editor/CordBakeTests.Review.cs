@@ -16,6 +16,64 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(prompted, Is.False);
         }
 
+        [TestCase(-1)]
+        [TestCase(1)]
+        [TestCase(0)]
+        public void BothRealEndsMustStaySeatedInTheBakedConnector(int offsetSign)
+        {
+            first.transform.localScale = Vector3.one;
+            source.triangles = CordPathTests.WithoutBackSpans(source, 96, 8);
+            var part = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            var midpoint = Vector3.back * .079316f;
+            Transform pivot = null;
+            if (offsetSign != 0)
+            {
+                var control = new GameObject("Pendant").transform;
+                control.SetParent(first.transform, false);
+                pivot = new GameObject("Swing").transform;
+                pivot.SetParent(control, false);
+                pivot.localPosition = midpoint + Vector3.right * .0104f;
+            }
+            part.name = pivot ? "Pendant" : "Clasp";
+            part.SetParent(pivot ? pivot : first.transform, false);
+            part.position = midpoint + Vector3.up * (.0009f * offsetSign);
+            part.localScale = new Vector3(.024f, .008f, .005f);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Fitter.OpenCord, Is.True);
+            var fit = Fitter.PreviewEditedFit();
+            var start = part.position;
+            var ends = new[] { fit.Path[0], fit.Path[^1] };
+            bool Seated(Vector3 point) => part.GetComponent<MeshFilter>().sharedMesh.bounds
+                .Contains(part.InverseTransformPoint(point));
+            Assert.That(ends.All(Seated), Is.True);
+            if (pivot)
+            {
+                // Rotating about one end takes the other end out of the
+                // block on just one side of the 12 degree swing.
+                pivot.localRotation = Quaternion.AngleAxis(12 * offsetSign, Vector3.forward);
+                bool positive = ends.All(Seated);
+                pivot.localRotation = Quaternion.AngleAxis(-12 * offsetSign, Vector3.forward);
+                Assert.That(ends.All(Seated), Is.Not.EqualTo(positive));
+                pivot.localRotation = Quaternion.identity;
+                Assert.That(Fitter.ReviewBake().Failures, Has.Some.Contains("swing pivot"));
+                Assert.That(Bake(), Is.Null);
+            }
+            var saved = pivot ? window.BakeAnyway(_ => true) : Bake();
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(saved.MeshGuid);
+            var points = saved.Mesh.vertices;
+            foreach (int ring in new[] { 46, 50 })
+            {
+                var center = Enumerable.Range(ring * 8, 8).Select(i => points[i]).Aggregate((a,b) => a+b) / 8;
+                Assert.That(Seated(first.transform.TransformPoint(center)), Is.True);
+            }
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
+            Assert.That(part.position, Is.EqualTo(start));
+        }
+
         [Test]
         public void ApprovalAndHistoryUseTheActualClaspEvenWhenItsIdealClearanceDiffers()
         {

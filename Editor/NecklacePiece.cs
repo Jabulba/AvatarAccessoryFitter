@@ -51,6 +51,24 @@ namespace Jabulba.AvatarAccessoryFitter
             return Surrounds(a) && Surrounds(b);
         }
 
+        internal NecklacePiece Posed(Vector3[] pose)
+        {
+            var copy = (NecklacePiece)MemberwiseClone();
+            copy.vertices = sourceIndices.Select(i => pose[i]).ToArray();
+            return copy;
+        }
+
+        internal bool ThreadsLoop(Vector3 center, Vector3 tangent, NecklacePiece[] assembly)
+        {
+            var bounds = Bounds;
+            if (!bounds.Contains(center) || CordTrace.Inside(center, vertices, triangles)) return false;
+            // A narrow loop can meet the cord obliquely at the swing limits.
+            var size = bounds.size;
+            var normal = size.x <= Mathf.Min(size.y, size.z) ? Vector3.right :
+                size.y <= size.z ? Vector3.up : Vector3.forward;
+            return ThroughEye(center, normal, assembly) || ThroughEye(center, tangent, assembly);
+        }
+
         internal bool ThroughEye(Vector3 center, Vector3 axis, NecklacePiece[] assembly = null)
         {
             var u = Vector3.Cross(axis, Mathf.Abs(axis.y) < .9f ? Vector3.up : Vector3.forward).normalized;

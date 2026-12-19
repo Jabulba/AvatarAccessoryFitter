@@ -10,18 +10,19 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class CordFitPreview
     {
         public bool OpenCord { get; }
-        public IReadOnlyList<Vector3> Path { get; }
+        public IReadOnlyList<Vector3> Path { get; private set; }
+        internal bool EndsAtPendant { get; }
         public IReadOnlyList<CordPathFinding> PathFindings => pathFindings ??= CordPathReview.Check(sections, this);
         IReadOnlyList<CordPathFinding> pathFindings;
         internal float BendDegrees(int section) =>
             CordPathReview.Bend(Path, section, OpenCord ? CordPathReview.OpenReach(sections.SourcePath, Path, section)
                 : CordPathReview.Reach(sections.SourcePath, Path));
         internal IReadOnlyList<Quaternion> VertexTurns { get; }
-        public IReadOnlyList<Vector3> Vertices { get; }
+        public IReadOnlyList<Vector3> Vertices { get; private set; }
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
         public bool LockHorizontalPosition { get; }
-        public Vector3 Front { get; }
+        public Vector3 Front { get; private set; }
         public float HorizontalShiftMm => Vector3.Dot(Front - marks[(int)CordLandmark.Front], Right) * 1000;
         readonly Vector3[] marks;
         readonly CordDrape drape;
@@ -31,6 +32,46 @@ namespace Jabulba.AvatarAccessoryFitter
         public ClearanceReading Clearance { get; }
         public IReadOnlyList<ClearanceReading> FaceClearances { get; }
         internal IEnumerable<FittingSurfaceTriangle> ExposedTriangles { get; }
+
+        // Recheck the path on the generated skin. Carry the measured
+        // displacement of each section, preserving off-center guide marks.
+        internal CordFitPreview MeasuredPath(Vector3[] world)
+        {
+            var result = (CordFitPreview)MemberwiseClone();
+            var path = Path.ToArray();
+            foreach (var group in Enumerable.Range(0, world.Length).GroupBy(sections.SectionOf))
+            {
+                var delta = Vector3.zero;
+                foreach (int i in group) delta += world[i] - Vertices[i];
+                path[group.Key] += delta / group.Count();
+            }
+            if (OpenCord)
+            {
+                path[0] = RimCenter(sections.Rim(0));
+                path[^1] = RimCenter(sections.Rim(path.Length - 1));
+            }
+            result.Path = path;
+            result.Vertices = world;
+            result.Front = EndsAtPendant ? (path[0] + path[^1]) * .5f : path[LandmarkSection(CordLandmark.Front)];
+            result.pathFindings = null;
+            return result;
+
+            Vector3 RimCenter(int[] rim)
+            {
+                float total = 0;
+                var moment = Vector3.zero;
+                for (int i = 0; i < rim.Length; ++i)
+                {
+                    var a = world[rim[i]];
+                    var b = world[rim[(i + 1) % rim.Length]];
+                    float length = Vector3.Distance(a, b);
+                    moment += (a + b) * (.5f * length);
+                    total += length;
+                }
+                if (total == 0) throw new System.InvalidOperationException("The cord end collapsed. Check the scale.");
+                return moment / total;
+            }
+        }
 
         internal int NearestSection(Vector3 point)
         {
@@ -98,7 +139,8 @@ namespace Jabulba.AvatarAccessoryFitter
             LockHorizontalPosition = locked;
             this.marks = marks;
             this.drape = drape;
-            Front = fitter.EndsAtPendant ? (fitted[0] + fitted[^1]) * .5f :
+            EndsAtPendant = fitter.EndsAtPendant;
+            Front = EndsAtPendant ? (fitted[0] + fitted[^1]) * .5f :
                 fitted[LandmarkSection(CordLandmark.Front)];
             Pendant = pendant?.At(Front);
             SwingPivot = pendant?.SwingPivot;
@@ -247,8 +289,8 @@ namespace Jabulba.AvatarAccessoryFitter
             signature.Append(horizontalUnlocked ? 1 : 0);
             signature.Append(horizontalShiftMm);
             AppendClaspSignature(ref signature);
-            var pivot = FindSwingPivot();
-            AppendPendantSignature(ref signature, pivot);
+            var (pivot, angle, axis) = FindSwing();
+            AppendPendantSignature(ref signature, pivot, angle, axis);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);

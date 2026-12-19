@@ -84,7 +84,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var reading = surface.Measure(world, preview.Triangles, preview.RequestedClearanceMm, out _);
             measuredMm = reading.MeasuredMm;
             review.CheckClearance("Cord", reading);
-            CheckPath(preview, review);
+            var path = preview.MeasuredPath(world);
+            CheckPath(path, review);
             CheckPart("Clasp", preview.Clasp);
             CheckPart("Pendant", preview.Pendant);
             return review;
@@ -101,10 +102,64 @@ namespace Jabulba.AvatarAccessoryFitter
                     throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
                 CheckRigidShape(name, part, points, review);
                 review.CheckClearance(name, surface.Measure(points, part.Triangles, part.Clearance.RequestedMm, out _));
-                if (part == preview.Pendant)
-                    CheckAttachment(preview, renderer == cord ? part.RendererToWorld : node.localToWorldMatrix,
-                        preview.SwingPivot ? Node(preview.SwingPivot).localToWorldMatrix : null, review);
+                bool pendant = part == preview.Pendant;
+                if (pendant || path.OpenCord && !path.EndsAtPendant)
+                {
+                    var role = pendant ? PieceRole.Pendant : PieceRole.Clasp;
+                    var assembly = pieces.Where(piece => piece.Role == role).Select(piece => piece.Posed(local)).ToArray();
+                    CheckConnection(path, name, part, points, assembly, node.localToWorldMatrix,
+                        pendant && preview.SwingPivot ? Node(preview.SwingPivot).localToWorldMatrix : null, review);
+                }
             }
+        }
+
+        void CheckConnection(CordFitPreview path, string name, RigidFitPreview part, Vector3[] points,
+            NecklacePiece[] assembly, Matrix4x4 placement, Matrix4x4? pivot, BakeReview review)
+        {
+            bool twoEnds = path.OpenCord && (name == "Pendant" ? path.EndsAtPendant : !path.EndsAtPendant);
+            var axis = twoEnds ? (path.Path[^1] - path.Path[0]).normalized : path.Right;
+            bool Connected(Matrix4x4 undoSwing)
+            {
+                var local = placement.inverse * undoSwing;
+                var direction = local.MultiplyVector(axis).normalized;
+                bool Seated(Vector3 point)
+                {
+                    var center = local.MultiplyPoint3x4(point);
+                    if (assembly.Any(piece => piece.ThreadsLoop(center, direction, assembly) ||
+                        piece.Bounds.Contains(center) && CordTrace.Inside(center, piece.Vertices, piece.Triangles)))
+                        return true;
+                    // A solid connector may touch the cord without enclosing its center.
+                    var atRest = undoSwing.MultiplyPoint3x4(point);
+                    Vector3 Corner(int i) => points[part.Triangles[i]];
+                    for (int i = 0; i < part.Triangles.Count; i += 3)
+                    {
+                        var face = new ClearanceSurface.Triangle(Corner(i), Corner(i + 1), Corner(i + 2));
+                        if (Vector3.Distance(atRest, face.Closest(atRest).World) <= .0001f) return true;
+                    }
+                    return false;
+                }
+                return twoEnds ? Seated(path.Path[0]) && Seated(path.Path[^1]) : Seated(path.Front);
+            }
+
+            bool attached = Connected(Matrix4x4.identity);
+            string Where(Vector3 point) => (point * 1000).ToString("F3") + " mm";
+            string location = $"{name} at {Where(placement.MultiplyPoint3x4(Vector3.zero))}";
+            if (!attached)
+            {
+                var target = twoEnds ? $"cord ends at {Where(path.Path[0])} and {Where(path.Path[^1])}" :
+                    $"front at {Where(path.Front)}";
+                review.Fail(name, "attachment", $"{location} misses the attachment to the {target}. The part may hang detached. Align the connector with the cord or correct the path marks.");
+            }
+            if (pivot is not Matrix4x4 swing) return;
+            var position = swing.MultiplyPoint3x4(Vector3.zero);
+            var intended = path.SwingPivotToWorld.Value;
+            var (_, angle, swingAxis) = FindSwing();
+            bool SeatedAt(float degrees) => Connected(swing *
+                Matrix4x4.Rotate(Quaternion.AngleAxis(-degrees, swingAxis)) * swing.inverse);
+            if (!attached || Vector3.Distance(position, intended.MultiplyPoint3x4(Vector3.zero)) > .0001f ||
+                Vector3.Angle(swing.MultiplyVector(swingAxis), intended.MultiplyVector(swingAxis)) > .01f ||
+                angle > 0 && (!SeatedAt(angle) || !SeatedAt(-angle)))
+                review.Fail(name, "swing", $"{location} · swing pivot at {Where(position)}. Swing may separate from the cord or rotate off axis. Check the pivot offset, parent scale and hanging loop.");
         }
 
         static void CheckRigidShape(string name, RigidFitPreview part, Vector3[] points, BakeReview review)
