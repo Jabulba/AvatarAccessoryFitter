@@ -316,5 +316,25 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     - Vector3.Distance(source[i], source[j])));
             Assert.That(largestChange, Is.LessThanOrEqualTo(.0001f));
         }
+
+        [Test]
+        public void SteepShoulderClearsTheCordExteriorPerpendicularToTheFace()
+        {
+            AddNeckAndShoulders(.05f);
+            var hit = new Vector3(.08f, .05f, 0);
+            var normal = new Vector3(Mathf.Sqrt(.96f), .2f, 0);
+            var points = support.vertices;
+            for (int i = 12; i < points.Length; i++)
+                points[i].y += (hit.x - points[i].x) * normal.x / normal.y;
+            support.vertices = points;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            float gap = Enumerable.Range(0, fit.Vertices.Count)
+                .Where(i => fit.SourceIndices[i] / 8 == 24)
+                .Min(i => Vector3.Dot(fit.Vertices[i] - hit, normal));
+            Assert.That(gap, Is.GreaterThanOrEqualTo(.001f));
+            Assert.That(Vector3.Dot(fit.Path[24] - hit, normal), Is.EqualTo(.00208f).Within(.0001f));
+        }
     }
 }

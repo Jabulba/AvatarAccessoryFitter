@@ -30,12 +30,12 @@ namespace Jabulba.AvatarAccessoryFitter
             Vector3 origin = point + direction * Vector3.Dot(center - point, direction);
             if (vertical) origin -= direction * reach;
             float range = reach * (vertical ? 1.5f : 2f);
-            if (!FittingSurfacePreview.TryGetOutermostPoint(surface.Triangles, new Ray(origin, direction),
+            if (!surface.TryGetOutermostPoint(new Ray(origin, direction),
                     out var hit, out var normal, range)) return point;
-            // Measure gap perpendicular to a slope. Bound the response at
-            // grazing angles where a single face is a poor support estimate.
+            // Convert the full perpendicular radius and gap into travel
+            // along the projection ray, including on steep support.
             float incidence = Mathf.Abs(Vector3.Dot(normal, direction));
-            return hit + direction * (offset / Mathf.Max(.25f, incidence));
+            return incidence > 0 ? hit + direction * (offset / incidence) : point;
         }
 
         internal Vector3[] Project(Vector3[] path, Vector3[] marks, float[] radii, float clearance)

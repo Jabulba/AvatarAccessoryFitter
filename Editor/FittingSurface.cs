@@ -87,15 +87,11 @@ namespace Jabulba.AvatarAccessoryFitter
 
         /// <summary>Last selected layer along a ray from inside the avatar, in world space.</summary>
         public bool TryGetOutermostPoint(Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity) =>
-            TryGetOutermostPoint(Triangles, outward, out point, maxDistance);
+            TryGetOutermostPoint(outward, out point, out _, maxDistance);
 
-        internal static bool TryGetOutermostPoint(IReadOnlyList<FittingSurfaceTriangle> triangles,
-            Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity) =>
-            TryGetOutermostPoint(triangles, outward, out point, out _, maxDistance);
-
-        internal static bool TryGetOutermostPoint(IReadOnlyList<FittingSurfaceTriangle> triangles,
-            Ray outward, out Vector3 point, out Vector3 normal, float maxDistance)
+        internal bool TryGetOutermostPoint(Ray outward, out Vector3 point, out Vector3 normal, float maxDistance)
         {
+            var triangles = Triangles;
             normal = default;
             float farthest = -1;
             for (int i = 0; i < triangles.Count; i++)
