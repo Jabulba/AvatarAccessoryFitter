@@ -23,7 +23,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
             if (!showAutomaticFit) return;
-            EditorGUILayout.HelpBox("Orange shows the fitted cord. Inspect the front, back and both sides. " +
+            EditorGUILayout.HelpBox("White shows the fitted cord. Inspect the front, back and both sides. " +
                 "The original necklace stays in place.", MessageType.Info);
             EditorGUILayout.LabelField("Requested clearance", "+1 mm");
             EditorGUILayout.LabelField("Lock Horizontal Position", "On");
@@ -47,7 +47,7 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 Handles.zTest = CompareFunction.Always;
-                using var draw = new Handles.DrawingScope(new Color(1, .52f, .06f), Matrix4x4.identity);
+                using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
                 Handles.DrawLines(cordLines);
                 Handles.Label(fit.Path[0], "Automatic fit");
             }

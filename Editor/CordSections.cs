@@ -19,7 +19,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return ((curve[i] - previous).normalized + (next - curve[i]).normalized).normalized;
         }
 
-        public CordSections(Vector3[] path, Vector3[] vertices)
+        internal CordSections(Vector3[] path, Vector3[] vertices, Vector3[] sectionCenters)
         {
             this.path = path;
             tangents = new Vector3[path.Length];
@@ -29,14 +29,15 @@ namespace Jabulba.AvatarAccessoryFitter
             offsets = new Vector3[vertices.Length];
             for (int j = 0; j < vertices.Length; j++)
             {
+                var point = sectionCenters.Length == 0 ? vertices[j] : sectionCenters[j];
                 int i = 0;
                 for (int k = 1; k < path.Length; k++)
-                    if ((vertices[j] - path[k]).sqrMagnitude < (vertices[j] - path[i]).sqrMagnitude) i = k;
+                    if ((point - path[k]).sqrMagnitude < (point - path[i]).sqrMagnitude) i = k;
                 // Manual traces need not coincide with mesh rings. Interpolate
                 // between the bracketing planes using signed axial distances.
-                float d = Vector3.Dot(vertices[j] - path[i], tangents[i]);
+                float d = Vector3.Dot(point - path[i], tangents[i]);
                 int next = (i + (d > 0 ? 1 : -1) + path.Length) % path.Length;
-                float e = Vector3.Dot(vertices[j] - path[next], tangents[next]);
+                float e = Vector3.Dot(point - path[next], tangents[next]);
                 float t = d * e < 0 ? d / (d - e) : 0;
                 positions[j] = (i, next, t);
                 offsets[j] = vertices[j] - Vector3.Lerp(path[i], path[next], t);

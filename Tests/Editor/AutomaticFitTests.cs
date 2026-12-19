@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -69,7 +70,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             {
                 int i = vertices.Count;
                 vertices.AddRange(new[] { start, start + across, start + across + along, start + along });
-                triangles.AddRange(new[] { i, i+1, i+2, i, i+2, i+3 });
+                triangles.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
             }
 
             Patch(new Vector3(-.065f, -.1f, .115f), Vector3.right * .13f, Vector3.up * .12f);
@@ -135,7 +136,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var fit = fitter.PreviewAutomaticFit();
             Assert.That(fit.Vertices.Count, Is.EqualTo(source.Length));
-            Assert.That(fit.SourceIndices, Is.EquivalentTo(System.Linq.Enumerable.Range(0, source.Length)));
+            Assert.That(fit.SourceIndices, Is.EquivalentTo(Enumerable.Range(0, source.Length)));
             var vertices = new Vector3[source.Length];
             for (int i = 0; i < vertices.Length; ++i) vertices[fit.SourceIndices[i]] = fit.Vertices[i];
             Assert.That(fit.Triangles.Count, Is.EqualTo(tube.triangles.Length));
@@ -149,15 +150,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     return Vector3.Lerp(fit.Path[(int)index], fit.Path[((int)index + 1) % fit.Path.Count], index % 1);
                 }
                 var center = AtRing(ring);
-                var tangent = ((AtRing(ring+1) - center).normalized + (center - AtRing(ring-1)).normalized).normalized;
+                var tangent = ((AtRing(ring + 1) - center).normalized + (center - AtRing(ring - 1)).normalized).normalized;
                 for (int side = 0; side < 8; ++side)
                 {
                     int i = ring * 8 + side;
                     var offset = vertices[i] - center;
                     Assert.That(offset.magnitude, Is.EqualTo(.00108f).Within(.0001f));
                     Assert.That(Vector3.Dot(tangent, offset), Is.EqualTo(0).Within(.0001f),
-                        $"ring {ring}, side {side} at {transform.InverseTransformPoint(center):F5} near " +
-                        $"{transform.InverseTransformPoint(AtRing(ring-1)):F5} and {transform.InverseTransformPoint(AtRing(ring+1)):F5}");
+                        $"Ring {ring}, side {side}");
                     for (int other = 0; other < side; ++other)
                     {
                         int j = ring * 8 + other;
@@ -196,6 +196,57 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var hit = new Vector3(.08f, .05f, 0);
             var normal = new Vector3(.6f, .8f, 0);
             Assert.That(Vector3.Dot(path[24] - hit, normal), Is.EqualTo(.00316f).Within(.0001f));
+        }
+
+        [Test]
+        public void SwappingShoulderLabelsKeepsSupportOnThePhysicalSide()
+        {
+            AddNeckAndShoulders(.05f);
+            fitter.AddFittingSurface(body);
+            var path = fitter.CordPath;
+            fitter.Mark(CordLandmark.LeftShoulder, path[24]);
+            fitter.Mark(CordLandmark.RightShoulder, path[72]);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path[24].y, Is.EqualTo(.05208f).Within(.0001f));
+            Assert.That(fit.Path[72].y, Is.EqualTo(.03208f).Within(.0001f));
+            Assert.That(fit.Path[48].z, Is.EqualTo(-.06708f).Within(.0001f));
+            Assert.That(fit.Path[0].z, Is.EqualTo(.11708f).Within(.0001f));
+        }
+
+        [TestCase("PC", .84f, .91f, .76f)]
+        [TestCase("Mobile", 1.24f, 1.09f, 1.31f)]
+        public void OnlyTheAdjustedTubeBendsAndItsSectionsKeepTheirDimensions(string model, float x, float y, float z)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            Object.DestroyImmediate(loop);
+            loop = Object.Instantiate(asset);
+            var renderer = loop.GetComponentInChildren<SkinnedMeshRenderer>();
+            renderer.transform.localScale = new Vector3(x, y, z);
+            foreach (string control in new[] { "Width", "Depth", "Rise" })
+                renderer.SetBlendShapeWeight(renderer.sharedMesh.GetBlendShapeIndex(control), 65);
+            fitter.SelectNecklace(loop);
+            var cord = fitter.Pieces.Single(p => p.Role == PieceRole.Cord);
+            var before = fitter.CordPath;
+            // A flat chest just ahead of the current attachment point.
+            body.transform.position = before[0] - Vector3.forward * .105f;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path[0].z - before[0].z, Is.GreaterThan(.011f));
+            Assert.That(fit.SourceIndices, Is.EquivalentTo(cord.SourceIndices));
+            var original = cord.Vertices.Select(renderer.transform.TransformPoint).ToArray();
+            var after = fit.SourceIndices.Select((index, i) => (index, i)).ToDictionary(
+                pair => pair.index, pair => fit.Vertices[pair.i]);
+            var rings = Enumerable.Range(0, original.Length).GroupBy(i =>
+                Enumerable.Range(0, before.Count).OrderBy(k => Vector3.Distance(before[k], original[i])).First());
+            foreach (var ring in rings)
+            foreach (int i in ring)
+            foreach (int j in ring.Where(j => j < i))
+                Assert.That(Vector3.Distance(after[cord.SourceIndices[i]], after[cord.SourceIndices[j]]),
+                    Is.EqualTo(Vector3.Distance(original[i], original[j])).Within(.0001f),
+                    $"Section {ring.Key}, vertices {i} and {j}");
         }
     }
 }

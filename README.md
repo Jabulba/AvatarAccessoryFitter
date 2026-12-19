@@ -26,6 +26,14 @@ Inspect the proposed roles before confirming. Pieces named Clasp or Ignore recei
 
 Review one closed loop or a tube with two open rims or flat end caps. Both ends must meet the same Clasp or Pendant, including inside a hollow bore. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
 
+## Preview a plain loop
+
+With the avatar upright in the fit pose, select the skin or clothing in the Hierarchy and choose **Add selected surface meshes**. Confirm the cord path and choose **Preview automatic fit**. The white wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
+
+Check the front, side and back in the Scene view. The rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
+
+The cord aims for **+1 mm** from its exterior at support. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview. This step shows the cord only.
+
 ## Editor tests
 
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.

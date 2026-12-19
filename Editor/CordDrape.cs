@@ -43,18 +43,20 @@ namespace Jabulba.AvatarAccessoryFitter
             var result = new Vector3[path.Length];
             var indices = marks.Select(mark => Enumerable.Range(0, path.Length)
                 .OrderBy(i => (mark - path[i]).sqrMagnitude).First()).ToArray();
+            int Along(int mark) => (indices[mark] - indices[0] + path.Length) % path.Length;
+            int winding = Along(1) < Along(3) ? 1 : -1;
             // Walk each quadrant by physical length, independently of the
             // number of rings or any extra guides on that side.
             for (int quarter = 0; quarter < 4; quarter++)
             {
                 int start = quarter % 2 == 0 ? quarter : (quarter + 1) % 4;
                 int end = quarter % 2 == 0 ? (quarter + 1) % 4 : quarter;
-                int step = quarter % 2 == 0 ? 1 : -1;
+                int step = quarter % 2 == 0 ? winding : -winding;
                 int count = (step * (indices[end] - indices[start]) + path.Length) % path.Length;
                 int Index(int i) => (indices[start] + step * i + path.Length) % path.Length;
                 var length = new float[count + 1];
                 for (int i = 1; i <= count; i++)
-                    length[i] = length[i-1] + Vector3.Distance(path[Index(i-1)], path[Index(i)]);
+                    length[i] = length[i - 1] + Vector3.Distance(path[Index(i - 1)], path[Index(i)]);
 
                 var outwards = start == 0 ? forward : -forward;
                 var mid = Support(marks[start], outwards, radii[indices[start]] + clearance);

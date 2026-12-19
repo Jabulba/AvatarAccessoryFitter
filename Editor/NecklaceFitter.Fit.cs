@@ -15,12 +15,11 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool LockHorizontalPosition => true;
         public float RequestedClearanceMm => 1;
 
-        internal CordFitPreview(Vector3[] path, Vector3[] vertices, Vector3[] marks, FittingSurfacePreview surface,
+        internal CordFitPreview(Vector3[] path, CordSections sections, Vector3[] marks, FittingSurfacePreview surface,
             IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles)
         {
             SourceIndices = sourceIndices;
             Triangles = triangles;
-            var sections = new CordSections(path, vertices);
             var fitted = new CordDrape(marks, surface).Project(path, marks, sections.Radii, RequestedClearanceMm * .001f);
             Path = System.Array.AsReadOnly(fitted);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
@@ -44,12 +43,17 @@ namespace Jabulba.AvatarAccessoryFitter
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);
-            signature.Append(geometry.Triangles);
+            var tube = pieces[tracedPiece];
+            var indices = tube.SourceIndices.ToArray();
+            var triangles = tube.Triangles.ToArray();
+            signature.Append(indices);
+            signature.Append(triangles);
             if (automaticFit != null && fitSignature == signature) return automaticFit;
             Vector3[] World(Vector3[] local) => local.Select(transform.MultiplyPoint3x4).ToArray();
-            automaticFit = new CordFitPreview(World(path), World(geometry.Surface), World(landmarks), surface,
-                System.Array.AsReadOnly(Enumerable.Range(0, geometry.Surface.Length).ToArray()),
-                System.Array.AsReadOnly(geometry.Triangles));
+            var sourcePath = World(path);
+            var sections = new CordSections(sourcePath, World(geometry.Surface), World(geometry.SectionCentersByVertex));
+            automaticFit = new CordFitPreview(sourcePath, sections, World(landmarks), surface,
+                System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles));
             fitSignature = signature;
             return automaticFit;
         }

@@ -133,7 +133,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawScene(SceneView view)
         {
             if (fitter && Event.current.type == EventType.Repaint) DrawFittingSurface();
-            if (!fitter || !fitter.CordRenderer) return;
+            if (!fitter || !fitter.CordRenderer || showAutomaticFit) return;
             DrawPieces();
             if (Event.current.type == EventType.Repaint)
             {

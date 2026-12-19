@@ -16,6 +16,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public Vector3[] Surface = {};
         public int[] Triangles = {};
         public Vector3[] Sections = {};
+        public Vector3[] SectionCentersByVertex = {};
         public CordTopology Topology;
         public bool ClosedTube => Topology == CordTopology.Loop;
         public bool OpenTube => Topology == CordTopology.TwoEnds;
@@ -168,6 +169,10 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var point in path) bounds.Encapsulate(point);
             if (order.Count != neighbors.Count || bounds.size.magnitude <= piece.Bounds.extents.magnitude)
                 return Array.Empty<Vector3>();
+            // A traced cross-section turns as one unit even if a blend
+            // shape or nonuniform scale tilted its plane.
+            geometry.SectionCentersByVertex = Enumerable.Range(0, vertices.Length)
+                .Select(i => centers[Section(i)]).ToArray();
             return path;
         }
 
