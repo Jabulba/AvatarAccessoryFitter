@@ -142,8 +142,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             CheckPosition(swing.position, start);
         }
 
-        [Test]
-        public void ASeparateClaspThatWouldShearWarnsBeforeChangingTheInstance()
+        GameObject ShearingClasp()
         {
             first.transform.localScale = new Vector3(1, .3f, 1);
             var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -151,11 +150,33 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             clasp.transform.SetParent(first.transform, false);
             clasp.transform.localScale = new Vector3(.012f, .012f, .003f);
             clasp.transform.position = Fitter.CordPath[4];
-            var before = clasp.transform.localToWorldMatrix;
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             window.Select(first);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Fitter.SetFrontDrop(22);
+            return clasp;
+        }
+
+        [Test]
+        public void ProjectAgainWarnsWhenASeparateClaspWouldChangeShape()
+        {
+            var clasp = ShearingClasp();
+            var before = clasp.transform.localToWorldMatrix;
+            window.SetAutomaticFitVisible(true);
+            window.ProjectAgain();
+            window.ReplaceFittingSurface(0, Object.Instantiate(support));
+            var review = window.Projection;
+            Assert.That(review.RemainingFailures, Does.Contain("Clasp").And.Contain("nonuniform"));
+            window.ApplyProjection(review);
+            Assert.That(window.ProjectionFailures, Does.Contain("Clasp").And.Contain("nonuniform"));
+            Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void ASeparateClaspThatWouldShearWarnsBeforeChangingTheInstance()
+        {
+            var clasp = ShearingClasp();
+            var before = clasp.transform.localToWorldMatrix;
             var fit = Fitter.PreviewEditedFit();
             Assert.That(Quaternion.Angle(Quaternion.identity, fit.Clasp.Displacement.rotation), Is.GreaterThan(1));
             Assert.That(Fitter.BakeProblem, Does.Contain("nonuniform").And.Contain("Clasp"));

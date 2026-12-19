@@ -22,6 +22,12 @@ namespace Jabulba.AvatarAccessoryFitter
             Refresh();
         }
 
+        public void SetSurfacePieceIncluded(int surfaceIndex, int pieceIndex, bool included)
+        {
+            SurfaceWorkflow.SetSurfacePieceIncluded(surfaceIndex, pieceIndex, included);
+            Refresh();
+        }
+
         public void AddSelectedFittingSurfaces()
         {
             foreach (var selected in Selection.gameObjects)
@@ -122,11 +128,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 using var disabled = new EditorGUI.DisabledScope(!piece.Usable);
                 string label = $"Piece {j + 1}" + (piece.Usable ? "" : " (unusable)");
                 bool include = EditorGUILayout.ToggleLeft(label, piece.Included);
-                if (include != piece.Included)
-                {
-                    SurfaceWorkflow.SetSurfacePieceIncluded(index, j, include);
-                    Refresh();
-                }
+                if (include != piece.Included) SetSurfacePieceIncluded(index, j, include);
                 using (new EditorGUI.DisabledScope(selection.Unresolved.Count > 0))
                     if (GUILayout.Button("Only", GUILayout.Width(55)))
                     {

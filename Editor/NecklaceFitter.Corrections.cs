@@ -124,6 +124,11 @@ namespace Jabulba.AvatarAccessoryFitter
             if (LiftFor(shoulder) == 0 && SpanFor(shoulder) == LiftSpan.Local) return;
             Undo.IncrementCurrentGroup();
             Undo.RegisterCompleteObjectUndo(this, "Reset shoulder lift");
+            ClearShoulderLift(shoulder);
+        }
+
+        void ClearShoulderLift(CordLandmark shoulder)
+        {
             LiftFor(shoulder) = 0;
             SpanFor(shoulder) = LiftSpan.Local;
         }

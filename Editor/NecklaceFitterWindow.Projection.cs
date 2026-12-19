@@ -13,21 +13,6 @@ namespace Jabulba.AvatarAccessoryFitter
         public string Adjustments { get; }
         public string RemainingFailures { get; }
 
-        internal static string Failures(CordFitPreview fit)
-        {
-            var failures = new List<string>();
-            void Check(string part, ClearanceReading reading)
-            {
-                if (!reading.Passes) failures.Add(part + "  " + reading.Label);
-            }
-            Check("Cord", fit.Clearance);
-            if (fit.Clasp != null) Check("Clasp", fit.Clasp.Clearance);
-            if (fit.Pendant != null) Check("Pendant", fit.Pendant.Clearance);
-            foreach (var finding in fit.PathFindings)
-                if (finding.IsFailure) failures.Add($"Cord section {finding.Section + 1} · {finding.Explanation}");
-            return string.Join("\n", failures);
-        }
-
         string Choice => (keep ? "Keep " : "Clear ") + count;
         public string PreviewLabel => "Proposed fit · " + Choice;
         public string ActionLabel => "Apply · " + Choice;
@@ -43,7 +28,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Automatic = automatic;
             var edits = fitter.Corrections;
             Proposed = keep ? automatic.WithCorrections(fitter, edits) : automatic;
-            RemainingFailures = Failures(Proposed);
+            RemainingFailures = fitter.ProjectionFailures(Proposed);
             var changes = new List<string>();
             void Add(string name, float mm, string span = "")
             {
@@ -59,6 +44,22 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitter
     {
+        internal string ProjectionFailures(CordFitPreview fit)
+        {
+            var failures = new List<string>();
+            void Check(string part, ClearanceReading reading)
+            {
+                if (!reading.Passes) failures.Add(part + "  " + reading.Label);
+            }
+            if (ClaspPlacementProblem(fit) is string problem) failures.Add(problem);
+            Check("Cord", fit.Clearance);
+            if (fit.Clasp != null) Check("Clasp", fit.Clasp.Clearance);
+            if (fit.Pendant != null) Check("Pendant", fit.Pendant.Clearance);
+            foreach (var finding in fit.PathFindings)
+                if (finding.IsFailure) failures.Add($"Cord section {finding.Section + 1} · {finding.Explanation}");
+            return string.Join("\n", failures);
+        }
+
         bool surfaceDraft;
 
         // Surface edits during review belong to the proposal. They must not
@@ -81,8 +82,9 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.RegisterCompleteObjectUndo(this, "Project again");
             surfaceChoices = draft.surfaceChoices;
             if (keep) return;
-            drapeWidthMm = rightShoulderLiftMm = leftShoulderLiftMm = 0;
-            rightShoulderSpan = leftShoulderSpan = LiftSpan.Local;
+            drapeWidthMm = 0;
+            ClearShoulderLift(CordLandmark.LeftShoulder);
+            ClearShoulderLift(CordLandmark.RightShoulder);
         }
     }
 
@@ -133,7 +135,7 @@ namespace Jabulba.AvatarAccessoryFitter
             fitter.ApplyProjection(proposedSurfaces, keepCorrections);
             appliedFit = fitter.PreviewEditedFit();
             projectionConfirmation = reviewed.Confirmation;
-            projectionFailures = ProjectionReview.Failures(appliedFit);
+            projectionFailures = fitter.ProjectionFailures(appliedFit);
             CancelProjection();
         }
 
