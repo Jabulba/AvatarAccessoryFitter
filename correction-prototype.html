@@ -1,0 +1,548 @@
+<!doctype html>
+<!-- Throwaway prototype. How should a creator correct an automatic fit in the Scene view?
+     Three views (?variant=A, B or C) of the same in-memory example. No Unity code or asset writes.
+     A drawn test pose and explicit sample clearances stand in for projection and collision detection. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Correct the fit · Necklace fitter prototype</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--bg:#13161b;--panel:#242830;--line:#3b414b;--muted:#b2bdcd;--blue:#a1caff;--clear:#68dfc7;--allow:#ffca6a;--clip:#ff8984;--ink:#eef3fa;--old:#e8edf5}
+body{margin:0;font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:var(--bg)}
+button,input,select{font:inherit;color:inherit}button,label,select,input{cursor:pointer}
+button,select{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--ink);background:#323944;border:1px solid #485260;border-radius:5px;min-height:31px;padding:6px 11px}
+button:hover:enabled,select:hover{background:#405169;border-color:#91b1d9}
+button:disabled{cursor:default;opacity:.48}
+button.on,.on:hover:enabled{background:#294764;border-color:#739ecc;color:#e6f1ff}
+button.primary{font-weight:650;background:var(--blue);color:#13243c;border-color:transparent}
+button.primary:hover:enabled{background:#c7e0ff}
+button.primary:disabled{background:#3a414c;color:#a0aabc;opacity:1}
+button.flat{border-color:transparent;background:transparent}
+button.small{padding:4px 8px;font-size:13px}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input{margin:0;accent-color:#9ac7ff}input[type=range]{width:100%;min-width:65px;height:18px}
+input[type=checkbox]{height:16px;width:16px;flex-shrink:0}
+h1,h2,h3,p{margin:0}h1{font-size:17px;letter-spacing:-.03em}h2{font-size:15px;font-weight:650}h3{font-size:14px}
+small,.sub{color:var(--muted);font-size:12.5px}
+b,strong{font-weight:630}output{color:var(--blue);font-weight:580;white-space:nowrap}
+.row,header,footer,nav,.toolbar,.legend,.status,.sceneTitle,.readings{display:flex;align-items:center;gap:10px}
+.grow{flex:1}.between{justify-content:space-between}.wrap{flex-wrap:wrap}.stack{display:grid;gap:10px;align-content:start;min-width:0}
+.icon{width:17px;height:17px;flex-shrink:0}
+#app{height:calc(100dvh - 66px);display:flex;flex-direction:column;overflow:auto}
+header,footer{padding:10px 18px;flex-shrink:0;flex-wrap:wrap;background:#22262d;min-height:58px}
+header{border-bottom:1px solid #11141a}
+.brand{width:35px;height:35px;color:var(--blue)}
+.divider{height:23px;border-left:1px solid #474e5a;margin:0 4px}
+header .asset{font-size:13px;color:#ccd6e5}
+header small{display:block;color:#9ebcdd;font-size:12px}
+footer{border-top:1px solid #3a414d;gap:12px;min-height:64px}
+footer .icon{height:22px;width:22px}
+footer .grow{min-width:200px}
+footer button{min-width:122px}
+main{flex:1 0 auto;display:flex;min-width:0;background:#15181d;gap:1px}
+aside,.box{background:var(--panel)}
+aside{flex-shrink:0;width:clamp(316px,26vw,388px)}
+section{padding:14px 17px;border-bottom:1px solid var(--line)}
+section:last-child{border-bottom:0}
+.scene{min-width:0;display:flex;flex-direction:column;flex:1;background:#1c2128}
+.toolbar,.sceneTitle{background:#272c34;min-height:42px;flex-wrap:wrap;padding:8px 15px;border-bottom:1px solid #161a21;font-size:13px}
+.legend{font-size:12px;color:#d1d9e5;gap:14px;flex-wrap:wrap}
+.legend span,.status{display:inline-flex;align-items:center;gap:5px}
+.legend i{font-size:15px;font-style:normal}
+label.row{gap:7px;font-size:13px}
+.dash{display:inline-block;width:22px;border-top:2px dashed var(--old)}
+.art{display:flex;align-items:center;flex:1;min-height:275px;position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(#4f60751e 1px,transparent 1px) center/28px 28px,linear-gradient(90deg,#4f60751e 1px,transparent 1px) center/28px 28px,radial-gradient(ellipse at 48% 38%,#344354,#1a2029 80%)}
+.art>svg{position:absolute;height:100%;width:100%;user-select:none;display:block}
+svg text{font-family:system-ui,sans-serif}
+svg [data-drag]{cursor:ns-resize;touch-action:none}
+svg [data-drag="bow"]{cursor:ew-resize}
+svg [data-drag]:hover .grip,svg [data-drag]:focus-visible .grip{stroke:#fff;stroke-width:3;fill:#294768}
+svg [data-pick]{cursor:pointer}
+svg [data-pick]:hover rect{stroke:white}
+.readings{padding:10px 15px;background:#20262e;font-size:12px;flex-wrap:wrap;gap:7px 17px;color:var(--muted);border-top:1px solid #343c49}
+.readings b{color:#e3eafa}
+.readings span{white-space:nowrap}
+.tabs{display:flex;gap:0}.tabs button{font-size:13px;flex:1;border-radius:0;margin-left:-1px;white-space:nowrap;padding:4px 8px}.tabs button:first-child{border-radius:5px 0 0 5px}.tabs button:last-child{border-radius:0 5px 5px 0}
+.sectionView{width:100%;height:94px;display:block;border:1px solid #3e4857;border-radius:5px;background:#191f28}
+.note{color:var(--muted);font-size:13px;line-height:1.45}
+.bump{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:9px}
+.bump button{font-size:13px;padding:4px 8px;min-height:28px}
+.field{display:grid;gap:5px;align-items:center;min-width:0}
+.tick{color:var(--muted);font-size:12px}
+.fitInfo{color:#d5deeb;background:#20242b;border-top:1px solid #404753;font-size:12.5px;padding:10px 16px}
+.steps{display:flex;flex-direction:column;width:clamp(280px,24vw,350px)}
+.steps button.item{justify-content:flex-start;text-align:left;gap:12px;border-radius:0;padding:16px;border-width:0 0 1px;border-bottom-color:#3d454f;background:transparent}
+.steps button.item.on{box-shadow:inset 3px 0 var(--blue);background:#2b4159}
+.steps button.item:hover{background:#334861}
+.steps .index{font-size:17px;width:28px;height:28px;display:grid;place-items:center;border:1px solid;border-radius:50%;flex-shrink:0}
+.steps .item small{display:block;margin-top:5px}
+.guide{display:grid;grid-template-columns:minmax(220px,1fr) minmax(260px,1.15fr);align-items:center;gap:24px;padding:14px 20px;background:var(--panel)}
+.guide .sectionView{height:112px}
+.compare{flex-direction:column}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:2px;flex:1;min-width:0}
+.pair .sceneTitle{background:#282e37;justify-content:space-between}
+.pair .sceneTitle.edit{background:#294764}
+.compare .art{min-height:228px}
+.compare .controls{display:grid;grid-template-columns:minmax(245px,1fr) minmax(255px,1.22fr) minmax(268px,1.15fr);background:var(--panel)}
+.controls section{padding:12px 16px;border-bottom:0;border-right:1px solid var(--line)}
+.controls .sectionView{height:86px}
+.compare .controls .stack{gap:8px}
+nav{position:fixed;bottom:11px;left:50%;transform:translateX(-50%);background:#ecf2fc;color:#1c2736;border-radius:28px;padding:4px;box-shadow:0 5px 24px #0007;gap:8px;white-space:nowrap;max-width:98vw;z-index:5}
+nav button{color:#19283b;background:transparent;border:0;border-radius:50%;width:36px;height:36px}
+nav button:hover:enabled{background:#c8d9ec}
+nav small{color:#526174;border-right:1px solid #aebacb;padding-right:10px;font-size:12px}
+nav b{font-size:13px;text-align:center;min-width:150px}
+dialog{width:min(1040px,95vw);background:#232932;color:var(--ink);padding:0;border:1px solid #525f70;box-shadow:0 14px 70px #000a;border-radius:10px}
+dialog::backdrop{background:#060a10c9}
+dialog h2{font-size:17px}
+dialog .scene{background:#191e26}
+dialog .art{min-height:clamp(215px,34vh,390px)}
+dialog .pair{background:#11151c}
+dialog .statusLine{padding:10px 14px;min-height:62px;font-size:13px}
+dialog .statusLine small{display:block;margin-top:3px}
+dialog .actions{background:#292f39;display:flex;align-items:center;gap:10px;justify-content:flex-end;padding:14px 18px;flex-wrap:wrap}
+dialog .actions .note{flex:1;min-width:190px}
+dialog .options{padding:14px 18px;display:flex;align-items:center;flex-wrap:wrap;gap:18px}
+dialog .options label{font-size:14px}
+@media(max-height:810px){section{padding:11px 15px}.stack{gap:8px}.sectionView{height:83px}header,footer{padding:8px 16px}.sceneTitle,.toolbar{min-height:36px;padding:7px 13px}.controls section{padding:9px 14px}.readings{padding:8px 13px}.steps button.item{padding:12px}}
+@media(max-width:1100px){header .asset,header .divider{display:none}.legend{gap:9px}.toolbar{gap:7px}.readings{gap:6px 11px}aside{width:302px}.steps{width:275px}.guide{padding:12px;gap:14px}.controls section{padding:12px}.sceneTitle{gap:3px}.guide .row{flex-wrap:wrap}}
+@media(max-width:900px){.guide{grid-template-columns:1fr}.guide .sectionView{height:85px}.compare .controls{grid-template-columns:1fr 1fr}.controls section:last-child{grid-column:1/-1}.compare .art{min-height:210px}.pair .sceneTitle{min-height:58px}.legend{width:100%}.steps{width:255px}.toolbar .legend{order:3}.readings{line-height:1.7}}
+@media(max-width:730px){#app{height:auto;padding-bottom:68px}header,footer{padding:11px;gap:7px}header .grow{display:none}header .brand{width:27px}header .identity{flex:1;min-width:calc(100% - 40px)}main{flex-direction:column}aside,.steps{width:100%}.scene .art, .compare .art,dialog .art{min-height:clamp(220px,57vw,370px)}.steps section:first-child,.steps .fitInfo{display:none}.steps button.item{padding:9px 14px}.steps .item small{margin-top:0}.steps .index{height:24px;width:24px;font-size:14px}.pair{display:flex;flex-direction:column}.pair .sceneTitle{min-height:38px}.compare .controls{grid-template-columns:1fr}.controls section{border-bottom:1px solid var(--line)}.readings{font-size:12px;gap:3px 12px}.legend{font-size:11.5px}.guide{padding:14px}dialog .options,dialog .actions{padding:11px;gap:8px}dialog .actions{position:sticky;bottom:0}dialog .actions .note{min-width:100%}dialog .statusLine{min-height:0}.divider{display:none}footer button{width:100%}nav{gap:4px}nav b{min-width:132px}header button{padding:6px 9px;font-size:13px}}
+@media(min-width:901px) and (max-height:800px){
+ .scene .art{min-height:218px}
+ .compare .art{min-height:180px}
+ .guide .sectionView{height:91px}
+ .guide{padding:9px 15px}
+}
+@media(min-width:901px) and (max-height:740px){
+ .scene .art{min-height:192px}
+ .compare .art{min-height:170px}
+ .guide .sectionView{height:82px}
+ .guide{padding:6px 12px}
+ footer{min-height:54px}
+ .steps button.item{padding:10px}
+ .stack{gap:6px}
+ .controls section{padding:8px 12px}
+}
+@media(max-width:730px){
+ header .icon{display:none}
+ header{gap:5px}
+ header button{padding:6px 8px}
+ #app{height:calc(100dvh - 64px);padding-bottom:0}
+ .guide{display:flex;flex-direction:column;align-items:stretch}
+ body{overflow:hidden}
+ .art>svg{max-width:100%}
+}
+@media(min-width:731px){footer{position:sticky;bottom:0;z-index:1}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<nav aria-label="Prototype views"><button data-act="prev" aria-label="Previous view" title="Previous view (←)">←</button><small>Prototype</small><b id="viewName"></b><button data-act="next" aria-label="Next view" title="Next view (→)">→</button></nav>
+<dialog id="review" aria-labelledby="reviewHeading"></dialog>
+<script>
+const app=document.querySelector('#app'),review=document.querySelector('#review');
+const views={A:'Drag handles',B:'Guided fixes',C:'Compare fits'};
+let variant=new URL(location.href).searchParams.get('variant');
+if(!Object.hasOwn(views,variant)) variant='A';
+const initial={high:0,low:0,drop:0,bow:0,locked:true,seam:false};
+let fit={...initial}, historyBack=[],historyNext=[], selected='high',ghost=true, drag=null, modal=null, saved=false;
+const tone={clear:'#68dfc7',allow:'#ffca6a',clip:'#ff8984'};
+const name={high:'High shoulder',low:'Low shoulder',front:'Front drop'};
+const round=n=>Math.round(n*10)/10, clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
+const mm=(n,d=1)=>(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(d)+' mm';
+const dropText=n=>n===0?'Original height':Math.abs(n)+' mm '+(n>0?'lower':'higher');
+const side=s=>s.locked?0:12;
+const highBase=s=>s.seam?-1.2:-.8;
+// The two shoulder samples and the raised trim are staged examples, not a mesh solver.
+function sample(s,k){
+ const v=round(k==='high'?highBase(s)+s.high:k==='low'?-.5+s.low:1-Math.ceil(Math.max(0,s.drop-12)/3)/10);
+ const limit=k==='front'?1:-.5,need=round(limit-v);
+ const mode=need>0?'clip':v<0?'allow':'clear';
+ return {v,limit,need,mode,c:tone[mode],symbol:{clip:'!',allow:'≈',clear:'✓'}[mode],
+ title:need>0?(v<0?need.toFixed(1)+' mm too deep':need.toFixed(1)+' mm short'):v<0?'Allowed overlap':v===0?'Contact allowed':'Clear'};
+}
+function faults(s){return ['high','low','front'].filter(k=>sample(s,k).need>0)}
+function base(s){return {...initial,seam:s.seam}}
+
+function changed(a,b){return Object.keys(initial).some(k=>a[k]!==b[k])}
+function remember(old){
+ if(!changed(old,fit))return;
+ historyBack.push(old);historyNext=[];saved=false;
+}
+function setFit(patch){const old=fit;fit={...fit,...patch};remember(old);render()}
+function icon(k){
+ const paths={undo:'M9 5 3 11l6 6M4 11h10a6 6 0 0 1 6 6v2',redo:'m15 5 6 6-6 6m5-6H10a6 6 0 0 0-6 6v2',reset:'M3 12a9 9 0 1 0 2-6L3 9m0-6v6h6',issue:'M12 3 2 21h20L12 3Zm0 7v4m0 3v.2',ok:'m4 12 5 5 11-11',project:'M5 4h14M12 4v11m-4-4 4 4 4-4M3 15v5h18v-5'};
+ return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>';
+}
+function button(action,label,cls='',disabled=false){return '<button type="button" data-act="'+action+'" class="'+cls+'" '+(disabled?'disabled':'')+'>'+label+'</button>'}
+function header(){
+ return `<header><svg class="brand" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 4Q5 21 18 24Q31 21 32 4M11 4l1 5m13-5-1 5"/><circle cx="18" cy="29" r="4.5"/></svg>
+ <div class="identity"><h1>Correct the fit</h1><small>Necklace fitter · Scene preview</small></div>
+ <span class="divider"></span><span class="asset">Split Gankyil &nbsp; / &nbsp; Shirt &nbsp; / &nbsp; Uneven shoulders</span><div class="grow"></div>
+ ${button('undo',icon('undo')+'Undo','',!historyBack.length)}${button('redo',icon('redo')+'Redo','',!historyNext.length)}
+ ${button('reset',icon('reset')+'Reset','flat')}${button('project',icon('project')+'Project again','on')}</header>`
+}
+function footer(){
+ const bad=faults(fit),k=bad[0],t=k&&sample(fit,k);
+ const head=k?bad.length+' clearance '+(bad.length===1?'issue':'issues'):saved?'Bake preview complete':'Ready to bake';
+ const msg=k?name[k]+' · '+mm(t.v)+' measured, '+mm(t.limit)+' minimum. '+(k==='front'?'Release to review the nearest valid drop.':'Lift the cord by '+t.need.toFixed(1)+' mm.'):saved?'Simulation only. Your necklace and project are unchanged.':'Both shoulders meet the cord minimum. The pendant keeps its +1.0 mm gap and swing pivot.';
+ return `<footer><span class="row" style="color:${k?tone.clip:tone.clear}">${icon(k?'issue':'ok')}</span><div class="grow" aria-live="polite"><b>${head}</b><div class="note">${msg}</div></div>${k?button('locate','Show issue','small'):''}${button('bake','Bake preview','primary',!!k||saved)}</footer>`
+}
+function mannequin(){
+ return `<defs>
+ <linearGradient id="neck"><stop stop-color="#424f60"/><stop offset=".22" stop-color="#81909f"/><stop offset=".55" stop-color="#687686"/><stop offset=".86" stop-color="#424f62"/><stop offset="1" stop-color="#303a4b"/></linearGradient>
+ <linearGradient id="body" x2=".16" y2="1"><stop stop-color="#6e8297"/><stop offset=".35" stop-color="#46596c"/><stop offset=".79" stop-color="#314153"/><stop offset="1" stop-color="#243345"/></linearGradient>
+ <linearGradient id="rim" x2=".76" y2=".7"><stop stop-color="#9daaB9"/><stop offset=".27" stop-color="#52677b"/><stop offset=".64" stop-color="#303f51"/><stop offset="1" stop-color="#445467"/></linearGradient>
+ <radialGradient id="shade"><stop stop-color="#0c1625" stop-opacity=".45"/><stop offset="1" stop-color="#112035" stop-opacity="0"/></radialGradient>
+ <linearGradient id="gold" x2=".3" y2="1"><stop stop-color="#f9d692"/><stop offset=".25" stop-color="#91612b"/><stop offset=".53" stop-color="#fff2bb"/><stop offset=".76" stop-color="#a26326"/><stop offset="1" stop-color="#f8c573"/></linearGradient>
+ <radialGradient id="gem" fx=".25" fy=".16"><stop stop-color="white"/><stop offset=".34" stop-color="#ebbcff"/><stop offset=".75" stop-color="#9951c7"/><stop offset="1" stop-color="#55234f"/></radialGradient>
+ <pattern id="jersey" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 0l2.5 3L5 0" stroke="#adc4df" stroke-opacity=".09" fill="none" stroke-width=".75"/></pattern>
+ <path id="shirt" d="M316 58 Q334 112 413 126 Q494 138 521 86 Q540 123 589 135 C653 149 703 148 739 174 Q785 200 807 311 L846 484 H-7 L17 251 C32 123 80 99 160 94 Q263 93 316 58Z"/>
+ </defs>
+ <path d="M342 -20 C342 34 330 63 286 77 Q301 151 421 162 Q545 160 551 113 Q487 93 498 -20Z" fill="url(#neck)" stroke="#929fad" stroke-width="1.5"/>
+ <path d="M349 -12 Q358 79 422 118 Q387 98 377 60Z M485 0 Q460 70 424 119 Q451 92 479 79Z" fill="#273444" opacity=".2"/>
+ <path d="M342 -15 Q340 50 312 62 C326 153 512 194 528 91 Q489 67 498 -15" fill="none" stroke="#dbe5ef" opacity=".18" stroke-width="3"/>
+ <use href="#shirt" fill="url(#body)" stroke="#a3b6c9" stroke-width="1.6"/>
+ <use href="#shirt" fill="url(#jersey)"/>
+ <ellipse cx="413" cy="160" rx="175" ry="57" fill="url(#shade)" transform="rotate(8 413 160)"/>
+ <g fill="#152236" opacity=".22">
+ <path d="M121 106 Q200 168 205 312 Q208 185 121 106M183 180Q212 238 207 429L186 479H115Q175 408 183 180Z"/>
+ <path d="M714 168Q616 238 637 435L699 468Q642 361 668 252Q681 211 714 168"/>
+ <path d="M215 139 Q319 149 354 197 Q292 162 215 139M488 213Q547 169 645 178Q550 164 488 213"/>
+ </g>
+ <g stroke="#c0d1e2" stroke-width="1.4" fill="none" opacity=".23"><path d="M243 85Q184 134 98 112 M591 136Q653 187 718 166M139 109Q232 189 199 432M716 173Q621 264 651 436"/><path stroke-dasharray="5 5" d="M128 109Q222 189 189 432 M728 173Q631 264 661 436"/></g>
+ <path d="M315 54 C332 126 484 162 519 82L537 103C499 192 312 149 295 72Z" fill="url(#rim)" stroke="#273748" stroke-width="1.8"/>
+ <path d="M316 54 C333 124 483 161 519 82" fill="none" stroke="#c9d4df" stroke-opacity=".6" stroke-width="2"/>
+ <path d="M301 72C324 143 497 184 531 101" fill="none" stroke="#a5b7c9" stroke-dasharray="4 4" opacity=".6" stroke-width="1.7"/>
+ <path d="M420 0V455" stroke="#e0eafa" opacity=".35" stroke-dasharray="4 8"/>
+ <g fill="none" stroke="#a5b6ca" opacity=".27"><path d="M382 181H458M382 261H458M382 341H458M382 421H458"/><path d="M397 221H443M397 301H443M397 381H443"/></g>`;
+}
+function pendant(x,y){
+ return `<g transform="translate(${x} ${y})">
+ <circle cy="54" r="48" opacity=".25" fill="#0a101b"/>
+ <circle cy="51" r="44" fill="url(#gold)"/>
+ <g transform="translate(0 51)">
+ ${['#e1e5ed','#435a6b','#1a2635'].map((color,i)=>`<g transform="rotate(${120*i})"><path d="M0 0C-5 18 -41 14 -40 -7A40.6 40.6 0 0 1 26 -31 C4 -32 -7 -14 0 0Z" fill="${color}" stroke="url(#gold)" stroke-width="1.5"/><circle cx="-20" cy="-10" r="4.2" fill="url(#gem)" stroke="#e7bf81"/></g>`).join('')}
+ <circle r="40.5" fill="none" stroke="#fae9c4" stroke-width=".8"/>
+ </g>
+ <path d="M0 -3v20" stroke="#303744" stroke-width="7" stroke-linecap="round"/><path d="M0 -3v20" stroke="#d0d9e1" stroke-width="4" stroke-linecap="round"/>
+ </g>`;
+}
+function points(s){
+ const x=430+1.6*side(s), y=264+s.drop*1.6, h=91-s.high*1.6, l=136-s.low*1.6;
+ const start='M333 35 Q301 41 285 '+h;
+ const end=' Q531 85 497 64';
+ const curve=(sx,sy,dir)=>{
+  const bx=(sx+x)/2+dir*(13+s.bow*.55),by=(sy+y)/2+13+s.bow*.35;
+  const p=`M${sx} ${sy} C${sx-dir*8} ${sy+27} ${bx+13*dir} ${by-25} ${bx} ${by} S${x+dir*(19+s.bow*.56)} ${y-2} ${x} ${y}`;
+  return {bx,by,p};
+ };
+ const left=curve(285,h,-1),right=curve(555,l,1);
+ return {x,y,h,l,left,right,path:start+' '+left.p+' M555 '+l+end+' '+right.p};
+}
+function handle(key,x,y,active,label){
+ return `<g data-drag="${key}" aria-label="${label}" transform="translate(${x} ${y})">
+ <title>${label}</title><circle r="21" fill="transparent"/>
+ ${active?'<circle r="15" fill="#162432" stroke="#bad9ff" stroke-width="1.3"/>':''}
+ <circle class="grip" r="${active?10:8}" fill="#172432" stroke="#e5eefc" stroke-width="2"/>
+ <path transform="rotate(${key==='bow'?90:0})" d="M-3 -2L0 -5 3 -2M-3 2L0 5 3 2" fill="none" stroke="#add1ff" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></g>`
+}
+function tag(s,k,tx,ty,x,y,interactive){
+ const t=sample(s,k),end=tx<x?tx+190:tx, focus=selected===k&&interactive;
+ const title=k==='front'?'Pendant':name[k];
+ return `<g ${interactive?'data-pick="'+k+'"':''}>
+ <path d="M${x} ${y} L${end} ${ty+29}" fill="none" stroke="${t.c}" stroke-width="1.6"/>
+ <rect x="${tx}" y="${ty}" width="190" height="58" rx="7" fill="#161e29" fill-opacity=".96" stroke="${focus?'#dbeaff':t.c}" stroke-width="${focus?2.25:1.3}"/>
+ <text x="${tx+12}" y="${ty+22}" fill="#f7f9fc" font-size="16" font-weight="620">${title}</text>
+ <text x="${tx+12}" y="${ty+45}" fill="${t.c}" font-size="16">${mm(t.v)} · ${t.need>0?'too '+(t.v<0?'deep':'close'):t.v<0?'allowed':t.v===0?'contact':'clear'}</text>
+ <circle cx="${tx+168}" cy="${ty+18}" r="11" fill="${t.c}"/><text x="${tx+168}" y="${ty+24}" text-anchor="middle" font-size="17" font-weight="750" fill="#192633">${t.symbol}</text>
+ </g>`;
+}
+function scene(s,id,interactive=false,old=null){
+ const p=points(s),{x,y,h,l,left,right,path}=p;
+ const prev=old&&changed(old,s)?points(old):null;
+ const hi=sample(s,'high'),lo=sample(s,'low'),pen=sample(s,'front');
+ const active=interactive&&variant!=='B';
+ const showTags=id!=='request'&&id!=='alternative';
+ const body=`<svg viewBox="0 0 840 455" role="img" aria-label="Front view. High shoulder ${mm(hi.v)}, low shoulder ${mm(lo.v)}, pendant ${mm(pen.v)}. Front ${dropText(s.drop)}.">
+ ${mannequin()}
+ ${s.seam?'<path d="M240 95L300 87" stroke="#b2c9de" stroke-width="6" stroke-dasharray="3 3"/>':''}
+ ${!showTags?'<path d="M175 383H674" stroke="#1b2b39" stroke-width="18"/><path d="M175 379H674" stroke="#abbdcb" stroke-dasharray="6 4"/><text x="669" y="410" text-anchor="end" font-size="17" fill="#e7efff">Raised trim</text>':''}
+ <path d="${path}" fill="none" stroke="#142131" stroke-width="8" opacity=".55" transform="translate(1 3)"/>
+ <path d="${path}" fill="none" stroke="#a3aeb8" stroke-width="5" stroke-linecap="round"/>
+ <path d="${path}" fill="none" stroke="#eaf3ff" stroke-width="3" stroke-dasharray="2 2" opacity=".85"/>
+ <g fill="none" stroke-linecap="round">
+ ${[['M333 35 Q301 41 285 '+h,left,hi],['M555 '+l+' Q531 85 497 64',right,lo]].map(([line,leg,t])=>`
+ <path d="${line}" stroke="${t.c}" stroke-width="6"/>
+ <path d="${leg.p}" pathLength="100" stroke="${t.c}" stroke-width="6" stroke-dasharray="18 110"/>
+ <path d="${leg.p}" pathLength="100" stroke="${tone.clear}" stroke-width="3" stroke-dasharray="0 20 80" opacity=".6"/>`).join('')}
+ </g>
+ <g ${active?'data-drag="front"':''}>${pendant(x,y)}</g>
+ <circle cx="${x}" cy="${y+51}" r="46" fill="none" stroke="${pen.c}" stroke-width="2" pointer-events="none"/>
+ ${prev?`<g fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 6" opacity=".85" pointer-events="none"><path d="${prev.path}"/><circle cx="${prev.x}" cy="${prev.y+51}" r="46"/></g>`:''}
+ ${showTags?`${tag(s,'high',38,35,285,h,interactive)}${tag(s,'low',617,87,555,l,interactive)}
+ ${tag(s,'front',601,294,x+46,y+51,interactive)}
+ <g ${interactive?'data-pick="front"':''}><path d="M${x-10} ${y}H241" fill="none" stroke="#dbe9f9" stroke-dasharray="4 4"/>
+ <rect x="52" y="${y-25}" width="190" height="50" rx="6" fill="#192432" stroke="#8fb3dc"/>
+ <text x="66" y="${y-4}" font-size="16" fill="#e1edfe" font-weight="600">${dropText(s.drop)}</text>
+ <text x="66" y="${y+16}" font-size="15" fill="#a8d0ff">${s.locked?'Horizontal locked':'12 mm to the right'}</text></g>`:
+ `<path d="M110 ${y}H${x}" stroke="#e2edf8" stroke-dasharray="6 5"/>
+ <text x="110" y="${y-14}" font-size="22" font-weight="600" fill="white">${dropText(s.drop)}</text>
+ <text x="110" y="${y+30}" font-size="20" fill="${pen.c}">${mm(pen.v)} gap</text>`}
+ ${active?`${handle('high',285,h,selected==='high','Drag up to lift the high shoulder')}${handle('low',555,l,selected==='low','Drag up to lift the low shoulder')}
+ ${handle('front',x,y,selected==='front','Drag vertically to set the front drop')}
+ ${handle('bow',right.bx,right.by,false,'Drag sideways to shape the drape')}`:''}
+ <g transform="translate(44 420)" stroke="#b8cbdd" fill="none"><path d="M0 -6V0H80V-6M40 -4V0" stroke-width="2"/><text x="40" y="20" text-anchor="middle" fill="#cad9ea" stroke="none" font-size="14">50 mm</text></g>
+ </svg>`;
+ return '<div class="art">'+body.replace(/(id="|href="#|url\(#)([a-z]+)/g,'$1'+id+'-$2')+'</div>';
+}
+function sectionView(s,k){
+ const t=sample(s,k), gap=t.v*24, ground=Math.min(76,104+gap), y=ground-gap-26;
+ const at=ground-t.limit*24;
+ const cy=Math.max(27,y), delta=cy-y;
+ const top=k==='front'?`<rect x="48" y="${cy-56}" width="52" height="82" rx="6" fill="#c19d65" stroke="#ffe4ac" stroke-width="2"/>`:
+ `<circle cx="74" cy="${cy}" r="26" fill="#72869d" stroke="#e1ecfc" stroke-width="2"/><circle cx="74" cy="${cy}" r="3" fill="white"/>`;
+ return `<svg class="sectionView" viewBox="0 0 322 112" role="img" aria-label="Cross-section, measured ${mm(t.v)} and minimum ${mm(t.limit)}">
+ <rect x="12" y="${ground+delta}" width="123" height="60" fill="#43576a"/>
+ ${top}
+ <clipPath id="intersection"><circle cx="74" cy="${cy}" r="26"/></clipPath>
+ <rect x="48" y="${Math.min(ground,ground-gap)+delta}" width="52" height="${Math.abs(gap)}" fill="${t.c}" opacity=".65" ${gap<0?'clip-path="url(#intersection)"':''}/>
+ <path d="M12 ${ground+delta}H135" stroke="#eff5fc" stroke-width="2"/>
+ <path d="M12 ${at+delta}H135" stroke="#ffc669" stroke-dasharray="5 4" stroke-width="1.8"/>
+ <path d="M106 ${cy+26}H125" stroke="${t.c}" stroke-width="3"/>
+ <text x="149" y="25" font-size="15" fill="#cad6e4">${k==='front'?'Pendant':'Cord'} · section</text>
+ <text x="149" y="54" font-size="22" fill="${t.c}" font-weight="600">${mm(t.v)}</text>
+ <text x="149" y="79" font-size="15" fill="#ffcf7f">Minimum ${mm(t.limit)}</text>
+ <text x="149" y="100" font-size="14" fill="#d3dfec">Solid line · shirt</text></svg>`;
+}
+function legend(){
+ return `<div class="legend"><span><i style="color:${tone.clip}">!</i> Below minimum</span><span><i style="color:${tone.allow}">≈</i> Allowed overlap</span><span><i style="color:${tone.clear}">✓</i> Clear</span></div>`
+}
+function readings(s){
+ return `<div class="readings"><span>High lift &nbsp;<b>${mm(s.high)}</b></span><span>Low lift &nbsp;<b>${mm(s.low)}</b></span><span>Front &nbsp;<b>${dropText(s.drop)}</b></span><span>Shift &nbsp;<b>${side(s)?'12 mm right':'Locked'}</b></span><span>Drape width &nbsp;<b>${mm(s.bow,0)}</b></span><span class="grow"></span><span>${s.seam?'Raised seam':'Original shirt'} · Fit pose</span></div>`
+}
+function range(key,text,value,min,max,step=1){
+ const val=fit[key];
+ return `<div class="field"><label class="row between" for="${key}"><b>${text}</b><output for="${key}">${value}</output></label>
+ <div class="bump">${button('down-'+key,'−'+step,'small',val<=min)}
+ <input type="range" id="${key}" data-key="${key}" aria-label="${text}" min="${min}" max="${max}" step="${step}" value="${val}">
+ ${button('up-'+key,'+'+step,'small',val>=max)}</div></div>`
+}
+function tabs(){
+ return '<div class="tabs">'+['high','low','front'].map(k=>button('pick-'+k,k==='front'?'Pendant':k==='high'?'High shoulder':'Low shoulder',selected===k?'on':'')).join('')+'</div>';
+}
+function clearance(k){
+ const t=sample(fit,k);
+ return `<div class="row between clearance"><h2>${k==='front'?'Pendant':name[k]}</h2><strong style="color:${t.c}">${t.title}</strong></div>`;
+}
+function lift(k){
+ const t=sample(fit,k);
+ if(k==='front')return '<p class="note">The 54 mm pendant follows the attachment point. Its pivot and 12° swing stay together.</p>';
+ return `${range(k,'Local lift',mm(fit[k]),-1,1.5,.1)}
+ <div class="row wrap">${t.need>0?button('fix-'+k,'Lift '+t.need.toFixed(1)+' mm','primary grow'):button('rest-'+k,'Set to minimum','grow',!t.need)}
+ ${button('remove-'+k,'Reset lift','',!fit[k])}</div>`;
+}
+function lock(){
+ return `<div class="row between wrap"><label class="row"><input id="lock" type="checkbox" ${fit.locked?'checked':''}>Lock Horizontal Position</label><small>${fit.locked?'Fixed':'12 mm right'}</small></div>`;
+}
+function front(withLock=true){
+ return `${range('drop','Front drop',dropText(fit.drop),-24,36)}
+ ${range('bow','Drape width',mm(fit.bow,0),-12,20)}
+ ${withLock?lock():''}`;
+}
+function toolbar(allowGhost){
+ return `<div class="toolbar"><b>Front</b><span class="divider"></span>${legend()}<div class="grow"></div>${allowGhost?`<label class="row"><input id="ghost" type="checkbox" ${ghost?'checked':''}><span class="dash"></span>Automatic fit</label>`:''}</div>`
+}
+function variantA(){
+ return `<main><div class="scene">${toolbar(true)}
+ ${scene(fit,'live',true,ghost?base(fit):null)}
+ <div class="fitInfo">Drag a shoulder or the pendant vertically. Drag the side handle sideways to reshape both sides.</div>${readings(fit)}</div>
+ <aside><section class="stack">${tabs()}${clearance(selected)}${sectionView(fit,selected)}${lift(selected)}</section>
+ <section class="stack"><div class="row between"><h2>Front drape</h2>${button('limit','Try blocked drop','small')}</div>
+ ${front()}</section><section class="stack"><small>Cord minimum −0.5 mm &nbsp; · &nbsp; Pendant +1.0 mm</small></section></aside></main>`;
+}
+function variantB(){
+ const keys=['high','low','front'];
+ const list=keys.map((k,i)=>{
+  const t=sample(fit,k);
+  return `<button class="item ${selected===k?'on':''}" data-act="pick-${k}"><span class="index" style="color:${t.c}">${t.symbol}</span><span><strong>${k==='front'?'Drape & pendant':name[k]}</strong>
+  <small style="color:${t.c}">${mm(t.v)} · ${t.title}</small></span></button>`
+ }).join('');
+ const t=sample(fit,selected);
+ return `<main><aside class="steps"><section><h2>Check the fit</h2><p class="note" style="margin-top:6px">Choose a part to inspect or correct.</p></section>${list}
+ <section class="stack"><h2>Front drape</h2>${lock()}${button('limit','Try blocked drop')}</section><div class="grow"></div>
+ <div class="fitInfo">Cord minimum −0.5 mm<br>Pendant minimum +1.0 mm</div></aside>
+ <div class="scene">${toolbar(true)}${scene(fit,'guided',true,ghost?base(fit):null)}${readings(fit)}
+ <div class="guide">
+ <div class="stack">${clearance(selected)}
+ ${selected==='front'?'<p class="note">The pendant and pivot follow the front together. Check the gap across the pendant at rest.</p>':`<p class="note">${t.need>0?'Lift this section without moving the opposite shoulder or pendant.':t.v<0?'This part can sit up to 0.5 mm inside the shirt. No correction needed.':'The cord meets the requested clearance.'}</p>`}
+ ${button('advance',selected==='high'?'Inspect low shoulder →':selected==='low'?'Adjust front drape →':'Inspect high shoulder →','small')}</div>
+ <div class="stack">${selected==='front'?front(false):sectionView(fit,selected)+lift(selected)}</div></div></div></main>`
+}
+function variantC(){
+ return `<main class="compare">${toolbar(false)}<div class="pair">
+ <div class="scene"><div class="sceneTitle"><b>Automatic fit</b><small>Original height · Locked</small></div>${scene(base(fit),'auto')}</div>
+ <div class="scene"><div class="sceneTitle edit"><b>Edited fit</b><span>Drag handles to adjust</span></div>${scene(fit,'after',true)}</div></div>
+ ${readings(fit)}
+ <div class="controls">
+ <section class="stack">${tabs()}${sectionView(fit,selected)}</section>
+ <section class="stack">${clearance(selected)}${lift(selected)}</section>
+ <section class="stack"><div class="row between"><h2>Front drape</h2>${button('limit','Try blocked drop','small')}</div>${front()}</section>
+ </div></main>`;
+}
+function render(){
+ document.querySelector('#viewName').textContent=variant+' · '+views[variant];
+ app.innerHTML=header()+({A:variantA,B:variantB,C:variantC})[variant]()+footer();
+}
+function switchView(dir){
+ variant='ABC'[('ABC'.indexOf(variant)+dir+3)%3];
+ const url=new URL(location.href);url.searchParams.set('variant',variant);
+ try{history.replaceState(null,'',url)}catch{}
+ render();app.scrollTop=0;
+}
+function option(title,s,id,main,detail,color){
+ return `<div class="scene"><div class="sceneTitle ${id==='proposed'||id==='alternative'?'edit':''}"><b>${title}</b><span>${dropText(s.drop)}</span></div>${scene(s,id)}
+ <div class="statusLine"><b style="color:${color}">${main}</b><small>${detail}</small></div></div>`
+}
+function reviewDrop(s){
+ const alt={...s,drop:12},p=sample(s,'front');
+ modal={kind:'drop',proposed:alt};
+ review.innerHTML=`<section class="stack"><h2 id="reviewHeading">The pendant needs more room</h2><p class="note">In this example, the shirt has raised trim. Beyond 12 mm lower, the pendant loses its required +1.0 mm gap.</p></section>
+ <div class="pair">
+ ${option('Requested drop',s,'request',mm(p.v)+' gap · '+p.need.toFixed(1)+' mm short','The pendant would sit too close to the trim.',p.c)}
+ ${option('Nearest valid drop',alt,'alternative','+1.0 mm gap · '+(s.drop-12)+' mm higher than requested','Horizontal position and size stay fixed. The pivot follows the pendant.',tone.clear)}
+ </div>
+ <div class="actions"><span class="note">${faults(alt).length?'Shoulder clearance still needs a separate correction.':'The rest of the fit is unchanged.'}</span>
+ ${fit.drop===12?button('cancel','Keep current drop · 12 mm lower','primary'):button('cancel','Reject · keep '+dropText(fit.drop).toLowerCase())+button('accept','Accept 12 mm lower','primary')}</div>`;
+ review.showModal();
+}
+function projectReview(){
+ const {keep,seam}=modal;
+ const proposed={...fit,seam,...(keep?{}:{high:0,low:0,bow:0})};
+ modal.proposed=proposed;
+ const summary=(s,title,id)=>{
+  const bad=faults(s),focus=bad[0]||'high',t=sample(s,focus);
+  return option(title,s,id,bad.length?name[focus]+' · '+t.title:'All three checks pass',
+   'High lift '+mm(s.high)+' · Low lift '+mm(s.low)+' · Drape width '+mm(s.bow,0),bad.length?tone.clip:tone.clear)
+ };
+ review.innerHTML=`<section class="stack"><h2 id="reviewHeading">Project again</h2><p class="note">Recalculate from the original cord. The front drop and horizontal lock stay as set. Compare the result before replacing your current fit.</p></section>
+ <div class="options"><div class="tabs">${button('keep','Keep corrections',keep?'on':'')}${button('clear','Clear corrections',keep?'':'on')}</div>
+ <label class="row"><input id="seam" type="checkbox" ${seam?'checked':''}>Try a 0.4 mm higher shirt seam</label></div>
+ <div class="pair">${summary(fit,'Current fit','current')}${summary(proposed,'New projection','proposed')}</div>
+ <div class="actions"><span class="note">${keep?'Reapply both local lifts and the drape width once.':'Remove both local lifts and reset the drape width.'} ${faults(proposed).length?'Check the highlighted areas before baking.':'You can undo this in one step.'}</span>
+ ${button('cancel','Cancel')}${button('accept',keep?'Use new projection':'Clear edits and project','primary')}</div>`;
+ if(!review.open)review.showModal();
+}
+function finishModal(apply){
+ const pending=modal;
+ review.close();modal=null;
+ if(apply){
+  if(pending.kind==='project')selected=faults(pending.proposed)[0]||selected;
+  setFit(pending.proposed);
+ }else render();
+}
+review.addEventListener('cancel',e=>{e.preventDefault();finishModal(false)});
+function selectPart(k){selected=k;render();
+ if(matchMedia('(max-width:730px)').matches)app.querySelector('.guide,.controls,aside:not(.steps)')?.scrollIntoView({block:'start'});
+}
+function requestChange(key,value){
+ if(key==='drop'&&value>12){render();reviewDrop({...fit,drop:value})}
+ else setFit({[key]:value});
+}
+document.addEventListener('click',e=>{
+ const pick=e.target.closest('[data-pick]');if(pick){selectPart(pick.dataset.pick);return}
+ const el=e.target.closest('button[data-act]');if(!el||el.disabled)return;
+ const [a,k]=el.dataset.act.split('-');
+ if(a==='next'||a==='prev')return switchView(a==='next'?1:-1);
+ if(a==='cancel'||a==='accept')return finishModal(a==='accept');
+ if(a==='keep'||a==='clear'){modal.keep=a==='keep';projectReview();return}
+ if(a==='project'){modal={kind:'project',keep:true,seam:fit.seam};projectReview();return}
+ if(a==='undo'||a==='redo'){
+  const [src,dst]=a==='undo'?[historyBack,historyNext]:[historyNext,historyBack];
+  if(src.length){dst.push(fit);fit=src.pop();saved=false}
+ }else if(a==='reset'){
+  const old=fit;fit={...initial};remember(old);
+  selected='high';ghost=true;saved=false;
+ }else if(a==='pick')selected=k;
+ else if(a==='advance')selected={high:'low',low:'front',front:'high'}[selected];
+ else if(a==='locate')selected=faults(fit)[0]||selected;
+ else if(a==='bake'){if(!faults(fit).length)saved=true}
+ else if(a==='fix'||a==='rest')return setFit({[k]:round(fit[k]+sample(fit,k).need)});
+ else if(a==='remove')return setFit({[k]:0});
+ else if(a==='limit')return reviewDrop({...fit,drop:30});
+ else if(a==='down'||a==='up'){
+  const input=document.getElementById(k);
+  requestChange(k,round(clamp(fit[k]+(a==='up'?1:-1)*Number(input.step),Number(input.min),Number(input.max))));
+  return
+ }
+ render();
+});
+
+document.addEventListener('keydown',e=>{
+ if(e.target.closest('input,select,textarea,[contenteditable]')||review.open||drag||e.altKey||e.metaKey||e.ctrlKey)return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();switchView(e.key==='ArrowLeft'?-1:1)}
+});
+document.addEventListener('change',e=>{
+ const field=e.target;
+ if(field.id==='lock')setFit({locked:field.checked});
+ else if(field.id==='ghost'){ghost=field.checked;render()}
+ else if(field.id==='seam'){modal.seam=field.checked;projectReview()}
+ else if(field.dataset.key){
+  const key=field.dataset.key;
+  const v=Number(field.value);
+  if(slideStart){fit=slideStart;slideStart=null}
+  requestChange(key,v);
+  if(!review.open)document.getElementById(key)?.focus({preventScroll:true});
+ }
+});
+// Update the drawing while the pointer stays on the original range control.
+let slideStart=null;
+document.addEventListener('input',e=>{
+ const field=e.target,key=field.dataset.key;if(!key)return;
+ if(!slideStart)slideStart=fit;
+ fit={...slideStart,[key]:+field.value};
+ const page=document.createElement('div');
+ page.innerHTML=({A:variantA,B:variantB,C:variantC})[variant]()+footer();
+ for(const selector of ['.art','.readings','.sectionView','footer','.steps button.item','.clearance','output[for="'+key+'"]']){
+  const items=page.querySelectorAll(selector);
+  app.querySelectorAll(selector).forEach((node,i)=>{if(items[i])node.replaceWith(items[i])});
+ }
+});
+// If a slider returns to its starting point, some browsers suppress change.
+document.addEventListener('pointerup',e=>{
+ if(slideStart&&e.target.dataset?.key&&!changed(slideStart,fit))slideStart=null;
+});
+document.addEventListener('pointerdown',e=>{
+ const handle=e.target.closest('[data-drag]');
+ if(!handle||e.button!==0||drag)return;
+ e.preventDefault();
+ const key=handle.dataset.drag;
+ selected=key==='front'||key==='bow'?'front':key;
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY,key:key==='front'?'drop':key,old:fit,scale:handle.ownerSVGElement.getScreenCTM().a};
+ app.setPointerCapture(e.pointerId);render();
+});
+app.addEventListener('pointermove',e=>{
+ if(!drag||drag.id!==e.pointerId)return;
+ const {key,old,x,y,scale}=drag;
+ const dx=(e.clientX-x)/scale,dy=(e.clientY-y)/scale;
+ // Shoulder scrubbing uses fine control, since a 0.3 mm change is subpixel at this zoom.
+ const value=key==='drop'?clamp(Math.round(old.drop+dy/1.6),-24,36):
+  key==='bow'?clamp(Math.round(old.bow+dx/.55),-12,20):
+  clamp(round(old[key]-dy/30),-1,1.5);
+ if(value!==fit[key]){fit={...old,[key]:value};saved=false;render()}
+});
+function finishDrag(e){
+ if(!drag||drag.id!==e.pointerId)return;
+ const {old}=drag;drag=null;
+ if(e.type==='pointercancel'){fit=old;render();return}
+ if(fit.drop>12){const request=fit;fit=old;render();reviewDrop(request)}
+ else{remember(old);render()}
+}
+app.addEventListener('pointerup',finishDrag);
+app.addEventListener('pointercancel',finishDrag);
+render();
+</script>
+</body>
+</html>
