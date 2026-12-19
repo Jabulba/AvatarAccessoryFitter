@@ -21,6 +21,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool ClosedTube => Topology == CordTopology.Loop;
         public bool OpenTube => Topology == CordTopology.TwoEnds;
         public Vector3 Start, End;
+        public int[] StartRim = {}, EndRim = {};
         public float StartDiameter, EndDiameter;
         public bool Tube => ClosedTube || OpenTube;
     }

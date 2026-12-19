@@ -64,7 +64,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var lifts = (rightShoulderLiftMm, leftShoulderLiftMm, rightShoulderSpan, leftShoulderSpan);
             if (editedBaseline == baseline && editedLifts == lifts) return editedFit;
 
-            editedFit = baseline.WithShoulderLifts(rightShoulderLiftMm, leftShoulderLiftMm,
+            editedFit = baseline.WithShoulderLifts(this, rightShoulderLiftMm, leftShoulderLiftMm,
                 rightShoulderSpan, leftShoulderSpan);
             editedBaseline = baseline;
             editedLifts = lifts;

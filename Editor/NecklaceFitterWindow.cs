@@ -88,6 +88,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (GUILayout.Button("Confirm path")) fitter.ConfirmPath();
             DrawFittingSurfaceControls();
             DrawFitControls();
+            if (showAutomaticFit) DrawBakeControls();
             if (fitter.Necklace) DrawCounterpartControls();
             EditorGUILayout.EndScrollView();
         }

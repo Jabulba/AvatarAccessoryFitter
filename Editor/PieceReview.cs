@@ -66,7 +66,7 @@ namespace Jabulba.AvatarAccessoryFitter
             tracedPiece = index;
             var tube = pieces[index];
             cord = tube.Renderer;
-            geometry = CordTrace.Analyze(SharedMesh(cord), tube);
+            geometry = CordTrace.Analyze(SourceMesh(cord), tube);
             claspPath = SuggestedClaspPath();
             ResetMarks();
             SuggestMarks();
@@ -94,7 +94,7 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var rigid in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
             {
                 if (rigid.Problem != null) continue;
-                if (rigid.IsSlender && CordTrace.Analyze(SharedMesh(rigid.Renderer), rigid).Tube)
+                if (rigid.IsSlender && CordTrace.Analyze(SourceMesh(rigid.Renderer), rigid).Tube)
                     rigid.Problem = $"This strand cannot be the {rigid.Role}. Ignore the extra strand.";
             }
             if (!pieces.Any(p => p.Role == PieceRole.Cord))
@@ -122,13 +122,14 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!necklace) return;
             foreach (var renderer in necklace.GetComponentsInChildren<Renderer>(true))
             {
-                var mesh = SharedMesh(renderer);
+                var mesh = SourceMesh(renderer);
                 if (!mesh) continue;
                 source.Append(renderer.GetInstanceID());
                 source.Append(mesh.GetInstanceID());
                 var shape = CordTrace.Signature(mesh);
                 source.Append(ref shape);
                 if (renderer is not SkinnedMeshRenderer skinned) continue;
+                pose.Append(CordSkin.InfluenceLimit(skinned));
                 for (int i = 0; i < mesh.blendShapeCount; ++i)
                     pose.Append(skinned.GetBlendShapeWeight(i));
                 foreach (var bone in skinned.bones)
@@ -153,11 +154,11 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var group in pieces.GroupBy(p => p.Renderer))
             {
                 if (group.Key is not SkinnedMeshRenderer skinned) continue;
-                var positions = NecklacePiece.CapturePose(skinned);
+                var positions = NecklacePiece.CapturePose(skinned, SourceMesh(skinned));
                 foreach (var piece in group) piece.ApplyPose(positions);
             }
             if (tracedPiece < 0) return;
-            geometry = CordTrace.Analyze(SharedMesh(cord), pieces[tracedPiece]);
+            geometry = CordTrace.Analyze(SourceMesh(cord), pieces[tracedPiece]);
             confirmed = false;
             if (!manual && geometry.Sections.Length > 0) SuggestMarks();
             else if (manual) UpdatePath();
@@ -167,6 +168,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DiscoverPieces()
         {
+            FindSavedSources();
             ReadSignatures(out sourceSignature, out poseSignature);
             rightShoulderLiftMm = leftShoulderLiftMm = 0;
             rightShoulderSpan = leftShoulderSpan = LiftSpan.Local;
@@ -179,8 +181,8 @@ namespace Jabulba.AvatarAccessoryFitter
             ResetMarks();
             if (!necklace) return;
             pieces = necklace.GetComponentsInChildren<Renderer>(true)
-                .Where(r => SharedMesh(r))
-                .SelectMany(r => NecklacePiece.Capture(r, SharedMesh(r)))
+                .Where(r => SourceMesh(r))
+                .SelectMany(r => NecklacePiece.Capture(r, SourceMesh(r)))
                 .OrderByDescending(p => p.Size)
                 .ToList();
             if (pieces.Count == 0) return;
@@ -189,7 +191,7 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int i = tracedPiece + 1; i < pieces.Count && !geometry.Tube; i++)
             {
                 var other = pieces[i];
-                if (other.Role == PieceRole.Unknown && CordTrace.Analyze(SharedMesh(other.Renderer), other).Tube)
+                if (other.Role == PieceRole.Unknown && CordTrace.Analyze(SourceMesh(other.Renderer), other).Tube)
                     TracePiece(i);
             }
             selectedPiece = tracedPiece;

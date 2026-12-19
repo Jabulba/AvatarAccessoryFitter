@@ -26,7 +26,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var findings = new List<CordPathFinding>();
             CordCrossings.Find(sections, fit, findings);
-            var original = sections.OriginalPath;
+            var original = sections.SourcePath;
             var path = fit.Path;
             float reach = Reach(original, path);
             for (int i = 0; i < path.Count; i++)

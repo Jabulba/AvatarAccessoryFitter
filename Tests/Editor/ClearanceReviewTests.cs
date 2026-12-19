@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -40,6 +41,115 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(surface);
             Object.DestroyImmediate(tube);
             Object.DestroyImmediate(seam);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheScenePathTracesTheFittedCordUnderTheClasp(bool split)
+        {
+            if (split) tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            barrel.name = "Clasp";
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .08f;
+            barrel.transform.localScale = new Vector3(.024f, .005f, .005f);
+            seam.vertices = new[]
+            {
+                new Vector3(-.2f, -.1f, -.09f), new Vector3(0, .1f, -.09f), new Vector3(.2f, -.1f, -.09f)
+            };
+            var review = window.Workflow;
+            Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+            var original = review.CordPath;
+            window.SetAutomaticFitVisible(true);
+            var fit = review.PreviewAutomaticFit();
+            Assert.That(fit.Path.Min(p => p.z), Is.LessThan(-.09f));
+            Assert.That(window.VisibleSceneCordPath.Points, Is.EqualTo(fit.Path));
+            Assert.That(window.VisibleSceneCordPath.Endpoints.Count(), Is.EqualTo(split ? 2 : 0));
+            Assert.That(window.VisibleSceneCordPath.Segments.Count(), Is.EqualTo(fit.Path.Count - (split ? 1 : 0)));
+            window.SetClaspView(ClaspVisibility.XRay, false, false);
+            Assert.That(window.VisibleSceneCordPath.Points, Is.Empty);
+            window.SetClaspView(ClaspVisibility.Solid, true, false);
+            window.SetAutomaticFitVisible(false);
+            Assert.That(window.VisibleSceneCordPath.Points, Is.EqualTo(original));
+        }
+
+        [Test]
+        public void BothTiltedRimsUseTheirOwnPlaneAndPolygonForClearance()
+        {
+            tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            barrel.name = "Clasp";
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .08f;
+            barrel.transform.localScale = new Vector3(.024f, .005f, .005f);
+            const float rearWall = -.09f;
+            seam.vertices = new[]
+            {
+                new Vector3(-.2f, -.1f, rearWall), new Vector3(0, .1f, rearWall), new Vector3(.2f, -.1f, rearWall),
+                new Vector3(.06f, .05f, -.03f), new Vector3(.06f, .05f, .03f), new Vector3(.12f, .05f, 0)
+            };
+            seam.triangles = new[] { 0, 1, 2, 3, 4, 5 };
+            var review = window.Workflow;
+            review.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            review.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+            window.SetAutomaticFitVisible(true);
+            var fit = review.PreviewAutomaticFit();
+            var source = tube.vertices;
+            Assert.That(Mathf.Abs(fit.Path[0].y - fit.Path[^1].y), Is.GreaterThan(.0001f));
+            foreach (int end in new[] { 0, fit.Path.Count - 1 })
+            {
+                var start = review.CordPath[end];
+                var rim = fit.Vertices.Where((p, i) => Vector3.Distance(source[fit.SourceIndices[i]], start) < .002f).ToArray();
+                Assert.That(rim.Length, Is.EqualTo(8));
+                var normal = Vector3.Cross((rim[2] - rim[0]) * 1000, (rim[4] - rim[0]) * 1000).normalized;
+                Assert.That(normal.magnitude, Is.EqualTo(1).Within(.0001f));
+                window.SelectAutomaticFitSection(end);
+                var edges = window.VisibleSurfaceCut.ToArray();
+                Assert.That(edges, Is.Not.Empty);
+                var drift = edges.SelectMany(edge => new[] { edge.Start, edge.End })
+                    .Max(p => Mathf.Abs(Vector3.Dot(p - rim[0], normal)));
+                Assert.That(drift, Is.LessThan(.0001f), $"Section {end} leaves the rim plane by {drift * 1000} mm");
+                var expected = (rearWall - rim.Max(p => p.z)) * 1000;
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(expected).Within(.0001));
+            }
+        }
+
+        [Test]
+        public void ASeamInsideOneClaspFaceShowsTheInheritedOrOverriddenShortfall()
+        {
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            barrel.name = "Clasp";
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .08f;
+            barrel.transform.localScale = new Vector3(.024f, .005f, .005f);
+            // A patch under the flat bottom face, far from its corners.
+            seam.vertices = new[]
+            {
+                new Vector3(.004f, -.00346f, -.081f), new Vector3(.004f, -.00346f, -.079f),
+                new Vector3(.005f, -.00346f, -.08f)
+            };
+            var review = window.Workflow;
+            Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+            window.SetAutomaticFitVisible(true);
+            window.CommitCordClearance(-.5f);
+            var inherited = window.VisibleClaspClearance.Value;
+            Assert.That(inherited.Label, Does.Contain("+0.96 mm / minimum -0.5 mm"));
+            Assert.That(inherited.Passes, Is.True);
+            window.CommitClaspClearance(1);
+            Assert.That(window.VisibleClaspClearance.Value.Label, Does.Contain("0.04 mm short"));
+            Assert.That(window.VisibleSceneClearance.Value.Passes, Is.True);
+
+            window.CommitCordClearance(0);
+            Assert.That(window.VisibleClaspClearance.Value.RequestedMm, Is.EqualTo(1));
+            window.CommitClaspClearance(null);
+            Assert.That(window.VisibleClaspClearance.Value.RequestedMm, Is.Zero);
+            Undo.PerformUndo();
+            Assert.That(window.VisibleClaspClearance.Value.RequestedMm, Is.EqualTo(1));
+
+            seam.vertices = System.Array.ConvertAll(seam.vertices, p => p + Vector3.up * .00176f);
+            window.CommitClaspClearance(-.5f);
+            Assert.That(window.VisibleClaspClearance.Value.Label, Does.Contain("-0.8 mm").And.Contain("0.3 mm short"));
         }
 
         [Test]

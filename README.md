@@ -38,13 +38,19 @@ Expand **Pieces included** on the shirt. Use **Locate** to identify a piece in t
 
 Drag a replacement object onto the shirt field. Piece choices follow matching geometry in the original mesh, independently of the current pose. A missing, ambiguous or unusable choice blocks fitting. Use **Repair with…** to identify its replacement or **Remove choice** to drop that one decision. Removing the mesh drops all its piece choices.
 
-## Preview a plain loop
+## Preview the fit
 
-Automatic fitting currently supports closed loops. You can still review a cord with two real ends. For a loop, confirm the path and choose **Preview automatic fit**. The wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
+Confirm the path and choose **Preview automatic fit**. The wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
 
-Check the front, side and back in the Scene view. The rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
+Check the front, side and back in the Scene view. On a plain cord, the rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
 
-At support, the cord aims for the requested clearance from its exterior. The default is **+1 mm**. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview. This step shows the cord only.
+At support, the cord aims for the requested clearance from its exterior. The default is **+1 mm**. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview.
+
+### Inspect the fitted clasp
+
+Orbit the Scene view to check the front, side and back. Toggle **Path** in the clasp inspection to see the yellow fitted centerline under the barrel. **Join** follows the tube through it. **Split** marks both real ends and leaves the gap open. When the ends meet at a separate pendant, the path stays open there and passes through the clasp.
+
+Check the clasp label separately from the cord section beside it. The barrel moves as one rigid piece, so it can fall short even when the thinner tube clears the surface. It inherits **Cord clearance (mm)**, including negative values. Enable **Override clasp clearance** to set its own signed minimum. Disable the override to resume following the cord request.
 
 ### Inspect cord clearance
 
@@ -65,6 +71,14 @@ Check the path even when the signed clearance passes. The Scene view highlights 
 For a concentrated edit, enter a shoulder lift and choose **Narrow**. Try **9 mm** on the split Gankyil. **Preview correction** places the proposed wider lift beside the current fit in the same pose. Check the bend, height and clearance before choosing **Accept correction** or **Cancel**. Undo restores the previous span. Reset clears the lift and restores its default local span. **Compare** still compares the automatic fit with your edits.
 
 The bend check samples the same distance along the fitted and original strands, normally 16 mm on each side. Its trial threshold is 40° with at least 30° added. A turn of 125° over the sampled distance or between consecutive segments suggests a reversal. Inspect unusual folds and near-contact in the Scene view. These thresholds are provisional.
+
+## Bake a plain cord
+
+Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check the cord clearance and choose **Bake**. The fitter checks the assigned shape against the preview and measures clearance again without rounding. This step currently supports a plain cord, including a skinned cord with active blend shapes.
+
+Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the assignment in one step. Both actions keep the generated files and version settings.
+
+Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history.
 
 ## Editor tests
 

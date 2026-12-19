@@ -7,13 +7,15 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     /// <summary>World-space fitted cord. Triangles index Vertices, with SourceIndices
     /// mapping those vertices back to the original renderer mesh.</summary>
-    public sealed class CordFitPreview
+    public sealed partial class CordFitPreview
     {
+        public bool OpenCord { get; }
         public IReadOnlyList<Vector3> Path { get; }
         public IReadOnlyList<CordPathFinding> PathFindings => pathFindings ??= CordPathReview.Check(sections, this);
         IReadOnlyList<CordPathFinding> pathFindings;
         internal float BendDegrees(int section) =>
-            CordPathReview.Bend(Path, section, CordPathReview.Reach(sections.OriginalPath, Path));
+            CordPathReview.Bend(Path, section, CordPathReview.Reach(sections.SourcePath, Path));
+        internal IReadOnlyList<Quaternion> VertexTurns { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
@@ -50,12 +52,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (section == inspectedIndex) return inspectedSection;
             bool minimum = section == -1;
             int index = minimum ? NearestSection(Clearance.OutsidePoint) : section;
-            inspectedSection = new CordClearanceSection(this, fittingSurface, index, sections.Radii[index], minimum);
+            inspectedSection = new CordClearanceSection(this, fittingSurface, index, sections.Radii[index], minimum, sections.Rim(index));
             inspectedIndex = section;
             return inspectedSection;
         }
 
-        internal CordFitPreview(Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
+        internal CordFitPreview(NecklaceFitter fitter, Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
             IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, float[] rightWeights = null, float[] leftWeights = null)
         {
             fittingSurface = surface;
@@ -64,10 +66,14 @@ namespace Jabulba.AvatarAccessoryFitter
             RequestedClearanceMm = clearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
+            OpenCord = fitter.OpenCord;
+            fitter.FitClasp(this, sections.SourcePath, fitted, surface);
             Path = System.Array.AsReadOnly(fitted);
             rightShoulderWeights = rightWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
             leftShoulderWeights = leftWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
-            Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
+            Vertices = System.Array.AsReadOnly(sections.Bend(fitted, out var turns,
+                fitter.EndsAtPendant ? Quaternion.identity : OpenCord ? Clasp?.Displacement.rotation : null));
+            VertexTurns = turns;
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
             ExposedTriangles = surface.ClearanceIndex.ExposedTriangles;
             FaceClearances = System.Array.AsReadOnly(readings);
@@ -90,7 +96,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             float shortest = float.PositiveInfinity;
             float weight = 0;
-            for (int i = 0; i < Path.Count; i++)
+            for (int i = 0; i < Path.Count - (OpenCord ? 1 : 0); i++)
             {
                 int next = (i + 1) % Path.Count;
                 var span = Path[next] - Path[i];
@@ -105,14 +111,14 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal int LandmarkSection(CordLandmark landmark) => landmarkSections[(int)landmark];
 
-        internal CordFitPreview WithShoulderLifts(float rightMm, float leftMm, LiftSpan rightSpan, LiftSpan leftSpan)
+        internal CordFitPreview WithShoulderLifts(NecklaceFitter fitter, float rightMm, float leftMm, LiftSpan rightSpan, LiftSpan leftSpan)
         {
             var right = ShoulderWeights(CordLandmark.RightShoulder, rightSpan);
             var left = ShoulderWeights(CordLandmark.LeftShoulder, leftSpan);
             var fitted = Path.ToArray();
             for (int i = 0; i < fitted.Length; i++)
                 fitted[i].y += (rightMm * right[i] + leftMm * left[i]) * .001f;
-            return new CordFitPreview(fitted, sections, landmarkSections, fittingSurface, SourceIndices, Triangles,
+            return new CordFitPreview(fitter, fitted, sections, landmarkSections, fittingSurface, SourceIndices, Triangles,
                 RequestedClearanceMm, right, left);
         }
 
@@ -124,7 +130,8 @@ namespace Jabulba.AvatarAccessoryFitter
             int back = LandmarkSection(CordLandmark.Back);
             int opposite = LandmarkSection(shoulder == CordLandmark.RightShoulder
                 ? CordLandmark.LeftShoulder : CordLandmark.RightShoulder);
-            bool Anchor(int index) => index == front || index == back || index == opposite;
+            bool Anchor(int index) => index == front || index == back || index == opposite ||
+                OpenCord && (index == 0 || index == Path.Count - 1);
             if (Anchor(center)) return weights;
             weights[center] = 1;
             if (span == LiftSpan.Narrow) return weights;
@@ -175,22 +182,19 @@ namespace Jabulba.AvatarAccessoryFitter
             requestedClearanceMm = millimeters;
         }
 
-        // A two-ended fit needs its connector to place the real ends.
-        // Dispatch it separately before entering the cyclic projection below.
-        public string AutomaticFitProblem => PathConfirmed && OpenCord
-            ? "This cord has two real ends. You can keep reviewing them or select a closed loop for automatic fitting."
-            : null;
+        public string AutomaticFitProblem => PathProblem ?? (confirmed ? null : "Confirm the cord path before fitting.");
 
         public CordFitPreview PreviewAutomaticFit() => PreviewAutomaticFit(CaptureFittingSurface());
 
         internal CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface)
         {
-            if (!PathConfirmed || AutomaticFitProblem != null || !surface.HasUsableSurface) return null;
+            if (AutomaticFitProblem != null || !surface.HasUsableSurface) return null;
             // Scene repaints reuse a fit until the actual pose or input changes.
             var signature = surface.Signature;
             var transform = cord.transform.localToWorldMatrix;
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
+            AppendClaspSignature(ref signature);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);
@@ -204,11 +208,12 @@ namespace Jabulba.AvatarAccessoryFitter
             var sourcePath = World(path);
             var centers = geometry.SectionCentersByVertex.Length > 0
                 ? geometry.SectionCentersByVertex : CordTrace.ManualSectionCenters(tube, path);
-            var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers));
+            var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers), geometry);
             var marks = World(landmarks);
+            if (OpenCord) PrepareOpenMarks(sourcePath, marks);
             var fitted = new CordDrape(marks, surface).Project(sourcePath, sections.Radii, requestedClearanceMm * .001f,
-                out var landmarkSections);
-            automaticFit = new CordFitPreview(fitted, sections, landmarkSections, surface,
+                out var landmarkSections, OpenCord);
+            automaticFit = new CordFitPreview(this, fitted, sections, landmarkSections, surface,
                 System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles), requestedClearanceMm);
             fitSignature = signature;
             return automaticFit;

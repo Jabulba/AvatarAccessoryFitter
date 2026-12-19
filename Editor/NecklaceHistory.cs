@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    [Serializable]
+    public sealed class SetupOverride
+    {
+        [SerializeField] internal string targetId;
+        [SerializeField] string path, value, referenceId;
+
+        public Object Target => NecklaceHistory.Resolve<Object>(targetId);
+        public string Path => path;
+        public string Value => value;
+        public Object Reference => string.IsNullOrEmpty(referenceId) ? null : NecklaceHistory.Resolve<Object>(referenceId);
+
+        internal SetupOverride(Object target, PropertyModification change)
+        {
+            targetId = NecklaceHistory.Id(target);
+            path = change.propertyPath;
+            value = change.value;
+            if (change.objectReference) referenceId = NecklaceHistory.Id(change.objectReference);
+        }
+
+        internal static IEnumerable<SetupOverride> Capture(Object target)
+        {
+            var instance = PrefabUtility.GetOutermostPrefabInstanceRoot(target);
+            if (!instance) yield break;
+            var prefabPath = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(instance);
+            var source = PrefabUtility.GetCorrespondingObjectFromSourceAtPath(target, prefabPath);
+            if (!source) yield break;
+            foreach (var change in PrefabUtility.GetPropertyModifications(instance))
+                if (change.target == source) yield return new SetupOverride(target, change);
+        }
+    }
+
+    [Serializable]
+    public sealed class CordSetup
+    {
+        [SerializeField] Mesh mesh;
+        [SerializeField] Bounds localBounds;
+        [SerializeField] SetupOverride[] overrides;
+        [SerializeField] string transformId, meshOwnerId;
+        [SerializeField] float[] blendShapeWeights;
+        [SerializeField] Vector3 localPosition, localScale, rootPosition, rootScale;
+        [SerializeField] Quaternion localRotation, rootRotation;
+
+        public Mesh Mesh => mesh;
+        public Bounds LocalBounds => localBounds;
+        public IReadOnlyList<float> BlendShapeWeights => blendShapeWeights;
+        public bool MeshOverride => MeshOwnerOverrides.Contains("m_Mesh");
+        public IReadOnlyList<SetupOverride> Overrides => overrides;
+        public IReadOnlyList<string> TransformOverrides => Paths(transformId);
+        public IReadOnlyList<string> MeshOwnerOverrides => Paths(meshOwnerId);
+        public Vector3 LocalPosition => localPosition;
+        public Quaternion LocalRotation => localRotation;
+        public Vector3 LocalScale => localScale;
+        public Vector3 RootPosition => rootPosition;
+        public Quaternion RootRotation => rootRotation;
+        public Vector3 RootScale => rootScale;
+
+        string[] Paths(string id) => overrides.Where(o => o.targetId == id).Select(o => o.Path).ToArray();
+
+        internal CordSetup(GameObject root, Renderer cord, Component owner)
+        {
+            mesh = NecklaceFitter.SharedMesh(cord);
+            localBounds = cord.localBounds;
+            blendShapeWeights = cord is SkinnedMeshRenderer skinned ?
+                Enumerable.Range(0, mesh.blendShapeCount).Select(skinned.GetBlendShapeWeight).ToArray() : Array.Empty<float>();
+            transformId = NecklaceHistory.Id(cord.transform);
+            meshOwnerId = NecklaceHistory.Id(owner);
+            var targets = new HashSet<Object> { cord, owner };
+            for (var t = cord.transform; t; t = t.parent)
+            {
+                targets.Add(t);
+                targets.Add(t.gameObject);
+                if (t == root.transform) break;
+            }
+            overrides = targets.SelectMany(SetupOverride.Capture).ToArray();
+            localPosition = cord.transform.localPosition;
+            localRotation = cord.transform.localRotation;
+            localScale = cord.transform.localScale;
+            rootPosition = root.transform.localPosition;
+            rootRotation = root.transform.localRotation;
+            rootScale = root.transform.localScale;
+        }
+    }
+
+    [Serializable]
+    internal sealed class PieceAssignment
+    {
+        [SerializeField] internal PieceRole role;
+        [SerializeField] internal string rendererId;
+        [SerializeField] internal int firstIndex;
+
+        internal PieceAssignment(NecklacePiece piece)
+        {
+            role = piece.Role;
+            rendererId = NecklaceHistory.Id(piece.Renderer);
+            firstIndex = piece.SourceIndices[0];
+        }
+    }
+
+    [Serializable]
+    public sealed class FitVersion
+    {
+        [SerializeField] internal string meshGuid;
+        [SerializeField] internal CordSetup setup;
+        [SerializeField] internal float requestedClearanceMm;
+        [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
+        [SerializeField] internal double measuredClearanceMm;
+        [SerializeField] internal bool manual;
+        [SerializeField] internal Vector3[] landmarks, guides;
+        [SerializeField] internal PieceAssignment[] pieces;
+        [SerializeField] internal ClaspPathChoice claspPath;
+        [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
+
+        public Mesh Mesh => setup.Mesh;
+        public string MeshGuid => meshGuid;
+        public CordSetup Setup => setup;
+        public float RequestedClearanceMm => requestedClearanceMm;
+        public float RightShoulderLiftMm => rightShoulderLiftMm;
+        public float LeftShoulderLiftMm => leftShoulderLiftMm;
+        public double MeasuredClearanceMm => measuredClearanceMm;
+        public IReadOnlyList<Vector3> Landmarks => landmarks;
+        public IReadOnlyList<Vector3> Guides => guides;
+        public IReadOnlyList<PieceRole> Roles => pieces.Select(p => p.role).ToArray();
+        public IEnumerable<GameObject> SurfaceObjects => surfaces.Select(s => NecklaceHistory.Resolve<GameObject>(s.id));
+    }
+
+    // The scene references only the fitted mesh. The independent Editor asset
+    // uses scene IDs so it survives closing a scene and deleting a fitted mesh.
+    internal sealed class NecklaceHistory : ScriptableObject
+    {
+        internal const string Output = "Assets/AvatarAccessoryFitter";
+        [SerializeField] internal string rendererId, rootId;
+        [SerializeField] internal CordSetup original;
+        [SerializeField] internal List<FitVersion> versions = new();
+
+        internal Mesh SourceFor(Mesh assigned) =>
+            assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) ? original.Mesh : assigned;
+
+        internal static string Id(Object item) => GlobalObjectId.GetGlobalObjectIdSlow(item).ToString();
+
+        internal static T Resolve<T>(string id) where T : Object =>
+            GlobalObjectId.TryParse(id, out var key) ? GlobalObjectId.GlobalObjectIdentifierToObjectSlow(key) as T : null;
+
+        internal static string PathFor(string rendererId) => $"{Output}/Editor/{rendererId}.asset";
+
+        internal static NecklaceHistory For(Renderer renderer)
+        {
+            if (!renderer || string.IsNullOrEmpty(renderer.gameObject.scene.path)) return null;
+            return AssetDatabase.LoadAssetAtPath<NecklaceHistory>(PathFor(Id(renderer)));
+        }
+    }
+
+    public sealed partial class NecklaceFitter
+    {
+        [Serializable]
+        internal sealed class SavedSurface
+        {
+            [SerializeField] internal string id, label;
+            [SerializeField] internal bool includeByDefault;
+            [SerializeField] internal SurfacePieceChoice[] overrides;
+        }
+
+        FitVersion CaptureVersion(Component owner, string meshGuid) => new()
+        {
+            meshGuid = meshGuid,
+            setup = new CordSetup(necklace, cord, owner),
+            requestedClearanceMm = requestedClearanceMm,
+            rightShoulderLiftMm = rightShoulderLiftMm,
+            leftShoulderLiftMm = leftShoulderLiftMm,
+            manual = manual,
+            landmarks = landmarks.ToArray(),
+            guides = guides.ToArray(),
+            pieces = pieces.Select(p => new PieceAssignment(p)).ToArray(),
+            claspPath = claspPath,
+            surfaces = surfaceChoices.Select(choice => new SavedSurface
+            {
+                id = NecklaceHistory.Id(choice.Source),
+                label = choice.Source.name,
+                includeByDefault = choice.includeByDefault,
+                overrides = choice.overrides.ToArray()
+            }).ToArray()
+        };
+    }
+}
