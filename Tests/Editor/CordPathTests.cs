@@ -30,6 +30,90 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(mesh);
         }
 
+        [TestCase(48, true)]
+        [TestCase(640, false)]
+        public void PhysicalEndsSurviveDenseSamplingOrEndCaps(int rings, bool capped)
+        {
+            Object.DestroyImmediate(mesh);
+            mesh = PlainLoop(rings);
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh;
+            int back = rings / 2;
+            int left = back - rings / 48, right = back + rings / 48;
+            var triangles = mesh.triangles.Where((_, i) => i / 36 < left || i / 36 >= right).ToList();
+            if (capped)
+            {
+                // Flat disks triangulated from the first vertex on each rim.
+                for (int i = 1; i < 5; ++i)
+                {
+                    triangles.AddRange(new[] { left * 6, left * 6 + i + 1, left * 6 + i });
+                    triangles.AddRange(new[] { right * 6, right * 6 + i, right * 6 + i + 1 });
+                }
+            }
+            mesh.triangles = triangles.ToArray();
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = Vector3.back * .08f;
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.OpenCord, Is.True, fitter.PathProblem);
+            if (!fitter.CordPath.Any()) MarkCircle(.08f);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            foreach (var end in new[] { fitter.CordPath[0], fitter.CordPath[^1] })
+            {
+                var p = loop.transform.InverseTransformPoint(end);
+                Assert.That(Mathf.Abs(p.x), Is.InRange(.0100f, .01055f));
+                Assert.That(p.z, Is.EqualTo(-.07933f).Within(.0001f));
+            }
+        }
+
+        [Test]
+        public void TheSameBoreMustSurroundBothEnds()
+        {
+            mesh.triangles = mesh.triangles.Where((_, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            var barrel = new GameObject("Clasp", typeof(MeshFilter), typeof(MeshRenderer));
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .079316f;
+            // Two open ends along X, inside a hollow rectangular sleeve with a 4 mm bore.
+            var sleeve = PlainLoop(8, 4);
+            try
+            {
+                var vertices = sleeve.vertices;
+                for (int ring = 0; ring < 8; ring++)
+                {
+                    var radial = Quaternion.AngleAxis(ring * 45, Vector3.right) * Vector3.up;
+                    for (int side = 0; side < 4; side++)
+                        vertices[ring * 4 + side] = radial * (side < 2 ? .002f : .003f) +
+                            Vector3.right * (side == 0 || side == 3 ? -.012f : .012f);
+                }
+                sleeve.vertices = vertices;
+                sleeve.RecalculateBounds();
+                barrel.GetComponent<MeshFilter>().sharedMesh = sleeve;
+                fitter.SelectNecklace(loop);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                barrel.transform.localPosition += Vector3.right * .01f;
+                var other = Object.Instantiate(barrel, loop.transform);
+                other.name = "Pendant";
+                other.transform.localPosition += Vector3.left * .02f;
+                fitter.SelectNecklace(loop);
+                Assert.That(fitter.ConfirmPath(), Is.False);
+                Assert.That(fitter.PathProblem, Does.Contain("ends"));
+            }
+            finally { Object.DestroyImmediate(sleeve); }
+        }
+
+        [Test]
+        public void AToolMustNotPromoteAnExplicitlyIgnoredPiece()
+        {
+            loop.name = "Ignore";
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.Pieces.Single().Role, Is.EqualTo(PieceRole.Ignore));
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("Cord"));
+            fitter.AssignRole(PieceRole.Cord);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
         [TestCase(PieceRole.Clasp)]
         [TestCase(PieceRole.Pendant)]
         public void AnOpenTubeNeedsBothEndsAtTheSameRigidPiece(PieceRole role)

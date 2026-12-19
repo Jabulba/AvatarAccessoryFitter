@@ -22,7 +22,7 @@ Inspect the proposed roles before confirming. Pieces named Clasp or Ignore recei
 1. Look for the cyan tube and yellow centerline in the Scene view. Check the labeled front, back and shoulders. A red path needs correction.
 2. To replace an incorrect or missing proposal, choose **Clear path and mark from scratch**. Mark the front, both shoulders and back. Click near the tube in the Scene view, adjust the handle to the center, then choose **Place point**. You can also enter the world position in meters.
 3. Choose **Add guide** between landmarks to correct a section that leaves the tube. Undo and Redo apply to each placed point. A dense mesh may lack a proposed centerline. In that case the click selects a surface vertex, so check the depth of each mark from another angle.
-4. Choose **Confirm path** after inspecting the whole loop. An incomplete, branched or mismatched path prevents confirmation. Any new path edit requires another confirmation.
+4. Choose **Confirm path** after inspecting the whole cord path. An incomplete, branched or mismatched path prevents confirmation. Any new path edit requires another confirmation.
 
 Review one closed loop or a tube with two open rims. Both rim centers must lie inside the same Clasp or Pendant. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
 

@@ -105,9 +105,8 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var piece in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
             {
                 var matrix = piece.Renderer.transform.worldToLocalMatrix * cord.transform.localToWorldMatrix;
-                bool Contains(Vector3 point) =>
-                    CordTrace.Inside(matrix.MultiplyPoint3x4(point), piece.Vertices, piece.Triangles);
-                if (Contains(geometry.Sections[0]) && Contains(geometry.Sections[^1])) return null;
+                if (piece.Connects(matrix.MultiplyPoint3x4(geometry.Sections[0]),
+                    matrix.MultiplyPoint3x4(geometry.Sections[^1]))) return null;
             }
             return "Both cord ends must meet at one Clasp or Pendant. Assign or reposition the connecting piece.";
         }
@@ -188,7 +187,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             selectedPiece = tracedPiece;
             var tube = pieces[tracedPiece];
-            tube.Role = PieceRole.Cord;
+            if (first >= 0) tube.Role = PieceRole.Cord;
             foreach (var piece in pieces.Where(p => p.Role == PieceRole.Unknown))
             {
                 if (piece.Renderer == cord && piece.Bounds.size.magnitude < tube.Bounds.size.magnitude / 4 &&

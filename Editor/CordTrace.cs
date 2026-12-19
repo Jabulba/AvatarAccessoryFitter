@@ -7,6 +7,8 @@ using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
+    internal enum CordTopology { Unsupported, Loop, TwoEnds }
+
     [Serializable]
     internal sealed class CordGeometry
     {
@@ -14,8 +16,9 @@ namespace Jabulba.AvatarAccessoryFitter
         public Vector3[] Surface = {};
         public int[] Triangles = {};
         public Vector3[] Sections = {};
-        public bool ClosedTube;
-        public bool OpenTube;
+        public CordTopology Topology;
+        public bool ClosedTube => Topology == CordTopology.Loop;
+        public bool OpenTube => Topology == CordTopology.TwoEnds;
         public float StartDiameter, EndDiameter;
         public bool Tube => ClosedTube || OpenTube;
     }
@@ -111,11 +114,14 @@ namespace Jabulba.AvatarAccessoryFitter
             }
 
             geometry.Triangles = triangles.ToArray();
-            // A torus and a tube with two open rims both have Euler characteristic zero.
-            if (edges.Values.Any(n => n > 2) || welded.Count - edges.Count + links.Count != 0 ||
-                welded.Values.Select(Root).Distinct().Count() != 1) return Array.Empty<Vector3>();
-            var rim = edges.Where(pair => pair.Value == 1).Select(pair => pair.Key).ToArray();
-            geometry.ClosedTube = rim.Length == 0;
+            if (edges.Values.Any(n => n > 2) || welded.Values.Select(Root).Distinct().Count() != 1)
+                return Array.Empty<Vector3>();
+            int euler = welded.Count - edges.Count + links.Count;
+            bool boundary = edges.Values.Contains(1);
+            if (euler == 2 && !boundary) return TubeEnds.Trace(geometry, true);
+            if (euler != 0) return Array.Empty<Vector3>();
+            if (boundary) return TubeEnds.Trace(geometry, false);
+            geometry.Topology = CordTopology.Loop;
 
             var neighbors = new Dictionary<int, HashSet<int>>();
             foreach (var (a, b) in links)
@@ -127,14 +133,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 neighbors[u].Add(v);
                 neighbors[v].Add(u);
             }
-            var ends = neighbors.Keys.Where(i => neighbors[i].Count == 1).ToArray();
-            if (neighbors.Count < 4 || neighbors.Values.Any(n => n.Count > 2) ||
-                ends.Length != (geometry.ClosedTube ? 0 : 2)) return Array.Empty<Vector3>();
-
-            // An open end must be a whole transverse ring, never a tear in the side.
-            if (rim.Any(edge => Section(edge.Item1) != Section(edge.Item2) || !ends.Contains(Section(edge.Item1))) ||
-                rim.SelectMany(edge => new[] { edge.Item1, edge.Item2 }).GroupBy(i => i).Any(g => g.Count() != 2) ||
-                ends.Any(end => !rim.Any(edge => Section(edge.Item1) == end)))
+            if (neighbors.Count < 4 || neighbors.Values.Any(n => n.Count != 2))
                 return Array.Empty<Vector3>();
 
             // Integrate along the actual contour. Subdividing one edge into
@@ -152,15 +151,13 @@ namespace Jabulba.AvatarAccessoryFitter
             if (neighbors.Keys.Any(i => !moments.ContainsKey(i) || moments[i].length <= 0))
                 return Array.Empty<Vector3>();
             var centers = moments.ToDictionary(entry => entry.Key, entry => entry.Value.sum / entry.Value.length);
-            int start = geometry.ClosedTube ? neighbors.Keys.OrderByDescending(i => centers[i].z).First()
-                : ends.OrderByDescending(i => centers[i].x).First();
+            int start = neighbors.Keys.OrderByDescending(i => centers[i].z).First();
             int previous = start;
             int current = neighbors[start].OrderByDescending(i => centers[i].x).First();
             var order = new List<int> { start };
             while (current != start)
             {
                 order.Add(current);
-                if (neighbors[current].Count == 1) break;
                 (previous, current) = (current, neighbors[current].First(i => i != previous));
             }
             // On very dense tubing the shortest edges can run along the length
@@ -170,15 +167,6 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var point in path) bounds.Encapsulate(point);
             if (order.Count != neighbors.Count || bounds.size.magnitude <= piece.Bounds.extents.magnitude)
                 return Array.Empty<Vector3>();
-            if (!geometry.ClosedTube)
-            {
-                float Diameter(int end) => 2 * rim.Where(edge => Section(edge.Item1) == end)
-                    .SelectMany(edge => new[] { edge.Item1, edge.Item2 })
-                    .Max(v => Vector3.Distance(vertices[v], centers[end]));
-                geometry.StartDiameter = Diameter(start);
-                geometry.EndDiameter = Diameter(order[^1]);
-                geometry.OpenTube = true;
-            }
             return path;
         }
 

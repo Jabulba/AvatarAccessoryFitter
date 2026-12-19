@@ -29,7 +29,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
             if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
             root = Object.Instantiate(asset);
-            return root.GetComponentInChildren<SkinnedMeshRenderer>();
+            var renderer = root.GetComponentInChildren<SkinnedMeshRenderer>();
+            Assert.That(renderer.sharedMesh.isReadable, Is.False);
+            foreach (string control in new[] { "Width", "Depth", "Rise" })
+                Assert.That(renderer.sharedMesh.GetBlendShapeIndex(control), Is.GreaterThanOrEqualTo(0), control);
+            return renderer;
         }
 
         [Test]
@@ -168,6 +172,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.SelectNecklace(root);
             Assert.That(fitter.CordRenderer, Is.EqualTo(renderer));
             Assert.That(fitter.CordPath.Count, Is.EqualTo(rings), fitter.PathProblem);
+            // The stock 74.646 mm quarter-turn widens by 20%.
+            var shoulder = renderer.transform.InverseTransformPoint(fitter.CordPath[rings / 4]);
+            Assert.That(shoulder.x, Is.EqualTo(.089575f).Within(.0001f));
             Vector3 expected = renderer.transform.TransformPoint(new Vector3(0, .16839f, -.214f));
             Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, expected)), Is.LessThan(.0001f));
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
