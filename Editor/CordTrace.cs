@@ -19,6 +19,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public CordTopology Topology;
         public bool ClosedTube => Topology == CordTopology.Loop;
         public bool OpenTube => Topology == CordTopology.TwoEnds;
+        public Vector3 Start, End;
         public float StartDiameter, EndDiameter;
         public bool Tube => ClosedTube || OpenTube;
     }
@@ -243,6 +244,23 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (open) result.Add(path[^1]);
             return result.ToArray();
+        }
+
+        // The four manual landmarks outline a circuit. Keep its long arc
+        // between the measured ends, omitting the gap at the connector.
+        internal static Vector3[] TrimToEnds(Vector3[] circuit, CordGeometry geometry)
+        {
+            Distance(geometry.Start, circuit, out float start, false);
+            Distance(geometry.End, circuit, out float end, false);
+            if (end < start) end += circuit.Length;
+            bool reverse = end - start < circuit.Length / 2f;
+            if (reverse) (start, end) = (end, start + circuit.Length);
+            var path = new List<Vector3> { reverse ? geometry.End : geometry.Start };
+            for (int i = Mathf.FloorToInt(start + .0001f) + 1; i < end - .0001f; ++i)
+                path.Add(circuit[i % circuit.Length]);
+            path.Add(reverse ? geometry.Start : geometry.End);
+            if (reverse) path.Reverse();
+            return path.ToArray();
         }
 
         static float Distance(Vector3 point, Vector3[] polyline, out float position, bool open)

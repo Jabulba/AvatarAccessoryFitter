@@ -106,8 +106,8 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var piece in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
             {
                 var matrix = piece.Renderer.transform.worldToLocalMatrix * cord.transform.localToWorldMatrix;
-                if (piece.Connects(matrix.MultiplyPoint3x4(geometry.Sections[0]),
-                    matrix.MultiplyPoint3x4(geometry.Sections[^1]))) return null;
+                if (piece.Connects(matrix.MultiplyPoint3x4(geometry.Start),
+                    matrix.MultiplyPoint3x4(geometry.End))) return null;
             }
             return "Both cord ends must meet at one Clasp or Pendant. Assign or reposition the connecting piece.";
         }

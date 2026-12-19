@@ -141,6 +141,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         [TestCase(48, true)]
         [TestCase(640, false)]
+        [TestCase(64, false)]
         public void PhysicalEndsSurviveDenseSamplingOrEndCaps(int rings, bool capped)
         {
             Object.DestroyImmediate(mesh);
@@ -158,6 +159,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     triangles.AddRange(new[] { right * 6, right * 6 + i, right * 6 + i + 1 });
                 }
             }
+            if (rings == 64)
+            {
+                // Subdivide just one face. The two rims and tube walls are unchanged.
+                int a = triangles[0], b = triangles[1], c = triangles[2], v = mesh.vertexCount;
+                var vertices = mesh.vertices;
+                mesh.vertices = vertices.Append((vertices[a] + vertices[b] + vertices[c]) / 3).ToArray();
+                triangles.RemoveRange(0, 3);
+                triangles.AddRange(new[] { a, b, v, b, c, v, c, a, v });
+            }
             mesh.triangles = triangles.ToArray();
             var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
             clasp.name = "Clasp";
@@ -171,8 +181,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             foreach (var end in new[] { fitter.CordPath[0], fitter.CordPath[^1] })
             {
                 var p = loop.transform.InverseTransformPoint(end);
-                Assert.That(Mathf.Abs(p.x), Is.InRange(.0100f, .01055f));
-                Assert.That(p.z, Is.EqualTo(-.07933f).Within(.0001f));
+                float angle = 2 * Mathf.PI * (rings / 48) / rings;
+                Assert.That(Mathf.Abs(p.x), Is.EqualTo(.08f * Mathf.Sin(angle)).Within(.0001f));
+                Assert.That(p.z, Is.EqualTo(-.08f * Mathf.Cos(angle)).Within(.0001f));
             }
         }
 

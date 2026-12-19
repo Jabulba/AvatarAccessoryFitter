@@ -50,18 +50,14 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (rims.Count != 2) return System.Array.Empty<Vector3>();
 
-            // Walking one edge at a time from a whole rim follows transverse
-            // sections, even when the shortest edges point along the tube.
-            var samples = new List<Vector3>();
-            var visited = new HashSet<int>();
-            var ring = rims[0];
-            while (ring.Count != 0)
+            bool Center(HashSet<int> ring, out Vector3 center)
             {
+                center = default;
                 Vector3 moment = Vector3.zero;
                 float perimeter = 0;
                 foreach (int u in ring)
                 {
-                    if (neighbors[u].Count(ring.Contains) != 2) return System.Array.Empty<Vector3>();
+                    if (neighbors[u].Count(ring.Contains) != 2) return false;
                     foreach (int v in neighbors[u].Where(v => v > u && ring.Contains(v)))
                     {
                         float length = Vector3.Distance(vertices[u], vertices[v]);
@@ -69,8 +65,34 @@ namespace Jabulba.AvatarAccessoryFitter
                         moment += (vertices[u] + vertices[v]) * (.5f * length);
                     }
                 }
-                if (perimeter == 0) return System.Array.Empty<Vector3>();
-                samples.Add(moment / perimeter);
+                if (perimeter == 0) return false;
+                center = moment / perimeter;
+                return true;
+            }
+
+            if (!Center(rims[0], out var first) || !Center(rims[1], out var last))
+                return System.Array.Empty<Vector3>();
+            if (first.x < last.x)
+            {
+                (first, last) = (last, first);
+                rims.Reverse();
+            }
+            geometry.Start = first;
+            geometry.End = last;
+            geometry.StartDiameter = 2 * rims[0].Max(i => Vector3.Distance(vertices[i], first));
+            geometry.EndDiameter = 2 * rims[1].Max(i => Vector3.Distance(vertices[i], last));
+            geometry.Topology = CordTopology.TwoEnds;
+            geometry.Triangles = faces;
+
+            // Walking one edge at a time from a whole rim follows transverse
+            // sections, even when the shortest edges point along the tube.
+            var samples = new List<Vector3>();
+            var visited = new HashSet<int>();
+            var ring = rims[0];
+            while (ring.Count != 0)
+            {
+                if (!Center(ring, out var point)) return System.Array.Empty<Vector3>();
+                samples.Add(point);
                 visited.UnionWith(ring);
                 if (ring.SetEquals(rims[1])) break;
                 ring = ring.SelectMany(i => neighbors[i]).Where(i => !visited.Contains(i)).ToHashSet();
@@ -78,15 +100,6 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!ring.SetEquals(rims[1]) || samples.Count < 4 || visited.Count != neighbors.Count)
                 return System.Array.Empty<Vector3>();
 
-            if (samples[0].x < samples[^1].x)
-            {
-                samples.Reverse();
-                rims.Reverse();
-            }
-            geometry.StartDiameter = 2 * rims[0].Max(i => Vector3.Distance(vertices[i], samples[0]));
-            geometry.EndDiameter = 2 * rims[1].Max(i => Vector3.Distance(vertices[i], samples[^1]));
-            geometry.Topology = CordTopology.TwoEnds;
-            geometry.Triangles = faces;
             return samples.ToArray();
         }
 

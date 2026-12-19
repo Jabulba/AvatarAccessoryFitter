@@ -136,9 +136,10 @@ namespace Jabulba.AvatarAccessoryFitter
                     " on the cord to complete the path.";
                 return;
             }
-            bool traced = !manual || geometry.OpenTube;
+            bool traced = !manual;
             var trace = traced ? geometry.Sections : CordTrace.Interpolate(landmarks);
-            path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), traced, out bool conflict, geometry.OpenTube);
+            path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), traced, out bool conflict, traced && geometry.OpenTube);
+            if (manual && geometry.OpenTube) path = CordTrace.TrimToEnds(path, geometry);
             problem = conflict ? "Overlapping marks. Undo or move the guide to a different place along the cord."
                 : CordTrace.Check(path, geometry);
         }
