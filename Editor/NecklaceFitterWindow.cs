@@ -32,6 +32,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void OnEnable()
         {
+            autoRepaintOnSceneChange = true;
             if (!fitter)
             {
                 fitter = CreateInstance<NecklaceFitter>();
@@ -79,6 +80,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 EditorGUILayout.HelpBox("Cord path confirmed.", MessageType.Info);
             using (new EditorGUI.DisabledScope(fitter.PathProblem != null || fitter.PathConfirmed))
                 if (GUILayout.Button("Confirm path")) fitter.ConfirmPath();
+            DrawFittingSurfaceControls();
             EditorGUILayout.EndScrollView();
         }
 
@@ -127,6 +129,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawScene(SceneView view)
         {
+            if (fitter && Event.current.type == EventType.Repaint) DrawFittingSurface();
             if (!fitter || !fitter.CordRenderer) return;
             if (Event.current.type == EventType.Repaint)
             {
