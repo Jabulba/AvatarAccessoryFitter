@@ -31,6 +31,264 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ABarrelWeldedAtOneVertexNeedsSeparationInAMeshEditor()
+        {
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            try
+            {
+                var cylinder = barrel.GetComponent<MeshFilter>().sharedMesh;
+                var vertex = mesh.vertices[24 * 6];
+                var points = cylinder.vertices;
+                var shared = points[0];
+                var offset = mesh.vertexCount;
+                mesh.vertices = mesh.vertices.Concat(points.Select(p => vertex +
+                    Quaternion.Euler(0, 0, 90) * Vector3.Scale(p - shared, new Vector3(.003f, .007f, .003f))))
+                    .ToArray();
+                mesh.triangles = mesh.triangles.Concat(cylinder.triangles.Select(i => offset + i)).ToArray();
+                fitter.SelectNecklace(loop);
+                Assert.That(fitter.ConfirmPath(), Is.False);
+                Assert.That(fitter.PathProblem, Does.Contain("Separate"));
+                Assert.That(fitter.PathProblem, Does.Contain("mesh editor"));
+            }
+            finally { Object.DestroyImmediate(barrel); }
+        }
+
+        [Test]
+        public void IgnoreOneDisconnectedDetailOnThePendantRenderer()
+        {
+            var item = new GameObject("Pendant", typeof(MeshFilter), typeof(MeshRenderer));
+            item.transform.SetParent(loop.transform, false);
+            var ornament = new Mesh
+            {
+                vertices = new[] { Vector3.zero, Vector3.right, Vector3.up,
+                    Vector3.right * 2, Vector3.right * 3, Vector3.right * 2 + Vector3.up }
+                    .Select(v => v * .01f).ToArray(),
+                triangles = new[] { 0, 1, 2, 3, 4, 5 }
+            };
+            try
+            {
+                item.GetComponent<MeshFilter>().sharedMesh = ornament;
+                fitter.SelectNecklace(loop);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                bool Pick(float x) => fitter.SelectPiece(new Ray(item.transform.TransformPoint(
+                    new Vector3(x, .002f, -.01f)), item.transform.forward));
+                Assert.That(Pick(.022f), Is.True);
+                fitter.AssignRole(PieceRole.Ignore);
+                Assert.That(Pick(.002f), Is.True);
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Role, Is.EqualTo(PieceRole.Pendant));
+                Assert.That(Pick(.022f), Is.True);
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Role, Is.EqualTo(PieceRole.Ignore));
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            }
+            finally { Object.DestroyImmediate(ornament); }
+        }
+
+        [Test]
+        public void ADetailNeedsACompatibleRoleAndCanBeIgnoredWithoutChangingTheNecklace()
+        {
+            foreach (string name in new[] { "Clasp", "Pendant" })
+            {
+                var piece = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                piece.name = name;
+                piece.transform.SetParent(loop.transform, false);
+                piece.transform.localScale = Vector3.one * .003f;
+            }
+            var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            detail.transform.SetParent(loop.transform);
+            detail.transform.localPosition = Vector3.left * .03f;
+            detail.transform.localScale = Vector3.one * .002f;
+            var before = detail.transform.localToWorldMatrix;
+            var mesh = detail.GetComponent<MeshFilter>().sharedMesh;
+            fitter.SelectNecklace(loop);
+            var path = fitter.CordPath.ToArray();
+            fitter.SelectPiece(Enumerable.Range(0, fitter.Pieces.Count)
+                .Single(i => fitter.Pieces[i].Renderer.gameObject == detail));
+            foreach (var role in new[] { PieceRole.Unknown, PieceRole.Clasp, PieceRole.Pendant, PieceRole.Cord })
+            {
+                if (role != PieceRole.Unknown) fitter.AssignRole(role);
+                Assert.That(fitter.ConfirmPath(), Is.False);
+                Assert.That(fitter.PathProblem, Does.Contain(role.ToString()));
+                Assert.That(fitter.Pieces[fitter.SelectedPiece].Problem, Is.Not.Empty);
+            }
+            fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.CordPath, Is.EqualTo(path));
+            Assert.That(detail.transform.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(detail.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(mesh));
+        }
+
+        [TestCase(false, PieceRole.Clasp)]
+        [TestCase(true, PieceRole.Pendant)]
+        public void AnExtraStrandCannotBeCalledARigidPart(bool open, PieceRole role)
+        {
+            var extra = Object.Instantiate(loop, loop.transform);
+            extra.transform.localScale = Vector3.one * .35f;
+            var second = PlainLoop();
+            try
+            {
+                if (open) second.triangles = second.triangles.Take(46 * 36).ToArray();
+                extra.GetComponent<MeshFilter>().sharedMesh = second;
+                fitter.SelectNecklace(loop);
+                fitter.SelectPiece(1);
+                fitter.AssignRole(role);
+                Assert.That(fitter.ConfirmPath(), Is.False, fitter.PathProblem);
+                Assert.That(fitter.PathProblem, Does.Contain("strand"));
+                fitter.AssignRole(PieceRole.Ignore);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            }
+            finally { Object.DestroyImmediate(second); }
+        }
+
+        [TestCase(48, true, 3)]
+        [TestCase(48, true, 4)]
+        [TestCase(48, true, 6)]
+        [TestCase(640, true, 4)]
+        [TestCase(640, false, 6)]
+        [TestCase(64, false, 6)]
+        public void PhysicalEndsSurviveDenseSamplingOrEndCaps(int rings, bool capped, int sides)
+        {
+            Object.DestroyImmediate(mesh);
+            mesh = PlainLoop(rings, sides);
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh;
+            int back = rings / 2;
+            int left = back - rings / 48, right = back + rings / 48;
+            var triangles = mesh.triangles.Where((_, i) => i / (6 * sides) < left || i / (6 * sides) >= right).ToList();
+            if (capped)
+            {
+                // Flat disks triangulated from the first vertex on each rim.
+                for (int i = 1; i < sides - 1; ++i)
+                {
+                    triangles.AddRange(new[] { left * sides, left * sides + i + 1, left * sides + i });
+                    triangles.AddRange(new[] { right * sides, right * sides + i, right * sides + i + 1 });
+                }
+            }
+            if (rings == 64)
+            {
+                // Subdivide just one face. The two rims and tube walls are unchanged.
+                int a = triangles[0], b = triangles[1], c = triangles[2], v = mesh.vertexCount;
+                var vertices = mesh.vertices;
+                mesh.vertices = vertices.Append((vertices[a] + vertices[b] + vertices[c]) / 3).ToArray();
+                triangles.RemoveRange(0, 3);
+                triangles.AddRange(new[] { a, b, v, b, c, v, c, a, v });
+            }
+            mesh.triangles = triangles.ToArray();
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = Vector3.back * .08f;
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.OpenCord, Is.True, fitter.PathProblem);
+            if (!fitter.CordPath.Any()) MarkCircle(.08f);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            foreach (var end in new[] { fitter.CordPath[0], fitter.CordPath[^1] })
+            {
+                var p = loop.transform.InverseTransformPoint(end);
+                float angle = 2 * Mathf.PI * (rings / 48) / rings;
+                Assert.That(Mathf.Abs(p.x), Is.EqualTo(.08f * Mathf.Sin(angle)).Within(.0001f));
+                Assert.That(p.z, Is.EqualTo(-.08f * Mathf.Cos(angle)).Within(.0001f));
+            }
+        }
+
+        [Test]
+        public void TheSameBoreMustSurroundBothEnds()
+        {
+            mesh.triangles = mesh.triangles.Where((_, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            var barrel = new GameObject("Clasp", typeof(MeshFilter), typeof(MeshRenderer));
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .079316f;
+            // Two open ends along X, inside a hollow rectangular sleeve with a 4 mm bore.
+            var sleeve = PlainLoop(8, 4);
+            try
+            {
+                var vertices = sleeve.vertices;
+                for (int ring = 0; ring < 8; ring++)
+                {
+                    var radial = Quaternion.AngleAxis(ring * 45, Vector3.right) * Vector3.up;
+                    for (int side = 0; side < 4; side++)
+                        vertices[ring * 4 + side] = radial * (side < 2 ? .002f : .003f) +
+                            Vector3.right * (side == 0 || side == 3 ? -.012f : .012f);
+                }
+                sleeve.vertices = vertices;
+                sleeve.RecalculateBounds();
+                barrel.GetComponent<MeshFilter>().sharedMesh = sleeve;
+                fitter.SelectNecklace(loop);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                barrel.transform.localPosition += Vector3.right * .01f;
+                var other = Object.Instantiate(barrel, loop.transform);
+                other.name = "Pendant";
+                other.transform.localPosition += Vector3.left * .02f;
+                fitter.SelectNecklace(loop);
+                Assert.That(fitter.ConfirmPath(), Is.False);
+                Assert.That(fitter.PathProblem, Does.Contain("ends"));
+            }
+            finally { Object.DestroyImmediate(sleeve); }
+        }
+
+        [Test]
+        public void AToolMustNotPromoteAnExplicitlyIgnoredPiece()
+        {
+            loop.name = "Ignore";
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.Pieces.Single().Role, Is.EqualTo(PieceRole.Ignore));
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("Cord"));
+            fitter.AssignRole(PieceRole.Cord);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        [TestCase(PieceRole.Clasp)]
+        [TestCase(PieceRole.Pendant)]
+        public void AnOpenTubeNeedsBothEndsAtTheSameRigidPiece(PieceRole role)
+        {
+            // Remove the two spans around the back. Both rims sit inside the fastener.
+            mesh.triangles = mesh.triangles.Where((v, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            var fastener = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            fastener.transform.SetParent(loop.transform);
+            fastener.transform.localPosition = Vector3.back * .08f;
+            fastener.transform.localScale = new Vector3(.023f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            fitter.SelectPiece(1);
+            fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("ends"));
+            fitter.AssignRole(role);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.CordPath;
+            Assert.That(path.Count, Is.EqualTo(47));
+            foreach (var end in new[] { path[0], path[^1] })
+            {
+                var point = loop.transform.InverseTransformPoint(end);
+                Assert.That(Mathf.Abs(point.x), Is.EqualTo(.010442f).Within(.0001f));
+                Assert.That(point.z, Is.EqualTo(-.079316f).Within(.0001f));
+            }
+            fastener.transform.localPosition += Vector3.right * .01f;
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("ends"));
+        }
+
+        [Test]
+        public void ChoosingASingleStrandTracesTheNewCordAndRejectsAnIncompatibleClasp()
+        {
+            var second = Object.Instantiate(loop, loop.transform);
+            second.transform.localPosition = Vector3.up * .01f;
+            second.transform.localScale = Vector3.one * .9f;
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            fitter.SelectPiece(1);
+            fitter.AssignRole(PieceRole.Cord);
+            Assert.That(fitter.PathProblem, Does.Contain("strand"));
+            fitter.SelectPiece(0);
+            fitter.AssignRole(PieceRole.Clasp);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.Pieces[0].Problem, Does.Contain("Clasp"));
+            fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.CordRenderer.gameObject, Is.SameAs(second));
+            Assert.That(fitter.CordPath[0].y, Is.EqualTo(second.transform.position.y).Within(.0001f));
+        }
+
+        [Test]
         public void APlainLoopAloneShowsItsCenterlineAndWaitsForConfirmation()
         {
             fitter.SelectNecklace(loop);
