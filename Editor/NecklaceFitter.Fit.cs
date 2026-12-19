@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using UnityEditor;
 using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
@@ -13,16 +14,52 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
         public bool LockHorizontalPosition => NecklaceFitter.LockHorizontalPosition;
-        public float RequestedClearanceMm => NecklaceFitter.RequestedClearanceMm;
+        public float RequestedClearanceMm { get; }
+        public ClearanceReading Clearance { get; }
+        public IReadOnlyList<ClearanceReading> FaceClearances { get; }
+
+        internal int NearestSection(Vector3 point)
+        {
+            int nearest = 0;
+            for (int i = 1; i < Path.Count; i++)
+                if ((point - Path[i]).sqrMagnitude < (point - Path[nearest]).sqrMagnitude)
+                    nearest = i;
+            return nearest;
+        }
+
+        readonly FittingSurfacePreview fittingSurface;
+        readonly float[] radii;
+        CordClearanceSection inspectedSection;
+        int inspectedIndex = int.MinValue;
+
+        public ClearanceReading SectionClearance(int section) => InspectSection(section).Reading
+            ?? throw new System.InvalidOperationException("This section does not cross the fitted cord.");
+
+        internal CordClearanceSection InspectSection(int section)
+        {
+            if (section < -1 || section >= Path.Count)
+                throw new System.ArgumentOutOfRangeException(nameof(section));
+            if (section == inspectedIndex) return inspectedSection;
+            bool minimum = section == -1;
+            int index = minimum ? NearestSection(Clearance.OutsidePoint) : section;
+            inspectedSection = new CordClearanceSection(this, fittingSurface, index, radii[index], minimum);
+            inspectedIndex = section;
+            return inspectedSection;
+        }
 
         internal CordFitPreview(Vector3[] path, CordSections sections, Vector3[] marks, FittingSurfacePreview surface,
-            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles)
+            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm)
         {
+            fittingSurface = surface;
+            radii = sections.Radii;
+            RequestedClearanceMm = clearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
             var fitted = new CordDrape(marks, surface).Project(path, sections.Radii, RequestedClearanceMm * .001f);
             Path = System.Array.AsReadOnly(fitted);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
+            Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
+            FaceClearances = System.Array.AsReadOnly(readings);
         }
     }
 
@@ -32,7 +69,16 @@ namespace Jabulba.AvatarAccessoryFitter
         CordFitPreview automaticFit;
 
         internal const bool LockHorizontalPosition = true;
-        internal const float RequestedClearanceMm = 1;
+        [SerializeField] float requestedClearanceMm = 1;
+        public float RequestedClearanceMm => requestedClearanceMm;
+
+        public void SetCordClearance(float millimeters)
+        {
+            if (!float.IsFinite(millimeters) || millimeters == requestedClearanceMm) return;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(this, "Set cord clearance");
+            requestedClearanceMm = millimeters;
+        }
 
         // A two-ended fit needs its connector to place the real ends.
         // Dispatch it separately before entering the cyclic projection below.
@@ -49,6 +95,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var signature = surface.Signature;
             var transform = cord.transform.localToWorldMatrix;
             signature.Append(ref transform);
+            signature.Append(requestedClearanceMm);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);
@@ -64,7 +111,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 ? geometry.SectionCentersByVertex : CordTrace.ManualSectionCenters(tube, path);
             var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers));
             automaticFit = new CordFitPreview(sourcePath, sections, World(landmarks), surface,
-                System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles));
+                System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles), requestedClearanceMm);
             fitSignature = signature;
             return automaticFit;
         }

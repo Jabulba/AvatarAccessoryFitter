@@ -36,12 +36,48 @@ namespace Jabulba.AvatarAccessoryFitter
             Vector3 origin = point + direction * Vector3.Dot(center - point, direction);
             if (vertical) origin -= direction * reach;
             float range = reach * (vertical ? 1.5f : 2f);
+            if (direction == -forward)
+            {
+                // A shallow starting loop can place both shoulder marks
+                // near the chest. Search behind that frame by the missing
+                // depth instead of stopping partway through the neck.
+                float depth = Vector3.Dot(Mark(Front) - center, forward);
+                range += Mathf.Max(0, reach - depth);
+            }
+            return ProjectAlong(origin, direction, range, offset);
+        }
+
+        Vector3? ProjectAlong(Vector3 origin, Vector3 direction, float range, float offset)
+        {
             if (!surface.TryGetOutermostPoint(new Ray(origin, direction),
-                    out var hit, out var normal, range)) return null;
+                    out var hit, out var face, range)) return null;
             // Convert the full perpendicular radius and gap into travel
             // along the projection ray, including on steep support.
-            float incidence = Mathf.Abs(Vector3.Dot(normal, direction));
-            return incidence > 0 ? hit + direction * (offset / incidence) : null;
+            float incidence = Mathf.Abs(Vector3.Dot(face.Normal, direction));
+            if (incidence == 0) return null;
+            // At grazing incidence, extending the supporting plane beyond
+            // the triangle can put the cord metres past a millimetre seam.
+            var axis = offset < 0 ? -direction : direction;
+            float extent = Mathf.Max(Vector3.Dot(face.A - hit, axis),
+                Mathf.Max(Vector3.Dot(face.B - hit, axis), Vector3.Dot(face.C - hit, axis)));
+            float distance = Mathf.Abs(offset);
+            return hit + axis * Mathf.Min(distance / incidence, Mathf.Max(0, extent) + distance);
+        }
+
+        Vector3? BackSupport(float offset)
+        {
+            // The rear of a hanging loop spans both sides of the neck.
+            // A recessed mark down the middle must not pull it back through
+            // the collar on the way to either shoulder.
+            var mark = Mark(Back);
+            float depth = float.PositiveInfinity;
+            for (int i = -12; i <= 12; i++)
+            {
+                var p = mark + right * (reach * i / 48);
+                if (Support(p, -forward, offset) is Vector3 hit)
+                    depth = Mathf.Min(depth, Vector3.Dot(hit - mark, forward));
+            }
+            return float.IsFinite(depth) ? mark + forward * depth : null;
         }
 
         Vector3 Shoulder(Vector3 mark, float offset)
@@ -77,14 +113,29 @@ namespace Jabulba.AvatarAccessoryFitter
             int Along(CordLandmark mark) => (Index(mark) - Index(Front) + path.Length) % path.Length;
             int winding = Along(RightShoulder) < Along(LeftShoulder) ? 1 : -1;
             float Offset(CordLandmark mark) => radii[Index(mark)] + clearance;
-            var front = Support(Mark(Front), forward, Offset(Front)) ?? Mark(Front);
-            var back = Support(Mark(Back), -forward, Offset(Back)) ?? Mark(Back);
+            var chest = Support(Mark(Front), forward, Offset(Front));
+            var front = chest ?? Mark(Front);
+            var neck = BackSupport(Offset(Back));
+            var back = neck ?? Mark(Back);
+            float sourceDepth = Vector3.Dot(Mark(Front) - Mark(Back), forward);
+            float fittedDepth = Vector3.Dot(front - back, forward);
             foreach (var side in new[] { RightShoulder, LeftShoulder })
             {
-                var shoulder = Shoulder(Mark(side), Offset(side));
+                var mark = Mark(side);
+                if (sourceDepth > 0 && fittedDepth > sourceDepth + reach * .5f)
+                {
+                    float fraction = Vector3.Dot(Mark(Front) - mark, forward) / sourceDepth;
+                    mark += forward * (Vector3.Dot(front - mark, forward) - fittedDepth * fraction);
+                }
+                var shoulder = Shoulder(mark, Offset(side));
                 int step = side == RightShoulder ? winding : -winding;
                 FitArc(Index(Front), Index(side), step, front, shoulder, forward);
                 FitArc(Index(Back), Index(side), -step, back, shoulder, -forward);
+            }
+            if (chest.HasValue && neck.HasValue)
+            {
+                ClearSides(result, Index(Front));
+                Conform(result, radii, clearance, Index(Front), Index(RightShoulder), Index(LeftShoulder));
             }
             return result;
 
@@ -123,7 +174,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     curve[i] = point;
                     axes[i] = axis;
                 }
-                Smooth(curve, contact, axes);
+                Smooth(curve, contact, axes, outwards);
                 for (int i = 0; i <= count; i++)
                 {
                     float sample = length[i] / length[count] * Samples;
@@ -133,14 +184,104 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
+        // Check the transition between depth and vertical supports. Neither
+        // direction alone sees a wide neck running through the shoulder mark.
+        void ClearSides(Vector3[] curve, int locked)
+        {
+            int n = curve.Length;
+            var shifts = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                if (i == locked) continue;
+                float x = Vector3.Dot(curve[i] - center, right);
+                if (Mathf.Abs(x) < reach * .25f) continue;
+                var side = right * Mathf.Sign(x);
+                if (!surface.TryGetOutermostPoint(new Ray(curve[i], side),
+                        out var hit, out var face, reach * .2f)) continue;
+                if (Vector3.Dot(face.Normal, side) < .5f || Mathf.Abs(face.Normal.y) > .1f) continue;
+                shifts[i] = Vector3.Dot(hit - curve[i], side);
+            }
+            // Keep the front fixed even when its neighbours need to move.
+            for (int pass = 0; pass < 30; pass++)
+            for (int i = 0; i < n; i++)
+            {
+                if (i == locked || Mathf.Abs(Vector3.Dot(curve[i] - center, right)) < reach * .2f) continue;
+                float mean = (shifts[(i + n - 1) % n] + shifts[(i + 1) % n]) * .5f;
+                shifts[i] = Mathf.Max(shifts[i], mean);
+            }
+            for (int i = 0; i < n; i++)
+                curve[i] += right * (Mathf.Sign(Vector3.Dot(curve[i] - center, right)) * shifts[i]);
+        }
+
+        void Conform(Vector3[] curve, float[] radii, float clearance, int locked, int rightShoulder, int leftShoulder)
+        {
+            var clearanceIndex = surface.ClearanceIndex;
+            int n = curve.Length;
+            var nominal = (Vector3[])curve.Clone();
+            var changes = new Vector3[n];
+            var weights = new float[n];
+            for (int pass = 0; pass < 12; pass++)
+            {
+                System.Array.Clear(changes, 0, n);
+                System.Array.Clear(weights, 0, n);
+                bool contact = false;
+                for (int i = 0; i < n; i++)
+                {
+                    int next = (i + 1) % n;
+                    int steps = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(curve[i], curve[next]) / .004f), 1, 16);
+                    for (int j = 0; j < steps; j++)
+                    {
+                        float t = (float)j / steps;
+                        var p = Vector3.Lerp(curve[i], curve[next], t);
+                        var near = clearanceIndex.Nearest(p);
+                        float gap = (float)(near.MeasuredMm * .001);
+                        float lift = Mathf.Lerp(radii[i], radii[next], t) + clearance - gap;
+                        if (lift < .00001f || lift > reach * .25f) continue;
+                        var normal = near.SurfaceNormal;
+                        if (gap < 0 && Vector3.Dot(p - near.SurfacePoint, normal) > gap * .9999f)
+                        {
+                            // A point behind the plane at a free edge can be
+                            // outside the mesh. Require a local exit before
+                            // responding to an edge or vertex as penetration.
+                            var direction = Vector3.ProjectOnPlane(normal, Vector3.up).normalized;
+                            bool Exit(Vector3 axis) => surface.TryGetOutermostPoint(new Ray(p, axis),
+                                out _, out var face, reach * .3f) && Vector3.Dot(axis, face.Normal) > 0;
+                            if (!Exit(direction) && !Exit(Vector3.up * Mathf.Sign(normal.y))) continue;
+                        }
+                        contact = true;
+                        var change = gap < 0 ? near.SurfacePoint - p + normal * (gap + lift) : normal * lift;
+                        changes[i] += change * (1 - t);
+                        changes[next] += change * t;
+                        weights[i] += 1 - t;
+                        weights[next] += t;
+                    }
+                }
+                if (!contact) break;
+                for (int i = 0; i < n; i++)
+                    changes[i] = i == locked || weights[i] == 0 ? Vector3.zero : changes[i] / weights[i];
+                for (int i = 0; i < n; i++)
+                {
+                    if (i == locked || ((i == rightShoulder || i == leftShoulder) && weights[i] == 0)) continue;
+                    var shift = changes[i] * .375f
+                        + (changes[(i + n - 1) % n] + changes[(i + 1) % n]) * .25f
+                        + (changes[(i + n - 2) % n] + changes[(i + 2) % n]) * .0625f;
+                    curve[i] = nominal[i] + Vector3.ClampMagnitude(curve[i] + shift - nominal[i], reach * .25f);
+                }
+            }
+        }
+
         // Minimise changes in tangent (squared second differences) subject
         // to contact. Reflect the curve at the ends for horizontal tangents.
-        void Smooth(Vector3[] curve, Vector3[] contact, Vector3[] axes)
+        void Smooth(Vector3[] curve, Vector3[] contact, Vector3[] axes, Vector3 outwards)
         {
             var shoulder = curve[Samples];
             float crest = Mathf.Max(curve[0].y, shoulder.y);
             for (int i = 1; i < Samples; i++)
                 if (axes[i] == Vector3.up) crest = Mathf.Max(crest, contact[i].y);
+            // Constrain the rear arc to progress between the shoulder
+            // and the midline. An unconstrained cubic overshoots a
+            // sharp lip and can turn the cord almost completely around.
+            float depth = Vector3.Dot(curve[0] - shoulder, outwards);
             for (int pass = 0; pass < 160; pass++)
             for (int i = 1; i < Samples; i++)
             {
@@ -151,6 +292,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 float lift = Vector3.Dot(contact[i] - bridge, axes[i]);
                 curve[i] = bridge + axes[i] * Mathf.Max(0, lift);
                 curve[i].y = Mathf.Min(curve[i].y, crest);
+                float current = Vector3.Dot(curve[i] - shoulder, outwards);
+                if (outwards == forward) continue;
+                float inner = Vector3.Dot(curve[i + 1] - shoulder, outwards);
+                curve[i] += outwards * (Mathf.Clamp(current, inner, depth) - current);
             }
         }
     }
