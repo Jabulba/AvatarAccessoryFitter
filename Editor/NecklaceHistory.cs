@@ -111,6 +111,8 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
         [SerializeField] internal float requestedClearanceMm;
+        [SerializeField] internal bool overrideClaspClearance, overridePendantClearance;
+        [SerializeField] internal float claspClearanceMm, pendantClearanceMm;
         [SerializeField] internal float frontDropMm;
         [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
         [SerializeField] internal LiftSpan rightShoulderSpan, leftShoulderSpan;
@@ -125,6 +127,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public string MeshGuid => meshGuid;
         public CordSetup Setup => setup;
         public float RequestedClearanceMm => requestedClearanceMm;
+        public float? PendantClearanceOverrideMm => overridePendantClearance ? pendantClearanceMm : null;
+        public float? ClaspClearanceOverrideMm => overrideClaspClearance ? claspClearanceMm : null;
         public float FrontDropMm => frontDropMm;
         public LiftSpan RightShoulderSpan => rightShoulderSpan;
         public LiftSpan LeftShoulderSpan => leftShoulderSpan;
@@ -178,6 +182,10 @@ namespace Jabulba.AvatarAccessoryFitter
             meshGuid = meshGuid,
             setup = new CordSetup(necklace, cord, owner),
             requestedClearanceMm = requestedClearanceMm,
+            overrideClaspClearance = overrideClaspClearance,
+            overridePendantClearance = overridePendantClearance,
+            claspClearanceMm = claspClearanceMm,
+            pendantClearanceMm = pendantClearanceMm,
             frontDropMm = frontDropMm,
             rightShoulderSpan = rightShoulderSpan,
             leftShoulderSpan = leftShoulderSpan,

@@ -1,0 +1,214 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using static Jabulba.AvatarAccessoryFitter.NecklaceHistory;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    public sealed partial class NecklaceFitter
+    {
+        public string HistoryProblem { get; private set; }
+
+        public IReadOnlyList<string> HistoryConflicts { get; private set; } = System.Array.Empty<string>();
+
+        public bool SwitchToFit(FitVersion version, bool overwriteEdits = false) =>
+            ChangeFit(version, false, overwriteEdits);
+
+        public bool RestoreOriginal(bool overwriteEdits = false) => ChangeFit(null, true, overwriteEdits);
+
+        bool ChangeFit(FitVersion version, bool restore, bool overwriteEdits)
+        {
+            HistoryProblem = null;
+            HistoryConflicts = System.Array.Empty<string>();
+            var saved = SelectedHistory;
+            if (!saved || (!restore && (version == null || !saved.versions.Contains(version))))
+                return Reject("Choose a retained fit on this necklace.");
+            var renderer = Resolve<Renderer>(saved.rendererId);
+            var root = Resolve<GameObject>(saved.rootId);
+            if (!renderer || root != necklace || !root || !renderer.transform.IsChildOf(root.transform))
+                return Reject("Select the original necklace root and check that its cord is still present.");
+            var setup = restore ? saved.original : version.Setup;
+            if (!setup.Mesh) return Reject(restore ? "The original mesh is missing." : "This fit's mesh is missing.");
+            Component owner = renderer is SkinnedMeshRenderer ? renderer : renderer.GetComponent<MeshFilter>();
+            if (!owner) return Reject("The cord mesh component is missing.");
+
+            var assigned = SharedMesh(renderer);
+            var current = assigned == saved.original.Mesh ? saved.original :
+                saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
+            var conflicts = new List<string>();
+            if (current == null) conflicts.Add("Cord mesh");
+            else
+            {
+                CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
+                if (root.transform != renderer.transform)
+                    CheckTransform(conflicts, "Necklace", root.transform, current.RootPosition, current.RootRotation, current.RootScale);
+                if (assigned && renderer is SkinnedMeshRenderer skin)
+                {
+                    for (int i = 0; i < current.BlendShapeWeights.Count; i++)
+                        if (skin.GetBlendShapeWeight(i) != current.BlendShapeWeights[i])
+                            conflicts.Add(assigned.GetBlendShapeName(i) + " adjustment");
+                    if (skin.localBounds != current.LocalBounds) conflicts.Add("Cord bounds");
+                }
+            }
+            HistoryConflicts = conflicts;
+            if (conflicts.Count > 0 && !overwriteEdits)
+                return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
+            ApplySetup(renderer, owner, setup, version);
+            return true;
+        }
+
+        bool Reject(string reason)
+        {
+            HistoryProblem = reason;
+            return false;
+        }
+
+        static void CheckTransform(List<string> conflicts, string label, Transform t, Vector3 position,
+            Quaternion rotation, Vector3 scale)
+        {
+            if (t.localPosition != position) conflicts.Add(label + " position");
+            if (t.localRotation != rotation) conflicts.Add(label + " rotation");
+            if (t.localScale != scale) conflicts.Add(label + " scale");
+        }
+
+        void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version)
+        {
+            var root = necklace.transform;
+            string action = version == null ? "Restore original necklace" : "Switch necklace fit";
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(this, action);
+            try
+            {
+                var targets = new HashSet<Component> { owner, root, renderer.transform };
+                foreach (var target in targets) RestoreInheritance(setup, target);
+                Undo.RecordObjects(targets.ToArray(), action);
+                root.SetLocalPositionAndRotation(setup.RootPosition, setup.RootRotation);
+                root.localScale = setup.RootScale;
+                renderer.transform.SetLocalPositionAndRotation(setup.LocalPosition, setup.LocalRotation);
+                renderer.transform.localScale = setup.LocalScale;
+                if (owner is SkinnedMeshRenderer skinned)
+                {
+                    skinned.sharedMesh = setup.Mesh;
+                    skinned.localBounds = setup.LocalBounds;
+                    for (int i = 0; i < setup.BlendShapeWeights.Count; i++)
+                        skinned.SetBlendShapeWeight(i, setup.BlendShapeWeights[i]);
+                }
+                else ((MeshFilter)owner).sharedMesh = setup.Mesh;
+                foreach (var target in targets)
+                    if (PrefabUtility.IsPartOfPrefabInstance(target))
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(target);
+
+                DiscoverPieces();
+                if (version != null) LoadChoices(version);
+                Undo.FlushUndoRecordObjects();
+                Undo.CollapseUndoOperations(group);
+            }
+            catch
+            {
+                Undo.FlushUndoRecordObjects();
+                Undo.RevertAllDownToGroup(group);
+                throw;
+            }
+            finally { Undo.IncrementCurrentGroup(); }
+        }
+
+        // Recording an assignment equal to the prefab still leaves an override.
+        // Clear only the fitting properties the chosen setup inherited.
+        static void RestoreInheritance(CordSetup setup, Component target)
+        {
+            var source = PrefabUtility.GetCorrespondingObjectFromSource(target);
+            if (!source) return;
+            using var instance = new SerializedObject(target);
+
+            foreach (var change in SetupOverride.Capture(target))
+            {
+                string path = change.Path;
+                if (path != "m_Mesh" && path != "m_DirtyAABB" && !path.StartsWith("m_AABB.") &&
+                    !path.StartsWith("m_BlendShapeWeights.") && !path.StartsWith("m_LocalPosition.") &&
+                    !path.StartsWith("m_LocalRotation.") && !path.StartsWith("m_LocalScale.")) continue;
+                if (setup.Overrides.Any(o => o.targetId == change.targetId && o.Path == path)) continue;
+                var property = instance.FindProperty(path);
+                if (property != null && property.prefabOverride)
+                    PrefabUtility.RevertPropertyOverride(property, InteractionMode.UserAction);
+            }
+        }
+
+        void LoadChoices(FitVersion version)
+        {
+            requestedClearanceMm = version.requestedClearanceMm;
+            overrideClaspClearance = version.overrideClaspClearance;
+            overridePendantClearance = version.overridePendantClearance;
+            claspClearanceMm = version.claspClearanceMm;
+            pendantClearanceMm = version.pendantClearanceMm;
+            frontDropMm = version.frontDropMm;
+            rightShoulderSpan = version.rightShoulderSpan;
+            leftShoulderSpan = version.leftShoulderSpan;
+            rightShoulderLiftMm = version.rightShoulderLiftMm;
+            leftShoulderLiftMm = version.leftShoulderLiftMm;
+            surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
+
+            // Island sizes and display order can change with the sliders.
+            foreach (var piece in pieces)
+            {
+                string id = Id(piece.Renderer);
+                var match = version.pieces.FirstOrDefault(p => p.rendererId == id && p.firstIndex == piece.SourceIndices[0]);
+                piece.Role = match?.role ?? PieceRole.Unknown;
+            }
+            int index = pieces.FindIndex(p => p.Role == PieceRole.Cord);
+            if (index < 0) return;
+            if (index != tracedPiece) TracePiece(index);
+            selectedPiece = index;
+            claspPath = version.claspPath;
+            manual = version.manual;
+            landmarks = version.landmarks.ToArray();
+            marked = Enumerable.Repeat(true, landmarks.Length).ToArray();
+            guides = version.guides.ToList();
+            ValidateRoles();
+            UpdatePath();
+            ConfirmPath();
+        }
+    }
+
+    public sealed partial class NecklaceFitterWindow
+    {
+        public bool SwitchToFit(FitVersion version, bool overwriteEdits = false) =>
+            FinishHistoryAction(fitter.SwitchToFit(version, overwriteEdits));
+
+        public bool RestoreOriginal(bool overwriteEdits = false) =>
+            FinishHistoryAction(fitter.RestoreOriginal(overwriteEdits));
+
+        bool FinishHistoryAction(bool changed)
+        {
+            if (changed) Select(fitter.Necklace);
+            return changed;
+        }
+
+        void ChooseSetup(FitVersion version)
+        {
+            bool Apply(bool overwrite) => version == null ? RestoreOriginal(overwrite) : SwitchToFit(version, overwrite);
+            if (Apply(false) || fitter.HistoryConflicts.Count == 0) return;
+            if (EditorUtility.DisplayDialog("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
+                Apply(true);
+        }
+
+        void DrawHistoryControls()
+        {
+            var versions = fitter.FitVersions;
+            if (versions.Count == 0) return;
+            EditorGUILayout.LabelField("Retained fits", EditorStyles.boldLabel);
+            int number = 0;
+            foreach (var version in versions)
+            {
+                using var row = new EditorGUILayout.HorizontalScope();
+                using (new EditorGUI.DisabledScope(true))
+                    EditorGUILayout.ObjectField($"Fit {++number}", version.Mesh, typeof(Mesh), false);
+                if (GUILayout.Button("Switch to fit")) ChooseSetup(version);
+            }
+            if (GUILayout.Button("Restore Original")) ChooseSetup(null);
+            if (fitter.HistoryProblem != null)
+                EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
+        }
+    }
+}

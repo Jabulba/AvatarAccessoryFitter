@@ -86,6 +86,12 @@ Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assig
 
 Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history.
 
+### Return to a saved fit
+
+Select the same necklace in its saved scene. Under **Retained fits**, choose **Switch to fit** to apply that version’s mesh, placement, blend shapes and fitting choices. Open the preview to check the selected surfaces and clearances in the current pose. A missing mesh stays listed and cannot be selected.
+
+**Restore Original** returns the necklace to its setup before the first bake, including its original mesh, adjustments, placement and prefab overrides. Later edits to unrelated properties remain in place. If the fitter detects a changed placement, scale or slider, review the affected properties. **Cancel** keeps your edits. **Proceed** replaces them with the saved values. Undo or redo the change in one step. Both actions keep the retained fits and generated files.
+
 ## Editor tests
 
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.
