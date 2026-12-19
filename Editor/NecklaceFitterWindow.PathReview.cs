@@ -5,7 +5,20 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public sealed partial class NecklaceFitterWindow
     {
+        bool inspectProposal;
         CordLandmark correctionShoulder;
+
+        public void SelectCorrectionSection(int section)
+        {
+            if (VisibleCorrection == null) return;
+            inspectProposal = true;
+            selectedSection = section;
+            Refresh();
+        }
+
+        CordFitPreview MagnifiedFit(CordFitPreview current) =>
+            inspectProposal ? CorrectionFor(current) ?? current : current;
+
         CordFitPreview correctionSource, correctionProposal;
 
         public CordFitPreview VisibleCorrection =>
@@ -19,6 +32,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public CordFitPreview PreviewCorrection(CordLandmark shoulder)
         {
+            inspectProposal = false;
             correctionSource = correctionProposal = null;
             var baseline = showAutomaticFit ? fitter.PreviewAutomaticFit() : null;
             if (baseline == null || fitter.ShoulderLiftMm(shoulder) == 0 ||
@@ -36,6 +50,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void CancelCorrection()
         {
+            inspectProposal = false;
             correctionSource = correctionProposal = null;
             Refresh();
         }
@@ -86,7 +101,10 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 using var row = new EditorGUILayout.HorizontalScope();
                 if (GUILayout.Button($"{Symbol(finding)}  Section {finding.Section + 1}", GUILayout.Width(105)))
-                    SelectAutomaticFitSection(finding.Section);
+                {
+                    if (fit == correctionProposal) SelectCorrectionSection(finding.Section);
+                    else SelectAutomaticFitSection(finding.Section);
+                }
                 var status = finding.IsFailure ? "Failure" : "Advisory";
                 EditorGUILayout.LabelField(status + " · " + finding.Explanation, EditorStyles.wordWrappedLabel);
             }

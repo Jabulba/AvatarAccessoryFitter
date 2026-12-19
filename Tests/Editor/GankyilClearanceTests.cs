@@ -105,15 +105,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(HasKink(current), Is.True);
                 var gap = window.VisibleSceneClearance.Value.MeasuredMm;
 
+                window.SetFitComparisonVisible(true);
                 var proposed = window.PreviewCorrection(shoulder);
                 Assert.That(proposed.Path[center], Is.EqualTo(current.Path[center]));
                 Assert.That(proposed.Path[center].y, Is.EqualTo(automatic.Path[center].y + .009f).Within(.00001));
                 Assert.That(proposed.Path[neighbor].y, Is.GreaterThan(current.Path[neighbor].y + .001f));
-                Assert.That(HasKink(proposed), Is.False);
+                Assert.That(proposed.PathFindings.Where(f => proposed.Path[f.Section] != automatic.Path[f.Section]), Is.Empty);
+                Assert.That(proposed.PathFindings.Where(f => f.IsFailure), Is.Empty);
                 Assert.That(proposed.Clearance.Passes, Is.True);
                 Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
                 Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
+                window.SelectCorrectionSection(neighbor);
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm,
+                    Is.EqualTo(proposed.SectionClearance(neighbor).MeasuredMm).And.GreaterThan(gap + 1));
                 window.CancelCorrection();
+                Assert.That(window.VisibleCorrection, Is.Null);
+                Assert.That(window.FitComparisonVisible, Is.True);
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
                 Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
 
                 window.PreviewCorrection(shoulder);

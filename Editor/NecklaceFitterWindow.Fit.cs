@@ -99,6 +99,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void SelectAutomaticFitSection(int section)
         {
+            inspectProposal = false;
             selectedSection = section;
             Refresh();
         }
@@ -113,7 +114,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             get
             {
-                var fit = showAutomaticFit ? fitter.PreviewEditedFit() : null;
+                var fit = showAutomaticFit ? MagnifiedFit(fitter.PreviewEditedFit()) : null;
                 return fit == null ? null : Inspect(fit).Reading;
             }
         }
@@ -123,7 +124,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             get
             {
-                var fit = showAutomaticFit ? fitter.PreviewEditedFit() : null;
+                var fit = showAutomaticFit ? MagnifiedFit(fitter.PreviewEditedFit()) : null;
                 if (fit == null) yield break;
                 foreach (var edge in Inspect(fit).Surface) yield return (edge.Start, edge.End);
             }
@@ -157,7 +158,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (displayedFit != null)
             {
                 DrawClaspControls(displayedFit);
-                DrawClearanceReview(displayedFit);
+                if (CorrectionFor(displayedFit) != null)
+                    inspectProposal = GUILayout.Toolbar(inspectProposal ? 1 : 0, new[] { "Current gap", "Proposed gap" }) == 1;
+                DrawClearanceReview(MagnifiedFit(displayedFit));
                 DrawPathReview(displayedFit);
                 if (correctionProposal == null)
                 {
@@ -316,7 +319,11 @@ namespace Jabulba.AvatarAccessoryFitter
             var section = Inspect(fit);
             EditorGUI.BeginChangeCheck();
             int choice = EditorGUILayout.IntSlider("Inspect section", section.Index + 1, 1, fit.Path.Count);
-            if (EditorGUI.EndChangeCheck()) SelectAutomaticFitSection(choice - 1);
+            if (EditorGUI.EndChangeCheck())
+            {
+                if (fit == correctionProposal) SelectCorrectionSection(choice - 1);
+                else SelectAutomaticFitSection(choice - 1);
+            }
             if (GUILayout.Button("Show minimum")) ShowMinimumClearance();
 
             section = Inspect(fit);
