@@ -56,6 +56,14 @@ The curve the **cord** takes where it hangs freely between points of support.
 
 How low the front of the **cord** hangs in the **fit pose**. Its height is measured at the **attachment point** or, for a necklace without a **pendant**, at the marked front point on the **cord path**.
 
+**Automatic fit**
+
+The proposed shape and placement of the necklace on the chosen **fitting surface** in the **fit pose**, before any **manual corrections**.
+
+**Manual correction**
+
+An adjustment the creator makes to the **cord path** relative to the **automatic fit**, such as lifting the **cord** at one shoulder or widening the **drape**.
+
 **Original setup**
 
 The accessory as the creator had it just before the first fit, including any adjustments they had already made.
