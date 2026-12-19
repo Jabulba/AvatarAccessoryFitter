@@ -43,6 +43,30 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ACloserPassingPatchCannotHidePenetrationBetweenTheSameRings()
+        {
+            // Both patches cross the same bottom cord edge. Neither
+            // footprint reaches a ring vertex or a projection ray.
+            Vector3[] Patch(float x, float y) => new[]
+            {
+                new Vector3(x, y, .0796f), new Vector3(x, y, .0802f),
+                new Vector3(x + .0002f, y, .0802f), new Vector3(x + .0002f, y, .0796f)
+            };
+            support.vertices = Patch(.001f, -.00028f).Concat(Patch(.004f, -.00138f)).ToArray();
+            support.triangles = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
+            fitter.AddFittingSurface(body);
+            fitter.SetCordClearance(-.5f);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var gap = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(gap.MeasuredMm, Is.EqualTo(-.8).Within(.00001));
+            Assert.That(gap.ShortfallMm, Is.EqualTo(.3).Within(.00001));
+            fitter.SetSurfacePieceIncluded(0, 0, false);
+            var clear = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(clear.MeasuredMm, Is.EqualTo(.3).Within(.00001));
+            Assert.That(clear.Passes, Is.True);
+        }
+
+        [Test]
         public void InspectTheEdgeCrossingBetweenTwoRingsAndTheClearBackSpan()
         {
             support.triangles = new[] { 0, 1, 2 };
@@ -57,7 +81,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(preview.Clearance.MeasuredMm, Is.EqualTo(.96f).Within(.0001f));
             Assert.That(preview.Clearance.OutsidePoint.x, Is.EqualTo(.002f).Within(.000001f));
             Assert.That(preview.Clearance.SurfacePoint.z, Is.InRange(.079f, .081f));
-            Assert.That(preview.SectionClearance(0).Passes, Is.False);
+            Assert.That(preview.SectionClearance(0).OutsidePoint.x, Is.EqualTo(0).Within(.000001f));
             var free = preview.SectionClearance(48);
             Assert.That(free.MeasuredMm, Is.GreaterThan(100));
             Assert.That(free.Passes, Is.True);
@@ -124,9 +148,24 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(contact.MeasuredMm, Is.Zero);
             Assert.That(contact.Passes, Is.True);
             fitter.SetCordClearance(-.5f);
+            const float exactDepth = 1f / 2048;
+            fitter.SetCordClearance(-.48828125f);
+            SetSeam(bottom + exactDepth);
+            Assert.That((double)support.vertices[0].y - bottom, Is.EqualTo((double)exactDepth));
+            var exact = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(exact.MeasuredMm, Is.EqualTo(-.48828125));
+            Assert.That(exact.Passes, Is.True);
+
+            fitter.SetCordClearance(-.5f);
             SetSeam(bottom + .0005f);
+            double actual = ((double)bottom - support.vertices[0].y) * 1000;
+            Assert.That(actual, Is.LessThan(-.5));
+            var tooDeep = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(tooDeep.Passes, Is.False);
+            Assert.That(tooDeep.MeasuredMm, Is.EqualTo(actual).Within(1e-14));
+            SetSeam(bottom + .00049999f);
             var permitted = fitter.PreviewAutomaticFit().Clearance;
-            Assert.That(permitted.MeasuredMm, Is.EqualTo(-.5f));
+            Assert.That(permitted.MeasuredMm, Is.GreaterThan(-.5));
             Assert.That(permitted.Passes, Is.True);
             Assert.That(permitted.Label, Does.Contain("-0.5 mm").And.Contain("Permitted overlap"));
             Assert.That(permitted.Color.r, Is.GreaterThan(permitted.Color.g));
@@ -138,6 +177,19 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(clipping.ShortfallMm, Is.EqualTo(.3f).Within(.00001f));
             Assert.That(clipping.Label, Does.Contain("!").And.Contain("-0.8 mm").And.Contain("0.3 mm short"));
             Assert.That(clipping.Color, Is.EqualTo(Color.red));
+
+            loop.transform.position = Vector3.up * .00208f;
+            fitter.SetCordClearance(1);
+            SetSeam(-.01f);
+            bottom = fitter.PreviewAutomaticFit().Vertices.Min(p => p.y);
+            SetSeam((float)(bottom - .00099999999));
+            actual = ((double)bottom - support.vertices[0].y) * 1000;
+            Assert.That(actual, Is.LessThan(1));
+            Assert.That((float)actual, Is.EqualTo(1f));
+            var under = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(under.Passes, Is.False);
+            Assert.That(under.Label, Does.Contain("+1 mm"));
+            Assert.That(under.MeasuredMm, Is.EqualTo(actual).Within(1e-14));
         }
 
         [Test]

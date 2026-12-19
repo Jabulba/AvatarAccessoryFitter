@@ -10,10 +10,10 @@ namespace Jabulba.AvatarAccessoryFitter
         public Vector3 OutsidePoint { get; }
         public Vector3 SurfacePoint { get; }
         public Vector3 SurfaceNormal { get; }
-        public float MeasuredMm { get; }
+        public double MeasuredMm { get; }
         public float RequestedMm { get; }
         public bool Passes => MeasuredMm >= RequestedMm;
-        public float ShortfallMm => Mathf.Max(0, RequestedMm - MeasuredMm);
+        public double ShortfallMm => Math.Max(0, RequestedMm - MeasuredMm);
         public Color Color => !Passes ? Color.red : MeasuredMm < 0 ? new Color(1, .68f, .1f) : Color.white;
         public string Label
         {
@@ -31,7 +31,7 @@ namespace Jabulba.AvatarAccessoryFitter
             OutsidePoint = outside;
             SurfacePoint = surface;
             SurfaceNormal = normal;
-            MeasuredMm = (float)(distance * 1000);
+            MeasuredMm = distance * 1000;
             RequestedMm = request;
         }
     }
@@ -345,8 +345,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     limit = Math.Min(limit, Math.Max((rival.Closest(part.A) - part.A).Squared,
                         Math.Max((rival.Closest(part.B) - part.B).Squared, (rival.Closest(part.C) - part.C).Squared)));
                 }
-                if (overlap.Depth == 0 && (gap.Outside - gap.Surface).Dot(face.Normal) > 0) return best;
-                if ((float)(Math.Sqrt(limit) * 1000) > (float)(overlap.Depth * 1000))
+                if (rim.Count == 0 && overlap.Depth == 0 && (gap.Outside - gap.Surface).Dot(face.Normal) > 0) return best;
+                if (Math.Sqrt(limit) > overlap.Depth)
                     Examine(root, part, part.Min, part.Max, limit, ref overlap);
                 if (overlap.Depth > 0)
                     return new ClearanceReading(overlap.Outside.World, overlap.Surface.World,
@@ -471,11 +471,11 @@ namespace Jabulba.AvatarAccessoryFitter
                         da = dc;
                     }
                     double depth = Math.Sqrt(da);
-                    if ((float)(depth * 1000) <= (float)(Depth * 1000)) return;
+                    if (depth <= Depth) return;
                     var nearest = layer.Closest(a);
                     var origin = face.Closest(a);
                     var n = (origin - a) * (1 / depth);
-                    if ((float)(depth * 1000) <= (float)(Math.Sqrt(nearest.Squared) * 1000))
+                    if (depth <= Math.Sqrt(nearest.Squared))
                     {
                         Depth = depth;
                         Outside = a;
@@ -493,9 +493,10 @@ namespace Jabulba.AvatarAccessoryFitter
                         Surface = nearest.Surface;
                         Normal = rival.Unit;
                     }
-                    // Once all corners round to one world point, any
-                    // further split would inspect the same posed geometry.
-                    if (a.World.Equals(b.World) && a.World.Equals(c.World)) return;
+                    if (depth <= Depth || !Closer(a, origin, n, rival)) return;
+                    if ((rival.Closest(b) - b).Squared <= Depth * Depth &&
+                        (rival.Closest(c) - c).Squared <= Depth * Depth && nearest.Squared <= Depth * Depth)
+                        return;
                     bool keepB = !Closer(b, origin, n, rival);
                     bool keepC = !Closer(c, origin, n, rival);
                     if (!keepB && !keepC) return;
@@ -504,6 +505,18 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (keepB && keepC)
                     {
                         var ac = Bisect(a, c, origin, n, rival);
+                        if (ab.World.Equals(a.World) && ac.World.Equals(a.World))
+                        {
+                            // The cut coincides with this corner at mesh
+                            // precision. Bisect the rest of the region.
+                            var mb = (a + b) * .5;
+                            var mc = (a + c) * .5;
+                            if (mb.World.Equals(a.World) && mc.World.Equals(a.World)) return;
+                            Deepest(mb, b, c, face, layer);
+                            Deepest(mb, c, mc, face, layer);
+                            Deepest(a, mb, mc, face, layer);
+                            return;
+                        }
                         Deepest(ab, ac, c, face, layer);
                         Deepest(ab, b, c, face, layer);
                     }
