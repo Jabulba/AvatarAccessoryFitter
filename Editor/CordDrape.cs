@@ -147,8 +147,11 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (chest.HasValue && neck.HasValue)
             {
-                ClearSides(result, Index(Front));
-                Conform(result, radii, clearance, Index(Front), Index(RightShoulder), Index(LeftShoulder), open);
+                int locked = Index(Front);
+                bool frontGap = open && (locked == 0 || locked == path.Length - 1);
+                bool Locked(int i) => i == locked || frontGap && (i == 0 || i == path.Length - 1);
+                ClearSides(result, Locked);
+                Conform(result, radii, clearance, Locked, Index(RightShoulder), Index(LeftShoulder), open);
             }
             return result;
 
@@ -199,13 +202,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // Check the transition between depth and vertical supports. Neither
         // direction alone sees a wide neck running through the shoulder mark.
-        void ClearSides(Vector3[] curve, int locked)
+        void ClearSides(Vector3[] curve, System.Func<int, bool> locked)
         {
             int n = curve.Length;
             var shifts = new float[n];
             for (int i = 0; i < n; i++)
             {
-                if (i == locked) continue;
+                if (locked(i)) continue;
                 float x = Vector3.Dot(curve[i] - center, right);
                 if (Mathf.Abs(x) < reach * .25f) continue;
                 var side = right * Mathf.Sign(x);
@@ -218,7 +221,7 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int pass = 0; pass < 30; pass++)
             for (int i = 0; i < n; i++)
             {
-                if (i == locked || Mathf.Abs(Vector3.Dot(curve[i] - center, right)) < reach * .2f) continue;
+                if (locked(i) || Mathf.Abs(Vector3.Dot(curve[i] - center, right)) < reach * .2f) continue;
                 float mean = (shifts[(i + n - 1) % n] + shifts[(i + 1) % n]) * .5f;
                 shifts[i] = Mathf.Max(shifts[i], mean);
             }
@@ -226,7 +229,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 curve[i] += right * (Mathf.Sign(Vector3.Dot(curve[i] - center, right)) * shifts[i]);
         }
 
-        void Conform(Vector3[] curve, float[] radii, float clearance, int locked, int rightShoulder, int leftShoulder, bool open)
+        void Conform(Vector3[] curve, float[] radii, float clearance, System.Func<int, bool> locked, int rightShoulder, int leftShoulder, bool open)
         {
             var clearanceIndex = surface.ClearanceIndex;
             int n = curve.Length;
@@ -272,10 +275,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (!contact) break;
                 for (int i = 0; i < n; i++)
-                    changes[i] = i == locked || weights[i] == 0 ? Vector3.zero : changes[i] / weights[i];
+                    changes[i] = locked(i) || weights[i] == 0 ? Vector3.zero : changes[i] / weights[i];
                 for (int i = 0; i < n; i++)
                 {
-                    if (i == locked || ((i == rightShoulder || i == leftShoulder) && weights[i] == 0)) continue;
+                    if (locked(i) || ((i == rightShoulder || i == leftShoulder) && weights[i] == 0)) continue;
                     var shift = changes[i] * .375f
                         + (changes[(i + n - 1) % n] + changes[(i + 1) % n]) * .25f
                         + (changes[(i + n - 2) % n] + changes[(i + 2) % n]) * .0625f;
