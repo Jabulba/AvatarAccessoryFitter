@@ -40,6 +40,37 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ProjectAgainNeedsAFreshReviewAfterTheProposedSurfaceMoves()
+        {
+            var replacement = Object.Instantiate(surface);
+            try
+            {
+                window.ProjectAgain();
+                window.ReplaceFittingSurface(0, replacement);
+                var reviewed = window.Projection;
+                replacement.transform.position = Vector3.up * .001f;
+                // Recalculating for Scene view must not replace the review
+                // the creator saw before clicking Apply in the fitter.
+                Assert.That(window.Projection.Proposed.Clearance.MeasuredMm,
+                    Is.LessThan(reviewed.Proposed.Clearance.MeasuredMm));
+                window.ApplyProjection(reviewed);
+                Assert.That(window.Workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(surface));
+
+                // Undo must restore the selection and dismiss the confirmation
+                // even if both shirts have exactly the same geometry.
+                replacement.transform.position = Vector3.zero;
+                Assert.That(window.Projection.Proposed.Vertices, Is.EqualTo(reviewed.Proposed.Vertices));
+                window.ApplyProjection(window.Projection);
+                Assert.That(window.Workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(replacement));
+                Assert.That(window.ProjectionConfirmation, Is.Not.Null);
+                Undo.PerformUndo();
+                Assert.That(window.Workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(surface));
+                Assert.That(window.ProjectionConfirmation, Is.Null);
+            }
+            finally { Object.DestroyImmediate(replacement); }
+        }
+
+        [Test]
         public void WideningAPlainULeavesTheBottomRoundedAndPreservesEachRing()
         {
             window.RequestFrontDrop(20);

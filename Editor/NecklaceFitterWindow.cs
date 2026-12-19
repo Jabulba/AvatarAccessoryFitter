@@ -36,19 +36,26 @@ namespace Jabulba.AvatarAccessoryFitter
             autoRepaintOnSceneChange = true;
             if (!fitter) fitter = DraftFor(null);
             SceneView.duringSceneGui += DrawScene;
-            Undo.undoRedoPerformed += Refresh;
+            Undo.undoRedoPerformed += RefreshAfterUndo;
         }
 
         void OnDisable()
         {
+            if (proposedSurfaces) CancelProjection();
             SceneView.duringSceneGui -= DrawScene;
-            Undo.undoRedoPerformed -= Refresh;
+            Undo.undoRedoPerformed -= RefreshAfterUndo;
             SceneView.RepaintAll();
         }
 
         void OnDestroy()
         {
             DisposeDrafts();
+        }
+
+        void RefreshAfterUndo()
+        {
+            appliedFit = null;
+            Refresh();
         }
 
         void Refresh()
@@ -62,6 +69,8 @@ namespace Jabulba.AvatarAccessoryFitter
             if (root && (EditorUtility.IsPersistent(root) || !root.scene.isLoaded)) return;
             placement = Placement.None;
             picking = false;
+            if (proposedSurfaces) CancelProjection();
+            appliedFit = null;
             showAutomaticFit = false;
             fitComparisonVisible = false;
             correctionSource = correctionProposal = null;
@@ -78,6 +87,12 @@ namespace Jabulba.AvatarAccessoryFitter
         void OnGUI()
         {
             scroll = EditorGUILayout.BeginScrollView(scroll);
+            if (proposedSurfaces)
+            {
+                DrawProjectionControls();
+                EditorGUILayout.EndScrollView();
+                return;
+            }
             var selected = (GameObject)EditorGUILayout.ObjectField("Necklace", fitter.Necklace, typeof(GameObject), true);
             if (selected != fitter.Necklace && !EditorUtility.IsPersistent(selected)) Select(selected);
             DrawHistoryControls();

@@ -78,6 +78,211 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(necklace);
         }
 
+        NecklaceFitter PreviewOverShirt(NecklaceFitterWindow window)
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1),
+                new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1));
+            window.Select(necklace);
+            var workflow = window.Workflow;
+            workflow.AddFittingSurface(fittingSurface);
+            Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
+            window.SetAutomaticFitVisible(true);
+            return workflow;
+        }
+
+        [Test]
+        public void ProjectAgainReportsAReappliedLiftSeparatelyFromTheRaisedSeamsShortfall()
+        {
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            GameObject raised = null;
+            try
+            {
+                var workflow = PreviewOverShirt(window);
+                window.CommitCordClearance(-.5f);
+                window.CommitShoulderLift(CordLandmark.RightShoulder, .3f);
+                var automatic = workflow.PreviewAutomaticFit();
+                var corrected = workflow.PreviewEditedFit();
+
+                // Place a seam wholly inside the projection of a downward facing
+                // shoulder triangle. Its offset along the normal is the true gap.
+                var mark = workflow.Landmark(CordLandmark.RightShoulder).Value;
+                var points = BySourceIndex(corrected);
+                var face = SourceCordFaces(SourceEdges())
+                    .Where(t => FaceNormal(points[t.a], points[t.b], points[t.c]).y < -.7f)
+                    .OrderBy(t => Vector3.Distance(mark, (points[t.a] + points[t.b] + points[t.c]) / 3)).First();
+                var a = points[face.a];
+                var b = points[face.b];
+                var c = points[face.c];
+                var outward = -FaceNormal(a, b, c);
+                // Stay on the passing side of -0.5 mm after float rounding.
+                var seam = (a + b + c) / 3 + outward * .0004998f;
+                var along = (b - a).normalized * .00005f;
+                var across = Vector3.Cross(outward, along);
+                SetSurface(seam - along - across, seam + along - across, seam + across);
+                Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
+                Assert.That(workflow.PreviewEditedFit().Clearance.MeasuredMm, Is.EqualTo(-.5).Within(.0003));
+                Assert.That(workflow.PreviewEditedFit().Clearance.Passes, Is.True);
+                raised = Object.Instantiate(fittingSurface);
+                raised.transform.position += outward * .0004f;
+
+                window.ProjectAgain();
+                window.ReplaceFittingSurface(0, raised);
+                var review = window.Projection;
+                Assert.That(review.Adjustments, Does.Contain("Right shoulder +0.3 mm"));
+                Assert.That(review.Current.Clearance.Passes, Is.True);
+                Assert.That(review.Current.Clearance.MeasuredMm, Is.EqualTo(-.5).Within(.0003));
+                Assert.That(review.Proposed.Vertices, Is.EqualTo(corrected.Vertices));
+                Assert.That(review.Proposed.Clearance.Passes, Is.False);
+                Assert.That(review.Proposed.Clearance.MeasuredMm, Is.EqualTo(-.9).Within(.0003));
+                Assert.That(review.Proposed.Clearance.ShortfallMm, Is.EqualTo(.4).Within(.0003));
+                Assert.That(review.RemainingFailures, Does.Contain("Cord").And.Contain("-0.9 mm").And.Contain("0.4 mm short"));
+                window.ApplyProjection(review);
+                Assert.That(window.ProjectionConfirmation, Does.Contain("Reapplied 1 correction")
+                    .And.Contain("Right shoulder +0.3 mm").And.Not.Contain("short"));
+                Assert.That(window.ProjectionFailures, Is.EqualTo(review.RemainingFailures));
+                Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
+                Assert.That(window.VisibleSceneClearance.Value.ShortfallMm, Is.EqualTo(.4).Within(.0003));
+                AssertOriginalSetup();
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
+                Object.DestroyImmediate(raised);
+            }
+        }
+
+        [Test]
+        public void ProjectAgainCanPreviewCancelAndUndoClearingBothCorrections()
+        {
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            GameObject shirt = null;
+            try
+            {
+                var workflow = PreviewOverShirt(window);
+                workflow.SetFrontDrop(6);
+                const CordLandmark shoulder = CordLandmark.LeftShoulder;
+                window.CommitShoulderLift(shoulder, -.3f);
+                workflow.SetLiftSpan(shoulder, LiftSpan.Spread);
+                workflow.SetDrapeWidth(8);
+                var automatic = workflow.PreviewAutomaticFit();
+                var current = workflow.PreviewEditedFit();
+
+                shirt = Object.Instantiate(fittingSurface);
+                window.ProjectAgain();
+                window.ReplaceFittingSurface(0, shirt);
+                window.SetKeepCorrections(false);
+                var review = window.Projection;
+                Assert.That(review.PreviewLabel, Does.Contain("Clear 2 corrections"));
+                Assert.That(review.ActionLabel, Does.Contain("Clear 2 corrections"));
+                Assert.That(review.Adjustments, Does.Contain("Left shoulder -0.3 mm · Spread").And.Contain("Drape width +8 mm"));
+                Assert.That(review.Current.Vertices, Is.EqualTo(current.Vertices));
+                Assert.That(review.Proposed.Vertices, Is.EqualTo(automatic.Vertices));
+                window.CancelProjection();
+                Assert.That(window.Projection, Is.Null);
+                Assert.That(window.ProjectionConfirmation, Is.Null);
+                Assert.That(workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(fittingSurface));
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+
+                window.ProjectAgain();
+                Assert.That(window.Projection.Proposed.Vertices, Is.EqualTo(current.Vertices));
+                window.ReplaceFittingSurface(0, shirt);
+                window.SetKeepCorrections(false);
+                review = window.Projection;
+                Assert.That(review.Proposed.Vertices, Is.EqualTo(automatic.Vertices));
+                window.ApplyProjection(review);
+                Assert.That(workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(shirt));
+                Assert.That(window.ProjectionConfirmation, Does.Contain("Cleared 2 corrections")
+                    .And.Contain("Left shoulder -0.3 mm · Spread").And.Contain("Drape width +8 mm"));
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(automatic.Vertices));
+                Assert.That(workflow.ShoulderLiftMm(shoulder), Is.Zero);
+                Assert.That(workflow.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Local));
+                Assert.That(workflow.DrapeWidthMm, Is.Zero);
+                Assert.That(workflow.FrontDropMm, Is.EqualTo(6));
+                Assert.That(workflow.LockHorizontalPosition, Is.True);
+                Undo.PerformUndo();
+                Assert.That(workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(fittingSurface));
+                Assert.That(window.ProjectionConfirmation, Is.Null);
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+                Assert.That(workflow.ShoulderLiftMm(shoulder), Is.EqualTo(-.3f));
+                Assert.That(workflow.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Spread));
+                Assert.That(workflow.DrapeWidthMm, Is.EqualTo(8));
+                AssertOriginalSetup();
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
+                Object.DestroyImmediate(shirt);
+            }
+        }
+
+        [Test]
+        public void ProjectAgainKeepsEachCorrectionOnceOnTwoNewSurfaces()
+        {
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            var shirts = new List<GameObject>();
+            try
+            {
+                var workflow = PreviewOverShirt(window);
+                workflow.SetFrontDrop(12);
+                workflow.SetLockHorizontalPosition(false);
+                window.CommitShoulderLift(CordLandmark.RightShoulder, .3f);
+                workflow.SetDrapeWidth(8);
+
+                // A separate unedited fit starts from the adjusted FBX each time.
+                ConfirmFit();
+                fitter.SetFrontDrop(12);
+                fitter.SetLockHorizontalPosition(false);
+                var front = fitter.Landmark(CordLandmark.Front).Value;
+                var mark = fitter.Landmark(CordLandmark.RightShoulder).Value;
+                var path = fitter.CordPath;
+                int shoulder = Enumerable.Range(0, ringCount).OrderBy(i => (path[i] - mark).sqrMagnitude).First();
+                foreach (float height in new[] { .004f, .011f })
+                {
+                    var shirt = Object.Instantiate(fittingSurface);
+                    shirts.Add(shirt);
+                    shirt.transform.position = new Vector3(mark.x, mark.y + height + .5f, mark.z);
+                    shirt.transform.localScale = new Vector3(.02f, 1, .025f);
+                    var current = workflow.PreviewEditedFit();
+                    fitter.ReplaceFittingSurface(0, shirt);
+                    var automatic = fitter.PreviewAutomaticFit();
+                    Assert.That(automatic.Path[shoulder].y, Is.GreaterThan(current.Path[shoulder].y + .001f));
+
+                    window.ProjectAgain();
+                    window.ReplaceFittingSurface(0, shirt);
+                    var review = window.Projection;
+                    Assert.That(review.PreviewLabel, Does.Contain("Keep 2 corrections"));
+                    Assert.That(review.ActionLabel, Does.Contain("Keep 2 corrections"));
+                    Assert.That(review.Adjustments, Does.Contain("Right shoulder +0.3 mm").And.Contain("Drape width +8 mm"));
+                    Assert.That(review.Current.Vertices, Is.EqualTo(current.Vertices));
+                    Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+                    Assert.That(review.Proposed.LockHorizontalPosition, Is.False);
+                    Assert.That(review.Proposed.Front.y, Is.EqualTo(front.y - .012f).Within(PositionTolerance));
+                    Assert.That(review.Proposed.Path[shoulder].y, Is.EqualTo(automatic.Path[shoulder].y + .0003f).Within(PositionTolerance));
+                    var shifts = review.Proposed.Path.Zip(automatic.Path, (b, a) => b.x - a.x).ToArray();
+                    Assert.That(shifts.Max(), Is.EqualTo(.008f).Within(PositionTolerance));
+                    Assert.That(shifts.Min(), Is.EqualTo(-.008f).Within(PositionTolerance));
+
+                    window.ApplyProjection(review);
+                    Assert.That(window.Projection, Is.Null);
+                    Assert.That(window.ProjectionConfirmation, Does.Contain("Reapplied 2 corrections")
+                        .And.Contain("Right shoulder +0.3 mm").And.Contain("Drape width +8 mm"));
+                    Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
+                    var fit = workflow.PreviewEditedFit();
+                    Assert.That(fit.Vertices, Is.EqualTo(review.Proposed.Vertices));
+                    AssertRingProfiles(fit);
+                    Undo.PerformUndo();
+                    Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+                    Undo.PerformRedo();
+                    Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(fit.Vertices));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
+                foreach (var shirt in shirts) Object.DestroyImmediate(shirt);
+            }
+        }
+
         [Test]
         public void PreviewSpreadsASharpLiftWithoutLosingHeightOrReplacingTheCurrentFit()
         {
