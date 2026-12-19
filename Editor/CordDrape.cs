@@ -54,6 +54,22 @@ namespace Jabulba.AvatarAccessoryFitter
             return hit + direction * travel;
         }
 
+        Vector3 BackSupport(float offset)
+        {
+            // The rear of a hanging loop spans both sides of the neck.
+            // A recessed mark down the middle must not pull it back through
+            // the collar on the way to either shoulder.
+            var mark = Mark(Back);
+            float depth = float.PositiveInfinity;
+            for (int i = -12; i <= 12; i++)
+            {
+                var p = mark + right * (reach * i / 48);
+                if (Support(p, -forward, offset) is Vector3 hit)
+                    depth = Mathf.Min(depth, Vector3.Dot(hit - mark, forward));
+            }
+            return float.IsFinite(depth) ? mark + forward * depth : mark;
+        }
+
         Vector3 Shoulder(Vector3 mark, float offset)
         {
             // A hollow can straddle the mark itself. Look along the shoulder
@@ -88,7 +104,7 @@ namespace Jabulba.AvatarAccessoryFitter
             int winding = Along(RightShoulder) < Along(LeftShoulder) ? 1 : -1;
             float Offset(CordLandmark mark) => radii[Index(mark)] + clearance;
             var front = Support(Mark(Front), forward, Offset(Front)) ?? Mark(Front);
-            var back = Support(Mark(Back), -forward, Offset(Back)) ?? Mark(Back);
+            var back = BackSupport(Offset(Back));
             foreach (var side in new[] { RightShoulder, LeftShoulder })
             {
                 var shoulder = Shoulder(Mark(side), Offset(side));
@@ -133,7 +149,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     curve[i] = point;
                     axes[i] = axis;
                 }
-                Smooth(curve, contact, axes);
+                Smooth(curve, contact, axes, outwards);
                 for (int i = 0; i <= count; i++)
                 {
                     float sample = length[i] / length[count] * Samples;
@@ -145,12 +161,16 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // Minimise changes in tangent (squared second differences) subject
         // to contact. Reflect the curve at the ends for horizontal tangents.
-        void Smooth(Vector3[] curve, Vector3[] contact, Vector3[] axes)
+        void Smooth(Vector3[] curve, Vector3[] contact, Vector3[] axes, Vector3 outwards)
         {
             var shoulder = curve[Samples];
             float crest = Mathf.Max(curve[0].y, shoulder.y);
             for (int i = 1; i < Samples; i++)
                 if (axes[i] == Vector3.up) crest = Mathf.Max(crest, contact[i].y);
+            // Constrain the rear arc to progress between the shoulder
+            // and the midline. An unconstrained cubic overshoots a
+            // sharp lip and can turn the cord almost completely around.
+            float depth = Vector3.Dot(curve[0] - shoulder, outwards);
             for (int pass = 0; pass < 160; pass++)
             for (int i = 1; i < Samples; i++)
             {
@@ -161,6 +181,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 float lift = Vector3.Dot(contact[i] - bridge, axes[i]);
                 curve[i] = bridge + axes[i] * Mathf.Max(0, lift);
                 curve[i].y = Mathf.Min(curve[i].y, crest);
+                float current = Vector3.Dot(curve[i] - shoulder, outwards);
+                if (outwards == forward) continue;
+                float inner = Vector3.Dot(curve[i + 1] - shoulder, outwards);
+                curve[i] += outwards * (Mathf.Clamp(current, inner, depth) - current);
             }
         }
     }

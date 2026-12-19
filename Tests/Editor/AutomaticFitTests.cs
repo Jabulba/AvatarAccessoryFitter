@@ -395,5 +395,26 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(path[0].z, Is.EqualTo(.13008f).Within(.0001f));
             Assert.That(path.Max(p => p.z), Is.LessThan(.1302f));
         }
+
+        [Test]
+        public void AHighRearCollarCarriesTheBackOverItsEdgeWithoutDoublingBack()
+        {
+            AddNeckAndShoulders(.05f);
+            int index = support.vertexCount;
+            support.vertices = support.vertices.Concat(new[]
+            {
+                new Vector3(.018f, -.02f, -.145f), new Vector3(.008f, -.02f, -.145f),
+                new Vector3(.008f, .03f, -.145f), new Vector3(.018f, .03f, -.145f)
+            }).ToArray();
+            support.triangles = support.triangles.Concat(new[] { 0, 1, 2, 0, 2, 3 }.Select(i => index + i)).ToArray();
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.PreviewAutomaticFit().Path;
+            Assert.That(path.Min(p => p.z), Is.InRange(-.148f, -.147f));
+            Assert.That(path[48].z, Is.LessThan(-.14f));
+            for (int i = 25; i < 72; i++)
+                Assert.That(Vector3.Angle(path[i] - path[i - 1], path[i + 1] - path[i]),
+                    Is.LessThan(75), $"Turn at ring {i}");
+        }
     }
 }
