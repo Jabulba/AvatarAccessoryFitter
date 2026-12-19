@@ -92,13 +92,26 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        internal static Vector3[] CapturePose(SkinnedMeshRenderer skinned)
+        internal static Vector3[] CapturePose(SkinnedMeshRenderer skinned, Mesh source = null)
         {
             var posed = new Mesh();
             try
             {
                 skinned.BakeMesh(posed, true);
-                return posed.vertices;
+                var positions = posed.vertices;
+                if (!source || source == skinned.sharedMesh) return positions;
+
+                // A retained fit differs from the source by base displacements.
+                // Undo those in the live pose without swapping the scene mesh.
+                var skin = CordSkin.Matrices(skinned, source);
+                var original = source.vertices;
+                var assigned = skinned.sharedMesh.vertices;
+                for (int i = 0; i < positions.Length; i++)
+                {
+                    var delta = original[i] - assigned[i];
+                    positions[i] += skin == null ? delta : skin[i].MultiplyVector(delta);
+                }
+                return positions;
             }
             finally { UnityEngine.Object.DestroyImmediate(posed); }
         }
@@ -114,7 +127,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var data = snapshot[0];
             using var source = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp);
             data.GetVertices(source);
-            var positions = renderer is SkinnedMeshRenderer skinned ? CapturePose(skinned) : source.ToArray();
+            var positions = renderer is SkinnedMeshRenderer skinned ? CapturePose(skinned, mesh) : source.ToArray();
 
             // Connect on the original surface, before skinning. Keep separate
             // attribute vertices at UV and normal seams in the captured piece.
