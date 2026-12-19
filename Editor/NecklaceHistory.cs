@@ -148,7 +148,8 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal float requestedClearanceMm;
         [SerializeField] internal bool overrideClaspClearance, overridePendantClearance;
         [SerializeField] internal float claspClearanceMm, pendantClearanceMm;
-        [SerializeField] internal float frontDropMm;
+        [SerializeField] internal float frontDropMm, horizontalShiftMm, drapeWidthMm;
+        [SerializeField] internal bool horizontalUnlocked;
         [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
         [SerializeField] internal LiftSpan rightShoulderSpan, leftShoulderSpan;
         [SerializeField] internal double measuredClearanceMm;
@@ -165,6 +166,9 @@ namespace Jabulba.AvatarAccessoryFitter
         public float? PendantClearanceOverrideMm => overridePendantClearance ? pendantClearanceMm : null;
         public float? ClaspClearanceOverrideMm => overrideClaspClearance ? claspClearanceMm : null;
         public float FrontDropMm => frontDropMm;
+        public float DrapeWidthMm => drapeWidthMm;
+        public float HorizontalShiftMm => horizontalShiftMm;
+        public bool LockHorizontalPosition => !horizontalUnlocked;
         public LiftSpan RightShoulderSpan => rightShoulderSpan;
         public LiftSpan LeftShoulderSpan => leftShoulderSpan;
         public float RightShoulderLiftMm => rightShoulderLiftMm;
@@ -226,6 +230,9 @@ namespace Jabulba.AvatarAccessoryFitter
             claspClearanceMm = claspClearanceMm,
             pendantClearanceMm = pendantClearanceMm,
             frontDropMm = frontDropMm,
+            drapeWidthMm = drapeWidthMm,
+            horizontalShiftMm = horizontalShiftMm,
+            horizontalUnlocked = horizontalUnlocked,
             rightShoulderSpan = rightShoulderSpan,
             leftShoulderSpan = leftShoulderSpan,
             rightShoulderLiftMm = rightShoulderLiftMm,

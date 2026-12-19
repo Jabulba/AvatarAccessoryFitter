@@ -12,17 +12,19 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly Vector3 center, right, forward;
         readonly float reach;
         readonly PendantPlacement pendant;
-        readonly float drop;
+        readonly float drop, shift;
+        internal Vector3 Right => right;
         readonly Vector3[] marks;
         readonly FittingSurfacePreview surface;
 
         Vector3 Mark(CordLandmark landmark) => marks[(int)landmark];
 
-        internal CordDrape(Vector3[] marks, FittingSurfacePreview surface, PendantPlacement pendant, float frontDropMm)
+        internal CordDrape(Vector3[] marks, FittingSurfacePreview surface, PendantPlacement pendant, float frontDropMm, float horizontalShiftMm)
         {
             this.marks = marks;
             this.pendant = pendant;
             drop = frontDropMm * .001f;
+            shift = horizontalShiftMm * .001f;
             this.surface = surface;
             var width = Vector3.ProjectOnPlane(Mark(RightShoulder) - Mark(LeftShoulder), Vector3.up);
             center = (Mark(RightShoulder) + Mark(LeftShoulder)) * .5f;
@@ -118,7 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
             int Along(CordLandmark mark) => (Index(mark) - Index(Front) + path.Length) % path.Length;
             int winding = Along(RightShoulder) < Along(LeftShoulder) ? 1 : -1;
             float Offset(CordLandmark mark) => radii[Index(mark)] + clearance;
-            var requested = Mark(Front) - Vector3.up * drop;
+            var requested = Mark(Front) - Vector3.up * drop + right * shift;
             var chest = Support(requested, forward, Offset(Front));
             var front = chest ?? requested;
             if (pendant != null) front = pendant.Clear(front, forward, reach);

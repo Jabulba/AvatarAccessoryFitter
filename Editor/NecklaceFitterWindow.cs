@@ -66,6 +66,9 @@ namespace Jabulba.AvatarAccessoryFitter
             fitComparisonVisible = false;
             correctionSource = correctionProposal = null;
             EndShoulderDrag();
+            draggingFront = null;
+            dragPreview = null;
+            DeclinePlacement();
             fitter = DraftFor(ResolveNecklace(root));
             displayedSurfaceChoices = null;
             ClearCounterpartPicker();
@@ -89,7 +92,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (GUILayout.Button("Confirm path")) fitter.ConfirmPath();
             DrawFittingSurfaceControls();
             DrawFitControls();
-            if (showAutomaticFit) DrawBakeControls();
+            if (showAutomaticFit && requestedFront == null) DrawBakeControls();
             if (fitter.Necklace) DrawCounterpartControls();
             EditorGUILayout.EndScrollView();
         }
