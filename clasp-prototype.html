@@ -130,7 +130,9 @@ footer button{flex-shrink:0}
  .cmp .canvas{min-height:120px}.exploded .canvas{min-height:320px}
 }
 .hybrid .bar{gap:12px}
-.hybrid [data-action="explode"]{font-size:14px;font-weight:600;min-width:116px}
+.hybrid .tools{gap:8px}
+.hybrid .tools button{font-size:14px;min-height:32px}
+.hybrid .tools [data-action="explode"]{font-weight:600}
 .hybrid .assign{margin-left:auto;display:flex;align-items:center;gap:14px}
 .hybrid .roles{display:flex;gap:6px;margin:0}
 .hybrid .roles button{padding:6px 12px}
@@ -144,12 +146,14 @@ footer button{flex-shrink:0}
 .hybrid .option .row{min-height:39px}
 .hybrid .option.on small{color:#d5eaff}
 @media(max-width:970px){
-  .hybrid .bar .hint{display:none}
+  .hybrid .tools,.hybrid .assign{gap:6px}
+  .hybrid .tools button{font-size:13px;padding:5px 7px}
   .hybrid .bar{gap:8px}
   .hybrid .roles button{padding:6px 9px}
 }
-@media(max-width:720px){
-  .hybrid .bar .hint{display:inline}
+@media(max-width:820px){
+  .hybrid .tools{width:100%;justify-content:center}
+  .hybrid .tools button{gap:5px;padding:5px 8px}
   .hybrid .assign{width:100%;gap:6px;flex-wrap:wrap}
   .hybrid .roles{flex:1;gap:4px}
   .hybrid .roles button{padding:6px;flex:1;justify-content:center;font-size:12px;gap:5px}
@@ -161,6 +165,8 @@ footer button{flex-shrink:0}
 }
 @media(max-width:560px){
   .hybrid .assign b{width:100%;font-size:12px}
+  .hybrid .tools{gap:5px;flex-wrap:wrap}
+  .hybrid .tools button{font-size:12px;padding:5px 7px}
   .hybrid .roles button{padding:5px 3px}
   .hybrid .canvas{min-height:142px}
   .hybrid .comparison{gap:7px}
@@ -227,7 +233,8 @@ function overview(){
 function drawing(mode,loop=state.loop,id='main'){
   const inspect=mode==='inspect'
   const separated=mode==='lift'||(inspect&&explode),compare=mode==='compare',solid=mode==='solid'
-  const expose=mode==='xray'||compare||(inspect&&!explode)
+  const expose=mode==='xray'||compare||(inspect&&xray&&!explode)
+  const translucent=inspect&&xray&&explode
   const W=1500, scale=35, model=sample?demo:models[platform]
   const ty=inspect?44:separated?96:0, by=inspect?(explode?-113:ty):separated?-106:0,half=model.r*scale,end=108
   const tubeColor=colors[state.tube],barrelColor=colors[state.barrel]
@@ -247,7 +254,7 @@ function drawing(mode,loop=state.loop,id='main'){
     </g>`).join('')
   const profile=model.profile
   const hull=(pad=0)=>[...profile.map(([x,r])=>[x*scale,-r*scale-pad]),...profile.toReversed().map(([x,r])=>[x*scale,r*scale+pad])].map(a=>a.join(',')).join(' ')
-  const barrel=`<g ${pick('barrel')} transform="translate(0 ${by})">
+  const barrel=`<g ${pick('barrel')} transform="translate(0 ${by})" opacity="${translucent ? .72 : 1}">
     <polygon points="${hull()}" fill="${barrelColor}" fill-opacity="${expose ? .055 : 1}" stroke="${barrelColor}" stroke-width="2.4"/>
     <g ${expose?`mask="url(#${id}window)"`:''}>
     ${profile.slice(1).map(([x,r],i)=>{
@@ -258,7 +265,7 @@ function drawing(mode,loop=state.loop,id='main'){
     }).join('')}</g>
     <polygon points="${hull(4)}" ${outline('barrel')}/>
    </g>`
-  const showLine=inspect||compare||(!solid&&overlay)||separated
+  const showLine=compare||mode==='lift'||(!solid&&overlay)
   const segment=loop?`M-1500 0H1500`:`M-1500 0H-${end} M${end} 0H1500`
   const path=showLine?`<g transform="translate(0 ${ty})" pointer-events="none">
     <path d="${segment}" stroke="#161a21" stroke-width="7" opacity=".85"/>
@@ -296,11 +303,17 @@ function drawing(mode,loop=state.loop,id='main'){
 const legend=()=>`<div class="legend"><span><i class="dash"></i>Cord path</span><span><i class="ring"></i>Path end</span><span class="space"></span>${sample?'Illustrative sample':'Necklace · '+models[platform].tris.reduce((a,b)=>a+b).toLocaleString('en-US')+' triangles'}</div>`
 const pieceButtons=()=>pieces.map((p,i)=>`<button data-pick="${p}" class="piece ${state.pick===p?'on':''}" aria-pressed="${state.pick===p}" title="${sample?'Select '+p:models[platform].tris[i]+' triangles'}">${icon(p)}${names[p]}<span class="space"></span>${roleText(state[p])}</button>`).join('')
 const pathChoices=[['Closed loop','Through the clasp'],['Two ends','Stop at the clasp']]
+function viewControls(){
+  return `<div class="tabs" role="group" aria-label="Barrel appearance">
+      <button data-xray="off" ${active(!xray)} title="Show the opaque barrel">Solid</button>
+      <button data-xray="on" ${active(xray)} title="See the cord through the barrel">X-ray</button>
+    </div>
+    <button data-action="overlay" ${active(overlay)} title="Show or hide the cord path in the main view">${icon('eye')}Path</button>`
+}
 function VariantA(){
   return `<div class="scene">
    <div class="bar">${icon('view')}<b>Scene</b><span class="vline"></span><span class="hint">Back</span><span class="space"></span>
-    <div class="tabs"><button data-xray="off" ${active(!xray)}>Solid</button><button data-xray="on" ${active(xray)}>X-ray</button></div>
-    <button data-action="overlay" ${active(overlay)}>${icon('eye')}Path</button></div>
+    ${viewControls()}</div>
    <div class="canvas grid">${overview()}${drawing(xray?'xray':'normal')}</div>${legend()}
    </div><aside>
    <div class="section"><h2>Necklace pieces</h2><div class="list">${pieceButtons()}</div>
@@ -345,8 +358,10 @@ function pathComparison(choices){
 function VariantD(){
   return `<div class="scene hybrid">
     <div class="bar">
-      <button data-action="explode" ${active(explode)} title="Lift the barrel off the cord in the preview">${icon('lift')}Explode</button>
-      <span class="hint">${explode?'Barrel lifted for inspection':'X-ray through barrel'}</span>
+      <div class="row tools">
+        ${viewControls()}
+        <button data-action="explode" ${active(explode)} title="${explode?'Return the barrel to the cord':'Lift the barrel off the cord in the preview'}">${icon('lift')}Explode</button>
+      </div>
       <div class="assign"><b>${state.pick?names[state.pick]+' role':'Pick a piece'}</b>${roles()}</div>
     </div>
     <div class="canvas grid">${overview()}${drawing('inspect')}</div>
@@ -363,7 +378,9 @@ function status(){
   if(state.barrel==='Cord')return ['Two pieces would bend','Select the barrel and give the rigid fastener its own role.']
   if(state.barrel!=='Clasp')return ['The barrel is a fastener','Mark the barrel Clasp to keep it rigid and attached to the cord.']
   if(sample===state.loop)return [sample?'The path crosses a gap':'The path stops inside a continuous tube',
-   variant==='A'&&!xray?'Switch on X-ray to check the cord inside the barrel.':'Match the yellow path to the tube. Only the path will change.']
+   variant==='A'&&!xray?'Switch on X-ray to check the cord inside the barrel.':
+   variant==='A'&&!overlay?'Turn on Path to check the proposed line.':
+   variant==='D'?'Compare the two yellow paths below the scene. Choose the one that follows the tube.':'Match the yellow path to the tube. Only the path will change.']
   if(state.confirmed)return ['Input confirmed',`The barrel stays rigid. ${sample?'The two ends stop inside the clasp.':'The cord runs through the clasp.'} No mesh was changed.`,true]
   return ['Check the path before confirming',sample?'The path ends where the tube ends. The clasp spans the gap.':'The path follows the tube all the way through the rigid barrel.',true]
 }
@@ -420,7 +437,7 @@ function edit(delta){
 function switchCase(ends){
   sample=ends
   state=examples[+sample];undo=historyByCase[+sample]
-  xray=true;overlay=true;link()
+  link()
 }
 app.addEventListener('click',e=>{
   const control=e.target.closest('button,[data-pick]')
@@ -430,7 +447,7 @@ app.addEventListener('click',e=>{
   if(d.sample)switchCase(!!+d.sample)
   if(d.pick)state.pick=d.pick
   if(d.role&&state.pick)edit({[state.pick]:d.role})
-  if(d.loop){edit({loop:!!+d.loop});overlay=true;xray=true}
+  if(d.loop)edit({loop:!!+d.loop})
   if(d.xray)xray=d.xray==='on'
   if(d.action==='overlay')overlay=!overlay
   if(d.action==='explode')explode=!explode
