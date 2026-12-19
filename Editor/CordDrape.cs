@@ -1,0 +1,157 @@
+using System.Linq;
+using UnityEngine;
+using static Jabulba.AvatarAccessoryFitter.CordLandmark;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    // All distances are in world metres. The shoulder marks define the
+    // transverse axis even if the avatar faces away from world forward.
+    internal sealed class CordDrape
+    {
+        const int Samples = 32;
+        readonly Vector3 center, right, forward;
+        readonly float reach;
+        readonly Vector3[] marks;
+        readonly FittingSurfacePreview surface;
+
+        Vector3 Mark(CordLandmark landmark) => marks[(int)landmark];
+
+        internal CordDrape(Vector3[] marks, FittingSurfacePreview surface)
+        {
+            this.marks = marks;
+            this.surface = surface;
+            var width = Vector3.ProjectOnPlane(Mark(RightShoulder) - Mark(LeftShoulder), Vector3.up);
+            center = (Mark(RightShoulder) + Mark(LeftShoulder)) * .5f;
+            right = width.normalized;
+            forward = Vector3.Cross(right, Vector3.up);
+            if (Vector3.Dot(forward, Mark(Front) - Mark(Back)) < 0) forward = -forward;
+            reach = width.magnitude;
+        }
+
+        Vector3? Support(Vector3 point, Vector3 direction, float offset)
+        {
+            // Limit upward searches to the shoulder region, away from
+            // the top of the head on a full avatar.
+            bool vertical = direction == Vector3.up;
+            Vector3 origin = point + direction * Vector3.Dot(center - point, direction);
+            if (vertical) origin -= direction * reach;
+            float range = reach * (vertical ? 1.5f : 2f);
+            if (!surface.TryGetOutermostPoint(new Ray(origin, direction),
+                    out var hit, out var normal, range)) return null;
+            // Convert the full perpendicular radius and gap into travel
+            // along the projection ray, including on steep support.
+            float incidence = Mathf.Abs(Vector3.Dot(normal, direction));
+            return incidence > 0 ? hit + direction * (offset / incidence) : null;
+        }
+
+        Vector3 Shoulder(Vector3 mark, float offset)
+        {
+            // A hollow can straddle the mark itself. Look along the shoulder
+            // at constant lateral position so a sideways slope cannot masquerade
+            // as a hollow. Each pair of supports gives a lower bound on height.
+            var contact = Support(mark, Vector3.up, offset);
+            float height = contact?.y ?? float.NegativeInfinity;
+            const int steps = 12;
+            var front = new float?[steps + 1];
+            var back = new float?[steps + 1];
+            for (int i = 1; i <= steps; i++)
+            {
+                var delta = forward * (i * reach / (4 * steps));
+                front[i] = Support(mark + delta, Vector3.up, offset)?.y;
+                back[i] = Support(mark - delta, Vector3.up, offset)?.y;
+            }
+            for (int i = 1; i <= steps; i++)
+            for (int j = 1; j <= steps; j++)
+                if (front[i] is float a && back[j] is float b)
+                    height = Mathf.Max(height, Mathf.Lerp(a, b, (float)i / (i + j)));
+            if (float.IsFinite(height)) mark.y = height;
+            return mark;
+        }
+
+        internal Vector3[] Project(Vector3[] path, float[] radii, float clearance)
+        {
+            var result = new Vector3[path.Length];
+            var indices = marks.Select(mark => Enumerable.Range(0, path.Length)
+                .OrderBy(i => (mark - path[i]).sqrMagnitude).First()).ToArray();
+            int Index(CordLandmark mark) => indices[(int)mark];
+            int Along(CordLandmark mark) => (Index(mark) - Index(Front) + path.Length) % path.Length;
+            int winding = Along(RightShoulder) < Along(LeftShoulder) ? 1 : -1;
+            float Offset(CordLandmark mark) => radii[Index(mark)] + clearance;
+            var front = Support(Mark(Front), forward, Offset(Front)) ?? Mark(Front);
+            var back = Support(Mark(Back), -forward, Offset(Back)) ?? Mark(Back);
+            foreach (var side in new[] { RightShoulder, LeftShoulder })
+            {
+                var shoulder = Shoulder(Mark(side), Offset(side));
+                int step = side == RightShoulder ? winding : -winding;
+                FitArc(Index(Front), Index(side), step, front, shoulder, forward);
+                FitArc(Index(Back), Index(side), -step, back, shoulder, -forward);
+            }
+            return result;
+
+            // Walk each quadrant by physical length, independently of the
+            // number of rings or any extra guides on that side.
+            void FitArc(int start, int end, int step, Vector3 mid, Vector3 shoulder, Vector3 outwards)
+            {
+                int count = (step * (end - start) + path.Length) % path.Length;
+                int At(int i) => (start + step * i + path.Length) % path.Length;
+                var length = new float[count + 1];
+                for (int i = 1; i <= count; i++)
+                    length[i] = length[i - 1] + Vector3.Distance(path[At(i - 1)], path[At(i)]);
+
+                var delta = shoulder - mid;
+                // Sample at a fixed spacing in angle so that the bending
+                // penalty is independent of guides and mesh tessellation.
+                var curve = new Vector3[Samples + 1];
+                var contact = new Vector3[Samples + 1];
+                var axes = new Vector3[Samples + 1];
+                int span = 1;
+                for (int i = 0; i <= Samples; i++)
+                {
+                    float angle = Mathf.PI * .5f * i / Samples;
+                    float s = Mathf.Sin(angle);
+                    // Horizontal tangents at both the bottom of the U and
+                    // the shoulder crest. The support can lift either side.
+                    var point = mid + right * (s * Vector3.Dot(right, delta))
+                        + Vector3.up * (s * s * delta.y)
+                        + forward * ((1 - Mathf.Cos(angle)) * Vector3.Dot(forward, delta));
+                    var axis = s > .8f ? Vector3.up : outwards;
+                    float distance = length[count] * ((float)i / Samples);
+                    while (span < count && length[span] < distance) span++;
+                    float t = Mathf.InverseLerp(length[span - 1], length[span], distance);
+                    float radius = Mathf.Lerp(radii[At(span - 1)], radii[At(span)], t);
+                    contact[i] = Support(point, axis, radius + clearance) ?? point;
+                    curve[i] = point;
+                    axes[i] = axis;
+                }
+                Smooth(curve, contact, axes);
+                for (int i = 0; i <= count; i++)
+                {
+                    float sample = length[i] / length[count] * Samples;
+                    int left = Mathf.Min(Samples - 1, (int)sample);
+                    result[At(i)] = Vector3.Lerp(curve[left], curve[left + 1], sample - left);
+                }
+            }
+        }
+
+        // Minimise changes in tangent (squared second differences) subject
+        // to contact. Reflect the curve at the ends for horizontal tangents.
+        void Smooth(Vector3[] curve, Vector3[] contact, Vector3[] axes)
+        {
+            var shoulder = curve[Samples];
+            float crest = Mathf.Max(curve[0].y, shoulder.y);
+            for (int i = 1; i < Samples; i++)
+                if (axes[i] == Vector3.up) crest = Mathf.Max(crest, contact[i].y);
+            for (int pass = 0; pass < 160; pass++)
+            for (int i = 1; i < Samples; i++)
+            {
+                var prev = i == 1 ? curve[1] : curve[i - 2];
+                var next = i == Samples - 1 ? Vector3.Reflect(curve[i] - shoulder, forward) + shoulder : curve[i + 2];
+                var smooth = (4 * (curve[i - 1] + curve[i + 1]) - prev - next) / 6;
+                var bridge = curve[i] + Vector3.ProjectOnPlane(smooth - curve[i], right);
+                float lift = Vector3.Dot(contact[i] - bridge, axes[i]);
+                curve[i] = bridge + axes[i] * Mathf.Max(0, lift);
+                curve[i].y = Mathf.Min(curve[i].y, crest);
+            }
+        }
+    }
+}

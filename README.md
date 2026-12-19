@@ -4,7 +4,11 @@ Review the path through a necklace cord in the **Unity 6000.0 Editor**. This pac
 
 ## Install and open
 
-In **Window → Package Manager**, choose **Install package from disk** and select this repository’s `package.json`. In the Hierarchy, select the necklace root or the object with the cord renderer. Open **Tools → Avatar Accessory Fitter → Necklace**. The **Necklace** field switches the working selection and starts a new draft. A counterpart is optional.
+In **Window → Package Manager**, choose **Install package from disk** and select this repository’s `package.json`. In the Hierarchy, select the necklace root or the object with the cord renderer. Open **Tools → Avatar Accessory Fitter → Necklace**. The **Necklace** field switches the working selection. Each necklace keeps its own draft while the window is open. The root and cord renderer share that draft when they identify the same cord.
+
+## Review a counterpart
+
+Either necklace can be fitted on its own, including in a separate project. If the fitter finds a clear local variant, use **Locate suggestion** to inspect the instance and **Confirm suggestion** to associate it. The fitter looks for corresponding cord assets and renderer paths in matching PC and mobile asset folders, such as `PC` and `Mobile`. With duplicates or other asset layouts, choose the separate necklace in **Choose manually** and confirm it. **Switch to counterpart** opens that necklace’s own draft.
 
 ## Review the pieces
 
@@ -24,7 +28,7 @@ Inspect the proposed roles before confirming. Pieces named Clasp or Ignore recei
 3. Choose **Add guide** between landmarks to correct a section that leaves the tube. Undo and Redo apply to each placed point. A dense mesh may lack a proposed centerline. In that case the click selects a surface vertex, so check the depth of each mark from another angle.
 4. Choose **Confirm path** after inspecting the whole cord path. An incomplete, branched or mismatched path prevents confirmation. Any new path edit requires another confirmation.
 
-Review one closed loop or a tube with two open rims or flat end caps. Both ends must meet the same Clasp or Pendant, including inside a hollow bore. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
+Review one closed loop or a tube with two open rims or flat end caps. Both ends must meet the same Clasp or Pendant, including inside a hollow bore. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards its drafts and counterpart links.
 
 ## Choose the fitting surface
 
@@ -33,6 +37,14 @@ Pose the avatar, select the skin and clothing mesh objects together in the Hiera
 Expand **Pieces included** on the shirt. Use **Locate** to identify a piece in the Scene view. Uncheck the collar to expose the neck while keeping the shirt, and check it again to restore the outer layer. **Only** starts with just that piece. **Include whole mesh** resets that mesh’s piece choices.
 
 Drag a replacement object onto the shirt field. Piece choices follow matching geometry in the original mesh, independently of the current pose. A missing, ambiguous or unusable choice blocks fitting. Use **Repair with…** to identify its replacement or **Remove choice** to drop that one decision. Removing the mesh drops all its piece choices.
+
+## Preview a plain loop
+
+Automatic fitting currently supports closed loops. You can still review a cord with two real ends. For a loop, confirm the path and choose **Preview automatic fit**. The white wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
+
+Check the front, side and back in the Scene view. The rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
+
+The cord aims for **+1 mm** from its exterior at support. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview. This step shows the cord only.
 
 ## Editor tests
 

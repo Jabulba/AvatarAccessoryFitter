@@ -1,0 +1,379 @@
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter.Tests
+{
+    public class AutomaticFitTests
+    {
+        NecklaceFitter fitter;
+        GameObject loop, body;
+        Mesh tube, support;
+
+        [SetUp]
+        public void SetUp()
+        {
+            fitter = ScriptableObject.CreateInstance<NecklaceFitter>();
+            loop = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
+            loop.GetComponent<MeshFilter>().sharedMesh = tube = CordPathTests.PlainLoop(96, 8, .00108f);
+            body = new GameObject("Torso", typeof(MeshFilter), typeof(MeshRenderer));
+            body.GetComponent<MeshFilter>().sharedMesh = support = new Mesh
+            {
+                vertices = new[]
+                {
+                    new Vector3(-.2f, -.1f, .115f), new Vector3(.2f, -.1f, .115f),
+                    new Vector3(.2f, .1f, .115f), new Vector3(-.2f, .1f, .115f)
+                },
+                triangles = new[] { 0, 1, 2, 0, 2, 3 }
+            };
+            fitter.SelectNecklace(loop);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Undo.ClearUndo(fitter);
+            Object.DestroyImmediate(fitter);
+            Object.DestroyImmediate(loop);
+            Object.DestroyImmediate(body);
+            Object.DestroyImmediate(tube);
+            Object.DestroyImmediate(support);
+        }
+
+        [Test]
+        public void AConfirmedTwoEndedCordKeepsItsPathUntilAnOpenFitIsAvailable()
+        {
+            var full = tube.triangles;
+            tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = Vector3.back * .08f;
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var open = fitter.CordPath;
+            Assert.That(fitter.PreviewAutomaticFit(), Is.Null);
+            Assert.That(fitter.AutomaticFitProblem, Does.Contain("closed loop"));
+            Assert.That(fitter.CordPath, Is.EqualTo(open));
+            Assert.That(fitter.PathConfirmed, Is.True);
+
+            tube.triangles = full;
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.AutomaticFitProblem, Is.Null);
+            Assert.That(fitter.PreviewAutomaticFit(), Is.Not.Null);
+        }
+
+        [Test]
+        public void ConfirmedLoopKeepsTheOffCenterFrontAtItsMarkedHeightAndClearsTheChest()
+        {
+            var front = fitter.CordPath[3];
+            fitter.Mark(CordLandmark.Front, front);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.PreviewAutomaticFit(), Is.Null);
+            fitter.AddFittingSurface(body);
+            var preview = fitter.PreviewAutomaticFit();
+            Assert.That(preview, Is.Not.Null);
+            Assert.That(preview.LockHorizontalPosition, Is.True);
+            Assert.That(preview.RequestedClearanceMm, Is.EqualTo(1));
+            Assert.That(preview.Path[0].x, Is.EqualTo(front.x).Within(.0001f));
+            Assert.That(preview.Path[0].y, Is.EqualTo(front.y).Within(.0001f));
+            Assert.That(preview.Path[0].z, Is.EqualTo(.11708f).Within(.0001f));
+            Assert.That(fitter.CordPath[0], Is.EqualTo(front));
+            fitter.ClearPath();
+            Assert.That(fitter.PreviewAutomaticFit(), Is.Null);
+        }
+
+        void AddNeckAndShoulders(float rightHeight, float recess = .008f)
+        {
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            void Patch(Vector3 start, Vector3 across, Vector3 along)
+            {
+                int i = vertices.Count;
+                vertices.AddRange(new[] { start, start + across, start + across + along, start + along });
+                triangles.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
+            }
+
+            Patch(new Vector3(-.065f, -.1f, .115f), Vector3.right * .13f, Vector3.up * .12f);
+            Patch(new Vector3(.05f, -.02f, -.065f), Vector3.left * .1f, Vector3.up * .08f);
+            void Shoulder(float x, float y, float z, float depth) =>
+                Patch(new Vector3(x, y, z), Vector3.forward * depth, Vector3.right * .06f);
+            Shoulder(-.12f, .03f, -.03f, .075f);
+            Shoulder(.06f, rightHeight, -.03f, recess + .03f);
+            Shoulder(.06f, rightHeight - .015f, recess, .017f);
+            Shoulder(.06f, rightHeight, recess + .017f, .028f - recess);
+            support.vertices = vertices.ToArray();
+            support.triangles = triangles.ToArray();
+        }
+
+        [Test]
+        public void RoundedDrapeRestingOnTheNeckBridgesAHollowAsOneShoulderRises()
+        {
+            AddNeckAndShoulders(.03f);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var original = fitter.PreviewAutomaticFit().Path;
+            Assert.That(original[24].y, Is.EqualTo(.03208f).Within(.0001f));
+
+            AddNeckAndShoulders(.05f);
+            var path = fitter.PreviewAutomaticFit().Path;
+            Assert.That(path[24].y, Is.EqualTo(.05208f).Within(.0001f));
+            Assert.That(path[72].y, Is.EqualTo(.03208f).Within(.0001f));
+            Assert.That(path[48].z, Is.EqualTo(-.06708f).Within(.0001f));
+            Assert.That(path[0].y, Is.EqualTo(0).Within(.0001f));
+            Assert.That(path[1].y, Is.GreaterThan(0));
+            Assert.That(path[95].y, Is.GreaterThan(0));
+            Assert.That(path[1].y + path[95].y, Is.LessThan(.001f));
+            Assert.That(path[12].y, Is.InRange(.01f, .045f));
+            Assert.That(path[84].y, Is.InRange(.005f, .028f));
+            AssertBridge(path, .008f, .025f);
+        }
+
+        static void AssertBridge(IReadOnlyList<Vector3> path, float backLip, float frontLip)
+        {
+            float HeightAt(float z)
+            {
+                for (int i = 0; i < path.Count; i++)
+                {
+                    var a = path[i];
+                    var b = path[(i + 1) % path.Count];
+                    if (a.x < .06f || b.x < .06f || a.z < z || b.z > z) continue;
+                    return Mathf.Lerp(a.y, b.y, Mathf.InverseLerp(a.z, b.z, z));
+                }
+                Assert.Fail($"The fitted cord did not cross the right shoulder at depth {z}.");
+                return 0;
+            }
+            float back = HeightAt(backLip);
+            float front = HeightAt(frontLip);
+            Assert.That(back, Is.EqualTo(.05208f).Within(.0002f));
+            Assert.That(front, Is.EqualTo(.05208f).Within(.0002f));
+            for (int i = 1; i < 16; i++)
+            {
+                float t = i / 16f;
+                Assert.That(HeightAt(Mathf.Lerp(backLip, frontLip, t)),
+                    Is.EqualTo(Mathf.Lerp(back, front, t)).Within(.0002f), $"Bridge at {t}");
+            }
+        }
+
+        [Test]
+        public void ARecessUnderTheShoulderMarkDoesNotPullDownTheBridgeOrMoveTheOffCenterFront()
+        {
+            loop.transform.position = Vector3.down * .012f;
+            var front = fitter.CordPath[2];
+            fitter.Mark(CordLandmark.Front, front);
+            AddNeckAndShoulders(.05f, -.0085f);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path[0].x, Is.EqualTo(front.x).Within(.0001f));
+            Assert.That(fit.Path[0].y, Is.EqualTo(-.012f).Within(.0001f));
+            Assert.That(fit.Path[0].z, Is.EqualTo(.11708f).Within(.0001f));
+            Assert.That(Length(fit.Path), Is.GreaterThan(Length(fitter.CordPath) + .01f));
+            AssertThickness(fit, tube.vertices, 8);
+            AssertBridge(fit.Path, -.0085f, .0085f);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EverySectionTurnsWithTheCordWithoutStretchingOrChangingTheSource(bool manual)
+        {
+            var source = tube.vertices;
+            var transform = loop.transform;
+            transform.SetPositionAndRotation(new Vector3(1, 1.3f, -2), Quaternion.Euler(0, 24, 0));
+            body.transform.SetPositionAndRotation(transform.position, transform.rotation);
+            if (manual)
+            {
+                fitter.ClearPath();
+                fitter.Mark(CordLandmark.Front, transform.TransformPoint(.08f * Vector3.forward));
+                fitter.Mark(CordLandmark.RightShoulder, transform.TransformPoint(.08f * Vector3.right));
+                fitter.Mark(CordLandmark.Back, transform.TransformPoint(.08f * Vector3.back));
+                fitter.Mark(CordLandmark.LeftShoulder, transform.TransformPoint(.08f * Vector3.left));
+            }
+            AddNeckAndShoulders(.05f);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Vertices.Count, Is.EqualTo(source.Length));
+            Assert.That(fit.SourceIndices, Is.EquivalentTo(Enumerable.Range(0, source.Length)));
+            var vertices = new Vector3[source.Length];
+            for (int i = 0; i < vertices.Length; ++i) vertices[fit.SourceIndices[i]] = fit.Vertices[i];
+            Assert.That(fit.Triangles.Select(i => fit.SourceIndices[i]), Is.EqualTo(tube.triangles));
+            for (int ring = 0; ring < 96; ++ring)
+            {
+                // The original rings are equally spaced. Some now fall between
+                // two samples of the manually marked path.
+                Vector3 AtRing(int r)
+                {
+                    float index = fit.Path.Count * ((r + 96) % 96) / 96f;
+                    return Vector3.Lerp(fit.Path[(int)index], fit.Path[((int)index + 1) % fit.Path.Count], index % 1);
+                }
+                var center = AtRing(ring);
+                var tangent = ((AtRing(ring + 1) - center).normalized + (center - AtRing(ring - 1)).normalized).normalized;
+                for (int side = 0; side < 8; ++side)
+                {
+                    int i = ring * 8 + side;
+                    var offset = vertices[i] - center;
+                    Assert.That(offset.magnitude, Is.EqualTo(.00108f).Within(.0001f));
+                    Assert.That(Vector3.Dot(tangent, offset), Is.EqualTo(0).Within(.0001f),
+                        $"Ring {ring}, side {side}");
+                    for (int other = 0; other < side; ++other)
+                    {
+                        int j = ring * 8 + other;
+                        Assert.That(Vector3.Distance(vertices[i], vertices[j]),
+                            Is.EqualTo(Vector3.Distance(source[i], source[j])).Within(.0001f));
+                    }
+                }
+            }
+            Assert.That(tube.vertices, Is.EqualTo(source));
+        }
+
+        [Test]
+        public void ClearanceUsesTheLocalRadiusAndTheSlopeOfTheRaisedShoulder()
+        {
+            // Double the radius over the right shoulder, leaving the front unchanged.
+            var vertices = tube.vertices;
+            for (int ring = 16; ring <= 32; ring++)
+            {
+                var center = Quaternion.AngleAxis(ring * 3.75f, Vector3.up) * Vector3.forward * .08f;
+                for (int side = 0; side < 8; side++)
+                {
+                    int i = ring * 8 + side;
+                    vertices[i] += vertices[i] - center;
+                }
+            }
+            tube.vertices = vertices;
+            AddNeckAndShoulders(.05f);
+            var points = support.vertices;
+            for (int i = 12; i < points.Length; i++)
+                points[i].y += (.08f - points[i].x) * .75f;
+            support.vertices = points;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.PreviewAutomaticFit().Path;
+            Assert.That(path[0].z, Is.EqualTo(.11708f).Within(.0001f));
+            var hit = new Vector3(.08f, .05f, 0);
+            var normal = new Vector3(.6f, .8f, 0);
+            Assert.That(Vector3.Dot(path[24] - hit, normal), Is.EqualTo(.00316f).Within(.0001f));
+        }
+
+        [Test]
+        public void SwappingShoulderLabelsKeepsSupportOnThePhysicalSide()
+        {
+            AddNeckAndShoulders(.05f);
+            fitter.AddFittingSurface(body);
+            var path = fitter.CordPath;
+            fitter.Mark(CordLandmark.LeftShoulder, path[24]);
+            fitter.Mark(CordLandmark.RightShoulder, path[72]);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path[24].y, Is.EqualTo(.05208f).Within(.0001f));
+            Assert.That(fit.Path[72].y, Is.EqualTo(.03208f).Within(.0001f));
+            Assert.That(fit.Path[48].z, Is.EqualTo(-.06708f).Within(.0001f));
+            Assert.That(fit.Path[0].z, Is.EqualTo(.11708f).Within(.0001f));
+        }
+
+        [TestCase("PC", .84f, .91f, .76f)]
+        [TestCase("Mobile", 1.24f, 1.09f, 1.31f)]
+        public void OnlyTheAdjustedTubeBendsAndItsSectionsKeepTheirDimensions(string model, float x, float y, float z)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            Object.DestroyImmediate(loop);
+            loop = Object.Instantiate(asset);
+            var renderer = loop.GetComponentInChildren<SkinnedMeshRenderer>();
+            renderer.transform.localScale = new Vector3(x, y, z);
+            foreach (string control in new[] { "Width", "Depth", "Rise" })
+                renderer.SetBlendShapeWeight(renderer.sharedMesh.GetBlendShapeIndex(control), 65);
+            fitter.SelectNecklace(loop);
+            var cord = fitter.Pieces.Single(p => p.Role == PieceRole.Cord);
+            var before = fitter.CordPath;
+            // A flat chest just ahead of the current attachment point.
+            body.transform.position = before[0] - Vector3.forward * .105f;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path[0].z - before[0].z, Is.GreaterThan(.011f));
+            Assert.That(fit.SourceIndices, Is.EquivalentTo(cord.SourceIndices));
+            Assert.That(fit.Triangles.Select(i => fit.SourceIndices[i]),
+                Is.EqualTo(cord.Triangles.Select(i => cord.SourceIndices[i])));
+            var original = cord.Vertices.Select(renderer.transform.TransformPoint).ToArray();
+            var after = fit.SourceIndices.Select((index, i) => (index, i)).ToDictionary(
+                pair => pair.index, pair => fit.Vertices[pair.i]);
+            var rings = Enumerable.Range(0, original.Length).GroupBy(i =>
+                Enumerable.Range(0, before.Count).OrderBy(k => Vector3.Distance(before[k], original[i])).First());
+            foreach (var ring in rings)
+            foreach (int i in ring)
+            foreach (int j in ring.Where(j => j < i))
+                Assert.That(Vector3.Distance(after[cord.SourceIndices[i]], after[cord.SourceIndices[j]]),
+                    Is.EqualTo(Vector3.Distance(original[i], original[j])).Within(.0001f),
+                    $"Section {ring.Key}, vertices {i} and {j}");
+        }
+
+        [Test]
+        public void ManuallyMarkedDenseLoopKeepsObliqueSectionsRigidAsItLengthens()
+        {
+            const int rings = 640, sides = 6;
+            Object.DestroyImmediate(tube);
+            tube = CordPathTests.PlainLoop(rings, sides, .00108f);
+            var source = tube.vertices;
+            for (int i = 0; i < source.Length; i++)
+            {
+                var center = Quaternion.AngleAxis(360f * (i / sides) / rings, Vector3.up) * Vector3.forward * .08f;
+                source[i] = center + Quaternion.AngleAxis(15, Vector3.up) * (source[i] - center);
+            }
+            tube.vertices = source;
+            loop.GetComponent<MeshFilter>().sharedMesh = tube;
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.CordPath, Is.Empty);
+            fitter.Mark(CordLandmark.Front, Vector3.forward * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            AddNeckAndShoulders(.05f);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(Length(fit.Path), Is.GreaterThan(Length(fitter.CordPath) + .01f));
+            AssertThickness(fit, source, sides);
+        }
+
+        static float Length(IReadOnlyList<Vector3> path) =>
+            Enumerable.Range(0, path.Count).Sum(i => Vector3.Distance(path[i], path[(i + 1) % path.Count]));
+
+        static void AssertThickness(CordFitPreview fit, Vector3[] source, int sides)
+        {
+            var vertices = new Vector3[source.Length];
+            for (int i = 0; i < vertices.Length; i++) vertices[fit.SourceIndices[i]] = fit.Vertices[i];
+            float largestChange = 0;
+            for (int i = 0; i < vertices.Length; i++)
+            for (int j = i - i % sides; j < i; j++)
+                largestChange = Mathf.Max(largestChange, Mathf.Abs(Vector3.Distance(vertices[i], vertices[j])
+                    - Vector3.Distance(source[i], source[j])));
+            Assert.That(largestChange, Is.LessThanOrEqualTo(.0001f));
+        }
+
+        [Test]
+        public void SteepShoulderClearsTheCordExteriorPerpendicularToTheFace()
+        {
+            AddNeckAndShoulders(.05f);
+            var hit = new Vector3(.08f, .05f, 0);
+            var normal = new Vector3(Mathf.Sqrt(.96f), .2f, 0);
+            var points = support.vertices;
+            for (int i = 12; i < points.Length; i++)
+                points[i].y += (hit.x - points[i].x) * normal.x / normal.y;
+            support.vertices = points;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            float gap = Enumerable.Range(0, fit.Vertices.Count)
+                .Where(i => fit.SourceIndices[i] / 8 == 24)
+                .Min(i => Vector3.Dot(fit.Vertices[i] - hit, normal));
+            Assert.That(gap, Is.GreaterThanOrEqualTo(.001f));
+            Assert.That(Vector3.Dot(fit.Path[24] - hit, normal), Is.EqualTo(.00208f).Within(.0001f));
+        }
+    }
+}
