@@ -46,6 +46,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<FittingSurfaceTriangle> Triangles { get; }
         public IReadOnlyList<FittingSurfaceSelection> Selections { get; }
         public bool HasUsableSurface { get; }
+        internal Hash128 Signature { get; }
 
         /// <summary>Last selected layer along a ray from inside the avatar, in world space.</summary>
         public bool TryGetOutermostPoint(Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity) =>
@@ -88,6 +89,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal FittingSurfacePreview(List<FittingSurfaceTriangle> triangles, List<FittingSurfaceSelection> selections)
         {
+            Signature = Hash128.Compute(triangles);
             Triangles = triangles.AsReadOnly();
             Selections = selections.AsReadOnly();
             HasUsableSurface = triangles.Count != 0 && !selections.Exists(selection => selection.Problem != null);

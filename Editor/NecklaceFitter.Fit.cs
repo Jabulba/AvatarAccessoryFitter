@@ -4,6 +4,8 @@ using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
+    /// <summary>World-space fitted cord. Triangles index Vertices, with SourceIndices
+    /// mapping those vertices back to the original renderer mesh.</summary>
     public sealed class CordFitPreview
     {
         public IReadOnlyList<Vector3> Path { get; }
@@ -20,21 +22,36 @@ namespace Jabulba.AvatarAccessoryFitter
             Triangles = triangles;
             var sections = new CordSections(path, vertices);
             var fitted = new CordDrape(marks, surface).Project(path, marks, sections.Radii, RequestedClearanceMm * .001f);
-            Path = fitted;
-            Vertices = sections.Bend(fitted);
+            Path = System.Array.AsReadOnly(fitted);
+            Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
         }
     }
 
     public sealed partial class NecklaceFitter
     {
-        public CordFitPreview PreviewAutomaticFit()
+        Hash128 fitSignature;
+        CordFitPreview automaticFit;
+
+        public CordFitPreview PreviewAutomaticFit() => PreviewAutomaticFit(CaptureFittingSurface());
+
+        internal CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface)
         {
-            if (!PathConfirmed) return null;
-            var surface = CaptureFittingSurface();
-            if (!surface.HasUsableSurface) return null;
-            Vector3[] World(Vector3[] local) => local.Select(cord.transform.TransformPoint).ToArray();
-            return new CordFitPreview(World(path), World(geometry.Surface), World(landmarks), surface,
-                Enumerable.Range(0, geometry.Surface.Length).ToArray(), geometry.Triangles);
+            if (!PathConfirmed || !surface.HasUsableSurface) return null;
+            // Scene repaints reuse a fit until the actual pose or input changes.
+            var signature = surface.Signature;
+            var transform = cord.transform.localToWorldMatrix;
+            signature.Append(ref transform);
+            signature.Append(path);
+            signature.Append(landmarks);
+            signature.Append(geometry.Surface);
+            signature.Append(geometry.Triangles);
+            if (automaticFit != null && fitSignature == signature) return automaticFit;
+            Vector3[] World(Vector3[] local) => local.Select(transform.MultiplyPoint3x4).ToArray();
+            automaticFit = new CordFitPreview(World(path), World(geometry.Surface), World(landmarks), surface,
+                System.Array.AsReadOnly(Enumerable.Range(0, geometry.Surface.Length).ToArray()),
+                System.Array.AsReadOnly(geometry.Triangles));
+            fitSignature = signature;
+            return automaticFit;
         }
     }
 }

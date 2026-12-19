@@ -26,7 +26,11 @@ namespace Jabulba.AvatarAccessoryFitter
             if (GUILayout.Button("Add selected surface meshes")) AddSelectedFittingSurfaces();
 
             if (Event.current.type == EventType.Layout || displayedSurfaceChoices == null)
-                displayedSurfaceChoices = fitter.CaptureFittingSurface().Selections;
+            {
+                var surface = fitter.CaptureFittingSurface();
+                displayedSurfaceChoices = surface.Selections;
+                hasSurface = surface.HasUsableSurface;
+            }
             if (displayedSurfaceChoices.Count == 0)
                 EditorGUILayout.HelpBox("Select the fitting mesh in the Scene view or Hierarchy and add it.",
                     MessageType.Warning);
@@ -55,7 +59,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawFittingSurface()
         {
-            var triangles = fitter.CaptureFittingSurface().Triangles;
+            var preview = fitter.CaptureFittingSurface();
+            var triangles = preview.Triangles;
             if (fittingSurfaceLines.Length != triangles.Count * 6)
                 fittingSurfaceLines = new Vector3[triangles.Count * 6];
             if (triangles.Count == 0) return;
@@ -77,6 +82,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 using var drawing = new Handles.DrawingScope(new Color(.35f, 1f, .65f, .4f), Matrix4x4.identity);
                 Handles.DrawLines(fittingSurfaceLines);
+                if (showAutomaticFit) DrawAutomaticFit(preview);
             }
             finally
             {

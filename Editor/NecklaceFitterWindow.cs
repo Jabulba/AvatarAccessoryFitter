@@ -64,6 +64,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             placement = Placement.None;
             picking = false;
+            showAutomaticFit = false;
             fitter.SelectNecklace(root);
             Refresh();
         }
@@ -81,6 +82,7 @@ namespace Jabulba.AvatarAccessoryFitter
             using (new EditorGUI.DisabledScope(fitter.PathProblem != null || fitter.PathConfirmed))
                 if (GUILayout.Button("Confirm path")) fitter.ConfirmPath();
             DrawFittingSurfaceControls();
+            DrawFitControls();
             EditorGUILayout.EndScrollView();
         }
 
