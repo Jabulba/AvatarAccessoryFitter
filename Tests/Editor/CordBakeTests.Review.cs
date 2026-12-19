@@ -16,6 +16,52 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(prompted, Is.False);
         }
 
+        [Test]
+        public void AChangedSurfacePoseDuringAssignmentRollsBackWithoutApprovingTheNewFailure()
+        {
+            first.transform.localScale = Vector3.one;
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            pendant.name = "Pendant";
+            pendant.SetParent(first.transform, false);
+            pendant.localPosition = Vector3.forward * .08f;
+            pendant.localScale = Vector3.one * .004f;
+            var before = pendant.position;
+            // The selected skinned tab follows the moving pendant. At the
+            // starting pose the tab is safely below the back of the cord.
+            var shirt = new GameObject("Skinned tab").AddComponent<SkinnedMeshRenderer>();
+            var mesh = new Mesh
+            {
+                vertices = new[] { new Vector3(.002f, -.006f, -.09f),
+                    new Vector3(.002f, -.006f, -.07f), new Vector3(.003f, -.006f, -.08f) },
+                triangles = new[] { 0, 1, 2 },
+                bindposes = new[] { pendant.worldToLocalMatrix },
+                boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, 3).ToArray()
+            };
+            AssetDatabase.CreateAsset(mesh, folder + "/Tab.asset");
+            shirt.sharedMesh = mesh;
+            shirt.bones = new[] { pendant };
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Fitter.ReplaceFittingSurface(0, shirt.gameObject);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(-8);
+            var files = AssetDatabase.GetAllAssetPaths();
+            var review = Fitter.ReviewBake();
+            Assert.That(review.HardStop, Is.Null);
+            Assert.That(review.Failures, Is.Empty);
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.LastBakeError, Does.Contain("Cord clearance"));
+            Assert.That(review.Failures, Is.Empty);
+            Assert.That(pendant.position, Is.EqualTo(before));
+            var owner = first.GetComponent<MeshFilter>();
+            Assert.That(owner.sharedMesh, Is.EqualTo(source));
+            Assert.That(new SerializedObject(owner).FindProperty("m_Mesh").prefabOverride, Is.False);
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(AssetDatabase.GetAllAssetPaths().Except(files).Where(path => path.EndsWith(".asset")), Is.Empty);
+            Undo.PerformUndo();
+            Assert.That(Fitter.FrontDropMm, Is.Zero);
+        }
+
         [TestCase(-1)]
         [TestCase(1)]
         [TestCase(0)]
