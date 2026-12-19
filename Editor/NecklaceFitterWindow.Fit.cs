@@ -60,7 +60,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Handles.Label(worst.OutsidePoint, "Cord  " + worst.Label, style);
             var selected = Inspect(fit, out _);
             Handles.color = selected.Color;
-            Handles.DrawWireDisc(selected.OutsidePoint, Camera.current.transform.forward,
+            Handles.DrawWireDisc(selected.OutsidePoint, SceneView.currentDrawingSceneView.camera.transform.forward,
                 HandleUtility.GetHandleSize(selected.OutsidePoint) * .05f);
         }
 

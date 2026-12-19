@@ -170,6 +170,8 @@ namespace Jabulba.AvatarAccessoryFitter
             readonly Node root;
             readonly int[] folds;
             readonly HashSet<Vector3> boundary = new();
+            readonly HashSet<(Vector3, Vector3)> rim = new();
+            readonly byte[] vertexCones;
 
             sealed class Node
             {
@@ -214,8 +216,24 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 foreach (var edge in edges.Keys)
                 {
+                    rim.Add(edge);
                     boundary.Add(edge.Item1);
                     boundary.Add(edge.Item2);
+                }
+                // One cone per interior end of a crease. The nearest-face
+                // check below accounts for every other incident triangle.
+                vertexCones = new byte[faces.Length];
+                var seen = new HashSet<Vector3>();
+                for (int index = 0; index < folds.Length; index++)
+                {
+                    if (folds[index] == 0) continue;
+                    for (int j = 0; j < 2; j++)
+                    {
+                        int corner = (index + j) % 3;
+                        var point = faces[index / 3].Corner(corner).World;
+                        if (!boundary.Contains(point) && seen.Add(point))
+                            vertexCones[index / 3] |= (byte)(1 << corner);
+                    }
                 }
             }
 
@@ -282,12 +300,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 if ((gap.Outside - gap.Surface).Dot(face.Normal) >= 0) return false;
                 if (face.ContainsProjection(gap.Outside)) return true;
                 // A finite open sheet ends at its rim.
+                if (boundary.Contains(gap.Surface.World)) return false;
                 for (int i = 0; i < 3; i++)
                 {
                     var a = face.Corner(i);
                     var b = face.Corner((i + 1) % 3);
                     if ((b - a).Cross(gap.Outside - a).Dot(face.Normal) < 0 &&
-                        boundary.Contains(a.World) && boundary.Contains(b.World)) return false;
+                        rim.Contains((a.World, b.World))) return false;
                 }
                 return true;
             }
@@ -349,6 +368,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     overlap.Check(part, faces[i], this);
                     for (int j = 0; j < 3; j++)
                     {
+                        if ((vertexCones[i] & (1 << j)) != 0)
+                            overlap.Check(part, faces[i], this, j);
                         int adjacent = folds[3 * i + j] - 1;
                         if (adjacent >= 0) overlap.Check(part, faces[i], this, j, adjacent);
                     }
@@ -374,7 +395,13 @@ namespace Jabulba.AvatarAccessoryFitter
                     polygon[1] = part.B;
                     polygon[2] = part.C;
                     int count = Clip(polygon, 3, face.A, n * -1);
-                    if (edge >= 0)
+                    if (edge >= 0 && adjacent < 0)
+                    {
+                        var vertex = face.Corner(edge);
+                        count = Clip(polygon, count, vertex, vertex - face.Corner((edge + 1) % 3));
+                        count = Clip(polygon, count, vertex, vertex - face.Corner((edge + 2) % 3));
+                    }
+                    else if (edge >= 0)
                     {
                         // Only the wedge between the two inward normals,
                         // bounded by the actual endpoints of the crease.
