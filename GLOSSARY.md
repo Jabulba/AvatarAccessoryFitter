@@ -38,7 +38,7 @@ The avatar pose the creator chooses when fitting an accessory.
 
 **Fitting surface**
 
-The part of the avatar’s body or clothing the creator wants the accessory to follow in the **fit pose**.
+The surface the creator chooses for the accessory to follow in the **fit pose**. It can include skin, clothing or both, with the outermost selected layer taking precedence where they overlap.
 
 **Clearance**
 
