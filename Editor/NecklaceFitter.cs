@@ -61,6 +61,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void SelectNecklace(GameObject root)
         {
             Undo.ClearUndo(this);
+            if (root != necklace) surfaceChoices.Clear();
             necklace = root;
             cord = null;
             geometry = new CordGeometry();
