@@ -30,6 +30,8 @@ namespace Jabulba.AvatarAccessoryFitter
         internal Hash128 Signature;
         internal Hash128 SourceIdentity;
         internal readonly List<FittingSurfaceTriangle> Faces = new();
+        internal bool Usable => Faces.Count != 0;
+        internal bool CanRepair => Usable && ChoiceIndex < 0;
         public bool Included { get; internal set; }
         public Bounds Bounds
         {
@@ -56,15 +58,16 @@ namespace Jabulba.AvatarAccessoryFitter
         public string Problem { get; }
 
         public IReadOnlyList<string> Unresolved { get; }
-        internal readonly List<int> UnresolvedIndices;
+        readonly IReadOnlyList<(int ChoiceIndex, string Message)> issues;
+        internal int ChoiceIndexForIssue(int issue) => issues[issue].ChoiceIndex;
 
         public IReadOnlyList<FittingSurfacePiece> Pieces { get; }
 
         internal FittingSurfaceSelection(GameObject source, string label, string problem,
-            List<FittingSurfacePiece> pieces, List<string> unresolved, List<int> unresolvedIndices)
+            List<FittingSurfacePiece> pieces, List<(int ChoiceIndex, string Message)> issues)
         {
-            Unresolved = unresolved.AsReadOnly();
-            UnresolvedIndices = unresolvedIndices;
+            this.issues = issues.AsReadOnly();
+            Unresolved = issues.ConvertAll(issue => issue.Message).AsReadOnly();
             Source = source;
             Label = label;
             var renderer = source ? source.GetComponent<Renderer>() : null;
@@ -214,7 +217,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     pieces.Add(piece);
                 }
             }
-            return pieces.Exists(piece => piece.Faces.Count != 0) ? null :
+            return pieces.Exists(piece => piece.Usable) ? null :
                 "The mesh has no usable triangles. Replace it with a surface mesh or remove it.";
         }
 

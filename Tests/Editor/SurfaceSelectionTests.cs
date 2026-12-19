@@ -169,7 +169,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             var shirt = Surface("Shirt", Chest, Collar);
             Fitter.AddFittingSurface(shirt);
-            Fitter.AddFittingSurface(Surface("Body", Skin));
+            Fitter.AddFittingSurface(Surface("Body", Skin, Chest));
+            Fitter.SetSurfacePieceIncluded(1, 1, false);
             Fitter.UseOnlySurfacePiece(0, 0);
             var chestOnly = Fitter.CaptureFittingSurface();
             Assert.That(chestOnly.Triangles, Has.Count.EqualTo(2));
@@ -196,6 +197,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(repaired.HasUsableSurface, Is.True);
             Assert.That(repaired.Selections[0].Pieces[0].Included, Is.True);
             Assert.That(repaired.Selections[0].Pieces[1].Included, Is.False);
+
+            Fitter.IncludeWholeSurface(0);
+            var whole = Fitter.CaptureFittingSurface();
+            Assert.That(whole.Selections[0].Pieces.All(piece => piece.Included), Is.True);
+            Assert.That(whole.Selections[1].Pieces[1].Included, Is.False);
+            Assert.That(whole.Triangles, Has.Count.EqualTo(3));
         }
 
         [Test]
@@ -363,6 +370,31 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(reordered.HasUsableSurface, Is.True);
             Assert.That(reordered.Triangles.Single().A.z, Is.EqualTo(.06f).Within(.00001f));
             Assert.That(reordered.Selections[0].Pieces[0].Included, Is.False);
+        }
+
+        [Test]
+        public void EditingACollapsedPieceCannotDuplicateItsExclusionOrReplaceOtherChoices()
+        {
+            var shirt = SkinnedSurface(new[] { Chest, Chest + Vector3.right, Chest + Vector3.up,
+                Collar, Collar + Vector3.right, Collar + Vector3.up }, false,
+                new[] { Vector3.zero, Vector3.zero, Vector3.zero, Vector3.zero, Vector3.left, Vector3.down });
+            Fitter.AddFittingSurface(shirt.gameObject);
+            Fitter.SetSurfacePieceIncluded(0, 1, false);
+            shirt.SetBlendShapeWeight(0, 100);
+            var collapsed = Fitter.CaptureFittingSurface();
+            Assert.That(collapsed.HasUsableSurface, Is.False);
+            Assert.That(collapsed.Selections.Single().Unresolved.Single(), Does.Contain("unusable"));
+            Assert.That(collapsed.Triangles.Single().A, Is.EqualTo(Chest));
+
+            Fitter.SetSurfacePieceIncluded(0, 1, false);
+            Fitter.SetSurfacePieceIncluded(0, 1, true);
+            Fitter.UseOnlySurfacePiece(0, 1);
+            shirt.SetBlendShapeWeight(0, 0);
+            var restored = Fitter.CaptureFittingSurface();
+            Assert.That(restored.HasUsableSurface, Is.True);
+            Assert.That(restored.Selections.Single().Pieces[1].Included, Is.False);
+            Assert.That(restored.Triangles.Single().A, Is.EqualTo(Chest));
+            Assert.That(collapsed.Selections.Single().Pieces[1].Included, Is.False);
         }
     }
 }

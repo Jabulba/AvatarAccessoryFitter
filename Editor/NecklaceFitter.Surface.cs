@@ -40,9 +40,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (matches.Count != duplicates || match == null) return label + " is ambiguous.";
                 }
                 if (match.ChoiceIndex >= 0) return label + " is ambiguous.";
-                if (match.Faces.Count == 0) return label + " is unusable in this pose.";
                 match.ChoiceIndex = choiceIndex;
-                return null;
+                return match.Usable ? null : label + " is unusable in this pose.";
             }
         }
 
@@ -70,18 +69,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 var pieces = new List<FittingSurfacePiece>();
                 capture ??= new FittingSurfaceCapture();
                 string problem = capture.Append(source, pieces);
-                var unresolved = new List<string>();
-                var indices = new List<int>();
+                var issues = new List<(int ChoiceIndex, string Message)>();
                 for (int i = 0; i < overrides.Count; i++)
                 {
                     string failure = overrides[i].Resolve(pieces, i, !includeByDefault, source && problem != null);
-                    if (failure == null) continue;
-                    unresolved.Add(failure);
-                    indices.Add(i);
+                    if (failure != null) issues.Add((i, failure));
                 }
                 foreach (var piece in pieces) piece.Included = piece.ChoiceIndex < 0 ? includeByDefault : !includeByDefault;
                 return new FittingSurfaceSelection(source, source ? source.name : label, problem,
-                    pieces, unresolved, indices);
+                    pieces, issues);
             }
         }
 
@@ -106,7 +102,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var choice = surfaceChoices[surfaceIndex];
             var pieces = choice.Capture().Pieces;
             var piece = pieces[pieceIndex];
-            if (piece.Included == included) return;
+            if (!piece.Usable || piece.Included == included) return;
             RecordSurfaceEdit(included ? "Include surface piece" : "Exclude surface piece");
             if (included == choice.includeByDefault) choice.overrides.RemoveAt(piece.ChoiceIndex);
             else choice.overrides.Add(new SurfacePieceChoice(pieces, pieceIndex));
@@ -116,7 +112,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var choice = surfaceChoices[surfaceIndex];
             var selection = choice.Capture();
-            if (selection.Unresolved.Count != 0) return;
+            if (selection.Unresolved.Count != 0 || !selection.Pieces[pieceIndex].Usable) return;
             RecordSurfaceEdit("Use only this surface piece");
             choice.includeByDefault = false;
             choice.overrides.Clear();
@@ -137,9 +133,9 @@ namespace Jabulba.AvatarAccessoryFitter
             var choice = surfaceChoices[surfaceIndex];
             var selection = choice.Capture();
             var piece = selection.Pieces[pieceIndex];
-            if (piece.ChoiceIndex >= 0 || piece.Faces.Count == 0) return;
+            if (!piece.CanRepair) return;
             RecordSurfaceEdit("Repair surface piece");
-            choice.overrides[selection.UnresolvedIndices[unresolvedIndex]] =
+            choice.overrides[selection.ChoiceIndexForIssue(unresolvedIndex)] =
                 new SurfacePieceChoice(selection.Pieces, pieceIndex);
         }
 
@@ -148,7 +144,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var choice = surfaceChoices[surfaceIndex];
             var selection = choice.Capture();
             RecordSurfaceEdit("Remove unresolved surface piece");
-            choice.overrides.RemoveAt(selection.UnresolvedIndices[unresolvedIndex]);
+            choice.overrides.RemoveAt(selection.ChoiceIndexForIssue(unresolvedIndex));
         }
 
         public void RemoveFittingSurface(int index)

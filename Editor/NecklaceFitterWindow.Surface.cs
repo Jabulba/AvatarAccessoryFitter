@@ -66,7 +66,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 MessageType.Error);
             using var row = new EditorGUILayout.HorizontalScope();
             var available = Enumerable.Range(0, selection.Pieces.Count)
-                .Where(j => selection.Pieces[j].ChoiceIndex < 0 && selection.Pieces[j].Faces.Count > 0).ToArray();
+                .Where(j => selection.Pieces[j].CanRepair).ToArray();
             if (available.Length > 0)
             {
                 var labels = available.Select(j => $"Piece {j + 1}").Prepend("Repair with…").ToArray();
@@ -109,7 +109,9 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 using var row = new EditorGUILayout.HorizontalScope();
                 var piece = selection.Pieces[j];
-                bool include = EditorGUILayout.ToggleLeft($"Piece {j + 1}", piece.Included);
+                using var disabled = new EditorGUI.DisabledScope(!piece.Usable);
+                string label = $"Piece {j + 1}" + (piece.Usable ? "" : " (unusable)");
+                bool include = EditorGUILayout.ToggleLeft(label, piece.Included);
                 if (include != piece.Included)
                 {
                     fitter.SetSurfacePieceIncluded(index, j, include);
@@ -140,6 +142,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     if (selected.Source != inspectedSurface || inspectedPiece >= selected.Pieces.Count) continue;
                     var piece = selected.Pieces[inspectedPiece];
+                    if (!piece.Usable) continue;
                     var bounds = piece.Bounds;
                     using var locating = new Handles.DrawingScope(Color.yellow, Matrix4x4.identity);
                     Handles.DrawWireCube(bounds.center, bounds.size);
