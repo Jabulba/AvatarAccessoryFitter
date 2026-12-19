@@ -18,26 +18,46 @@ namespace Jabulba.AvatarAccessoryFitter
         internal readonly List<Edge> Cord = new();
         internal readonly List<Edge> Surface = new();
 
-        internal CordClearanceSection(CordFitPreview fit, FittingSurfacePreview surface, int index, float radius, bool minimum)
+        internal CordClearanceSection(CordFitPreview fit, FittingSurfacePreview surface, int index, float radius, bool minimum, int[] rim)
         {
             Index = index;
             int count = fit.Path.Count;
             var center = fit.Path[index];
-            var previous = fit.Path[(index + count - 1) % count];
-            var next = fit.Path[(index + 1) % count];
-            var tangent = ((center - previous).normalized + (next - center).normalized).normalized;
-            if (tangent == Vector3.zero) tangent = (next - center).normalized;
+            Vector3 tangent;
+            if (rim != null)
+            {
+                // Inspect the actual transported polygon. A plane cut can
+                // miss half the rim through rounding or an oblique end.
+                Vector3 area = Vector3.zero;
+                for (int i = 0; i < rim.Length; i++)
+                {
+                    var a = fit.Vertices[rim[i]];
+                    var b = fit.Vertices[rim[(i + 1) % rim.Length]];
+                    area += Vector3.Cross((a - center) * 1000, (b - center) * 1000);
+                    if (!minimum) Cord.Add(new Edge(a, b, Vector3.zero));
+                }
+                tangent = area.normalized;
+            }
+            else
+            {
+                var previous = fit.Path[(index + count - 1) % count];
+                var next = fit.Path[(index + 1) % count];
+                tangent = ((center - previous).normalized + (next - center).normalized).normalized;
+                if (tangent == Vector3.zero) tangent = (next - center).normalized;
+            }
             if (tangent == Vector3.zero) tangent = Vector3.right;
             Origin = minimum ? fit.Clearance.OutsidePoint : center;
             Normal = minimum ? ThroughWitness(tangent, fit.Clearance) : tangent;
 
-            // An infinite plane may also cut the far side of the loop. Keep
-            // the cord outline local to the inspected center or witness.
-            float extent = Mathf.Max(4 * radius, .002f);
-            for (int i = 0; i < fit.Triangles.Count; i += 3)
-                Cut(fit.Vertices[fit.Triangles[i]], fit.Vertices[fit.Triangles[i + 1]],
-                    fit.Vertices[fit.Triangles[i + 2]], Vector3.zero, Cord);
-            Cord.RemoveAll(edge => ((edge.Start + edge.End) * .5f - Origin).sqrMagnitude > extent * extent);
+            if (Cord.Count == 0)
+            {
+                // An infinite plane may also cut the far side of the loop.
+                float extent = Mathf.Max(4 * radius, .002f);
+                for (int i = 0; i < fit.Triangles.Count; i += 3)
+                    Cut(fit.Vertices[fit.Triangles[i]], fit.Vertices[fit.Triangles[i + 1]],
+                        fit.Vertices[fit.Triangles[i + 2]], Vector3.zero, Cord);
+                Cord.RemoveAll(edge => ((edge.Start + edge.End) * .5f - Origin).sqrMagnitude > extent * extent);
+            }
 
             var exposed = fit.ExposedTriangles;
             if (minimum) Reading = fit.Clearance;

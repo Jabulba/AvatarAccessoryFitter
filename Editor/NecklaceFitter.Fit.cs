@@ -47,7 +47,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (section == inspectedIndex) return inspectedSection;
             bool minimum = section == -1;
             int index = minimum ? NearestSection(Clearance.OutsidePoint) : section;
-            inspectedSection = new CordClearanceSection(this, fittingSurface, index, sections.Radii[index], minimum);
+            inspectedSection = new CordClearanceSection(this, fittingSurface, index, sections.Radii[index], minimum, sections.Rim(index));
             inspectedIndex = section;
             return inspectedSection;
         }
@@ -199,7 +199,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var sourcePath = World(path);
             var centers = geometry.SectionCentersByVertex.Length > 0
                 ? geometry.SectionCentersByVertex : CordTrace.ManualSectionCenters(tube, path);
-            var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers), OpenCord);
+            var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers), geometry);
             var marks = World(landmarks);
             if (OpenCord) PrepareOpenMarks(sourcePath, marks);
             var fitted = new CordDrape(marks, surface).Project(sourcePath, sections.Radii, requestedClearanceMm * .001f,

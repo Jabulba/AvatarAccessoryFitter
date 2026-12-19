@@ -74,6 +74,48 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void BothTiltedRimsUseTheirOwnPlaneAndPolygonForClearance()
+        {
+            tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            barrel.name = "Clasp";
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .08f;
+            barrel.transform.localScale = new Vector3(.024f, .005f, .005f);
+            const float rearWall = -.09f;
+            seam.vertices = new[]
+            {
+                new Vector3(-.2f, -.1f, rearWall), new Vector3(0, .1f, rearWall), new Vector3(.2f, -.1f, rearWall),
+                new Vector3(.06f, .05f, -.03f), new Vector3(.06f, .05f, .03f), new Vector3(.12f, .05f, 0)
+            };
+            seam.triangles = new[] { 0, 1, 2, 3, 4, 5 };
+            var review = window.Workflow;
+            review.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            review.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+            window.SetAutomaticFitVisible(true);
+            var fit = review.PreviewAutomaticFit();
+            var source = tube.vertices;
+            Assert.That(Mathf.Abs(fit.Path[0].y - fit.Path[^1].y), Is.GreaterThan(.0001f));
+            foreach (int end in new[] { 0, fit.Path.Count - 1 })
+            {
+                var start = review.CordPath[end];
+                var rim = fit.Vertices.Where((p, i) => Vector3.Distance(source[fit.SourceIndices[i]], start) < .002f).ToArray();
+                Assert.That(rim.Length, Is.EqualTo(8));
+                var normal = Vector3.Cross((rim[2] - rim[0]) * 1000, (rim[4] - rim[0]) * 1000).normalized;
+                Assert.That(normal.magnitude, Is.EqualTo(1).Within(.0001f));
+                window.SelectAutomaticFitSection(end);
+                var edges = window.VisibleSurfaceCut.ToArray();
+                Assert.That(edges, Is.Not.Empty);
+                var drift = edges.SelectMany(edge => new[] { edge.Start, edge.End })
+                    .Max(p => Mathf.Abs(Vector3.Dot(p - rim[0], normal)));
+                Assert.That(drift, Is.LessThan(.0001f), $"Section {end} leaves the rim plane by {drift * 1000} mm");
+                var expected = (rearWall - rim.Max(p => p.z)) * 1000;
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(expected).Within(.0001));
+            }
+        }
+
+        [Test]
         public void ASeamInsideOneClaspFaceShowsTheInheritedOrOverriddenShortfall()
         {
             var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
