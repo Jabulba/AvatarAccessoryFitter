@@ -96,6 +96,38 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void APlainCordHistoryCapturesThePendantBeforeItsFirstRigidBake()
+        {
+            var plain = Bake();
+            Assert.That(plain, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(Fitter.OriginalSetup.Pendant, Is.Null);
+            // Like a pre-rigid fit, this history has no saved external placements.
+            var control = new GameObject("Pendant").transform;
+            control.SetParent(first.transform, false);
+            control.position = Fitter.Landmark(CordLandmark.Front).Value;
+            var swing = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            swing.name = "Swing";
+            swing.SetParent(control, false);
+            swing.localScale = Vector3.one * .006f;
+            swing.localPosition = Vector3.up * -.003f;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var start = swing.position;
+            var local = control.localPosition;
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            foreach (float drop in new[] { 12f, 18f })
+            {
+                Fitter.SetFrontDrop(drop);
+                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                Assert.That(Vector3.Distance(swing.position, start - Vector3.up * (drop * .001f)), Is.LessThan(.00005f));
+            }
+            Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(source));
+            Assert.That(Fitter.OriginalSetup.Pendant.LocalPosition, Is.EqualTo(local));
+            Assert.That(Fitter.OriginalSetup.Pivot.LocalPosition, Is.EqualTo(swing.localPosition));
+            Assert.That(Fitter.FitVersions.First().Mesh, Is.EqualTo(plain.Mesh));
+        }
+
+        [Test]
         public void ASeparateClaspThatWouldShearWarnsBeforeChangingTheInstance()
         {
             first.transform.localScale = new Vector3(1, .3f, 1);

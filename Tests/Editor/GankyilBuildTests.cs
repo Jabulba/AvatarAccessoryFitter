@@ -128,10 +128,16 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 string label = root.name + "/" + AnimationUtility.CalculateTransformPath(component.transform, root.transform)
                     + "/" + component.GetType().FullName;
                 if (component.GetType().Name != "VRCPhysBone") return label;
-                using var driver = new SerializedObject(component);
-                return label + "/" + driver.FindProperty("maxAngleX").floatValue
-                    + "/" + driver.FindProperty("limitRotation").vector3Value.ToString("F6")
-                    + "/" + (driver.FindProperty("rootTransform").objectReferenceValue == component.transform);
+                // The build opens a fresh scene. Object IDs change, so compare
+                // serialized PhysBone settings with references resolved by path.
+                var settings = System.Text.RegularExpressions.Regex.Replace(JsonUtility.ToJson(component),
+                    @"""instanceID"":(-?\d+)", match =>
+                    {
+                        var reference = EditorUtility.InstanceIDToObject(int.Parse(match.Groups[1].Value));
+                        return reference is Transform node ? AnimationUtility.CalculateTransformPath(node, root.transform)
+                            : reference ? AssetDatabase.GetAssetPath(reference) : "None";
+                    });
+                return label + "/" + settings;
             }).ToArray();
     }
 }

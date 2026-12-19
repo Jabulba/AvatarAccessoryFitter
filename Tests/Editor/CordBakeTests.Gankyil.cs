@@ -104,6 +104,32 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             CheckPosition(swing.position, start);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AnIgnoredIslandOrChildOnTheSwingMustBeSeparatedBeforeConfirmation(bool island)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");
+            if (!asset) Assert.Ignore("Install the split Gankyil PC fixture.");
+            var chosen = (GameObject)PrefabUtility.InstantiatePrefab(SwingPrefab(asset, "PC", false));
+            var swing = chosen.GetComponentInChildren<MeshFilter>().transform;
+            if (!island)
+            {
+                var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                detail.name = "Ignore";
+                detail.transform.SetParent(swing, false);
+            }
+            window.Select(chosen);
+            if (island)
+            {
+                var index = Fitter.Pieces.ToList().FindLastIndex(piece => piece.Renderer.transform == swing);
+                Fitter.SelectPiece(index);
+                Fitter.AssignRole(PieceRole.Ignore);
+            }
+            Assert.That(Fitter.ConfirmPath(), Is.False);
+            Assert.That(Fitter.PathProblem, Does.Contain("Ignore").And.Contain("Separate"));
+            Assert.That(Fitter.PreviewEditedFit(), Is.Null);
+        }
+
         [Test]
         public void AHiddenDetailBesideTheSwingStaysFixedWhenThePivotFollowsTheDrop()
         {
