@@ -229,7 +229,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             foreach (float angle in new[] { -12f, 0f, 12f })
             {
                 var rotation = Quaternion.AngleAxis(angle, Vector3.forward);
-                CheckThreading(fit, Matrix4x4.Rotate(Quaternion.Inverse(rotation)) * target.inverse);
+                CheckThreading(fit, local, Matrix4x4.Rotate(Quaternion.Inverse(rotation)) * target.inverse, angle);
                 for (int i = 0; i < fit.Pendant.SourceIndices.Count; i++)
                 {
                     var point = rotation * local[fit.Pendant.SourceIndices[i]];
@@ -242,28 +242,49 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             if (asset) Assert.That(EditorJsonUtility.ToJson(driver), Is.EqualTo(settings));
         }
 
-        static void CheckThreading(CordFitPreview fit, Matrix4x4 toLoop)
+        static void CheckThreading(CordFitPreview fit, Vector3[] local, Matrix4x4 toLoop, float angle)
         {
-            // In the shipped meshes the loop is under 1.6 mm wide along
-            // the cord and the inner wall clears a 2.65 mm radius. Slice
-            // the actual triangles at its center and both sides during swing.
-            var cord = fit.Vertices.Select(toLoop.MultiplyPoint3x4).ToArray();
-            foreach (float x in new[] { -.0008f, 0f, .0008f })
+            // Test the actual faceted inner wall. At the outer edge of
+            // the loop the aperture is wider than at the center.
+            var cord = fit.Vertices.Select(p => toLoop.MultiplyPoint3x4(p) * 1000).ToArray();
+            var pendant = fit.Pendant.SourceIndices.Select(i => local[i] * 1000).ToArray();
+            int crossings = 0;
+            for (int i = 0; i < fit.Triangles.Count; i += 3)
             {
-                int crossings = 0;
-                for (int face = 0; face < fit.Triangles.Count; face += 3)
-                for (int i = 0; i < 3; i++)
+                var a = cord[fit.Triangles[i]];
+                var b = cord[fit.Triangles[i + 1]];
+                var c = cord[fit.Triangles[i + 2]];
+                if (a.sqrMagnitude > 100 && b.sqrMagnitude > 100 && c.sqrMagnitude > 100) continue;
+                // A cross-section of the cord must pass through the eye.
+                if ((a.x < 0) != (b.x < 0))
                 {
-                    var a = cord[fit.Triangles[face + i]];
-                    var b = cord[fit.Triangles[face + (i + 1) % 3]];
-                    if ((a.x < x) == (b.x < x)) continue;
-                    var cut = Vector3.Lerp(a, b, (x - a.x) / (b.x - a.x));
-                    if (cut.sqrMagnitude > .01f * .01f) continue;
-                    crossings++;
-                    Assert.That(new Vector2(cut.y, cut.z).magnitude, Is.LessThan(.00265f));
+                    var cut = Vector3.Lerp(a, b, -a.x / (b.x - a.x));
+                    if (cut.magnitude < 2.65f) crossings++;
                 }
-                Assert.That(crossings, Is.Positive, "Cord must pass through the hanging loop.");
+                for (int j = 0; j < fit.Pendant.Triangles.Count; j += 3)
+                {
+                    var p = pendant[fit.Pendant.Triangles[j]];
+                    var q = pendant[fit.Pendant.Triangles[j + 1]];
+                    var r = pendant[fit.Pendant.Triangles[j + 2]];
+                    if (p.sqrMagnitude > 100 && q.sqrMagnitude > 100 && r.sqrMagnitude > 100) continue;
+                    if (Crosses(a, b, p, q, r) || Crosses(b, c, p, q, r) || Crosses(c, a, p, q, r)
+                        || Crosses(p, q, a, b, c) || Crosses(q, r, a, b, c) || Crosses(r, p, a, b, c))
+                        Assert.Fail($"Cord face {i / 3} intersects pendant face {j / 3} at {angle} degrees.");
+                }
             }
+            Assert.That(crossings, Is.Positive, "Cord must pass through the hanging loop.");
+        }
+
+        static bool Crosses(Vector3 a, Vector3 b, Vector3 p, Vector3 q, Vector3 r)
+        {
+            var n = Vector3.Cross(q - p, r - p);
+            float from = Vector3.Dot(a - p, n);
+            float to = Vector3.Dot(b - p, n);
+            if (from * to > 0 || from == to) return false;
+            var hit = Vector3.Lerp(a, b, from / (from - to));
+            return Vector3.Dot(Vector3.Cross(q - p, hit - p), n) >= 0 &&
+                Vector3.Dot(Vector3.Cross(r - q, hit - q), n) >= 0 &&
+                Vector3.Dot(Vector3.Cross(p - r, hit - r), n) >= 0;
         }
     }
 }
