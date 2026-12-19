@@ -70,17 +70,20 @@ namespace Jabulba.AvatarAccessoryFitter
             if (barrel == null) return;
             var pivot = barrel.Renderer.transform.TransformPoint(barrel.Bounds.center);
             var move = OpenCord && ConnectsCordEnds(barrel)
-                ? CarryEnds(source, fitted) : AlongCord(pivot, source, fitted);
+                ? CarryEnds(source, fitted, preview.LandmarkSection(CordLandmark.Front)) : AlongCord(pivot, source, fitted);
             preview.Clasp = new RigidFitPreview(new[] { barrel }, move, surface, RequestedClaspClearanceMm);
         }
 
-        static Matrix4x4 CarryEnds(Vector3[] source, Vector3[] fitted)
+        static Matrix4x4 CarryEnds(Vector3[] source, Vector3[] fitted, int front)
         {
             // The two rims are constrained to the fastener. Read the
             // change in axis from the first free section on either side.
             var turn = Quaternion.FromToRotation(source[^2] - source[1], fitted[^2] - fitted[1]);
-            var start = (source[0] + source[^1]) * .5f;
-            var target = (fitted[0] + fitted[^1]) * .5f;
+            // A front mark on a rim is itself the placement anchor.
+            // Turn the rigid clasp about that rim instead of its midpoint.
+            bool markedRim = front == 0 || front == source.Length - 1;
+            var start = markedRim ? source[front] : (source[0] + source[^1]) * .5f;
+            var target = markedRim ? fitted[front] : (fitted[0] + fitted[^1]) * .5f;
             var move = Matrix4x4.TRS(target - turn * start, turn, Vector3.one);
             fitted[0] = move.MultiplyPoint3x4(source[0]);
             fitted[^1] = move.MultiplyPoint3x4(source[^1]);

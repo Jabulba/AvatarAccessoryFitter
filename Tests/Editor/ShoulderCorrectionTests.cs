@@ -40,6 +40,251 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void WideningAPlainULeavesTheBottomRoundedAndPreservesEachRing()
+        {
+            window.RequestFrontDrop(20);
+            var fitter = window.Workflow;
+            var start = fitter.PreviewAutomaticFit();
+            var grip = start.WidthHandle.Value;
+            window.BeginFrontDrag(FrontHandle.Width);
+            window.UpdateFrontDrag(8);
+            var live = window.FrontDragPreview;
+            Assert.That(Vector3.Distance(live.WidthHandle.Value, grip + Vector3.right * .008f), Is.LessThan(.00001f));
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(start.Vertices));
+            window.EndFrontDrag();
+            Assert.That(window.FrontDragPreview, Is.Null);
+            var fit = fitter.PreviewEditedFit();
+            Assert.That(fit.WidthHandle, Is.EqualTo(live.WidthHandle));
+            Assert.That(fit.Vertices, Is.EqualTo(live.Vertices));
+            Assert.That(fit.Front, Is.EqualTo(start.Front));
+            foreach (int i in new[] { 12, 84 })
+            {
+                // At 70% or more of the way out, the U rises about half
+                // the 20 mm drop and stays well below a straight V.
+                Assert.That(Mathf.Abs(fit.Path[i].x), Is.GreaterThan(.056f));
+                Assert.That(fit.Path[i].y - fit.Front.y, Is.InRange(.009f, .011f));
+            }
+            var original = tube.vertices;
+            var bySource = fit.SourceIndices.Select((index, i) => (index, i))
+                .ToDictionary(item => item.index, item => fit.Vertices[item.i]);
+            for (int ring = 0; ring < 96; ring++)
+            for (int a = ring * 8; a < ring * 8 + 8; a++)
+            for (int b = ring * 8; b < a; b++)
+                Assert.That(Vector3.Distance(bySource[a], bySource[b]),
+                    Is.EqualTo(Vector3.Distance(original[a], original[b])).Within(.0001));
+        }
+
+        [Test]
+        public void WideningKeepsTheMarkedFrontRimAtItsLockedDropOverAnUnevenShoulder()
+        {
+            var fitter = window.Workflow;
+            tube.triangles = tube.triangles.Where((_, i) => i / 48 >= 2 && i / 48 < 94).ToArray();
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(necklace.transform, false);
+            clasp.transform.localPosition = Vector3.forward * .08f;
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            patch.vertices = new[] { new Vector3(.05f, .055f, -.04f), new Vector3(.05f, .055f, .04f), new Vector3(.13f, .055f, 0) };
+            fitter.SelectNecklace(necklace);
+            var marked = fitter.CordPath[0];
+            fitter.Mark(CordLandmark.Front, marked);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            fitter.SetFrontDrop(20);
+            var start = fitter.PreviewEditedFit();
+            Assert.That(Vector3.Distance(start.Front, marked + Vector3.down * .020f), Is.LessThan(.0001f));
+            window.BeginFrontDrag(FrontHandle.Width);
+            window.UpdateFrontDrag(8);
+            window.EndFrontDrag();
+            var fit = fitter.PreviewEditedFit();
+            Assert.That(Vector3.Distance(fit.Front, marked + Vector3.down * .020f), Is.LessThan(.0001f));
+            foreach (int rim in new[] { 0, fit.Path.Count - 1 })
+                Assert.That(Vector3.Distance(fit.Clasp.Displacement.MultiplyPoint3x4(fitter.CordPath[rim]),
+                    fit.Path[rim]), Is.LessThan(.0001f));
+        }
+
+        [Test]
+        public void WideningLiftsBothRightSpansBesideAnOffCenterFrontClasp()
+        {
+            var fitter = window.Workflow;
+            var center = fitter.CordPath[12];
+            tube.triangles = tube.triangles.Where((_, i) => i / 48 < 10 || i / 48 >= 14).ToArray();
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(necklace.transform, false);
+            clasp.transform.localPosition = center;
+            clasp.transform.localRotation = Quaternion.AngleAxis(45, Vector3.up);
+            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            fitter.SelectNecklace(necklace);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var before = fitter.PreviewAutomaticFit();
+            Assert.That(before.OpenCord, Is.True);
+            Assert.That(before.WidthHandle.Value.x, Is.GreaterThan(0));
+            window.BeginFrontDrag(FrontHandle.Width);
+            window.UpdateFrontDrag(8);
+            window.EndFrontDrag();
+            var after = fitter.PreviewEditedFit();
+            foreach (int i in new[] { 3, before.Path.Count - 4 })
+                Assert.That(after.Path[i].x, Is.GreaterThan(before.Path[i].x + .001f));
+            Assert.That(Vector3.Distance(after.Path[0], after.Path[^1]),
+                Is.EqualTo(Vector3.Distance(before.Path[0], before.Path[^1])).Within(.0001));
+            Assert.That(after.Front, Is.EqualTo(before.Front));
+        }
+
+        [Test]
+        public void AShortOpeningBetweenTwoFinsBeatsALargerChangeOfDrop()
+        {
+            var fitter = window.Workflow;
+            var front = fitter.PreviewEditedFit().Front;
+            var lip = front + Vector3.forward * .0013f;
+            Vector3 Edge(float mm) => lip + Vector3.down * (.001f * mm);
+            var depth = Vector3.forward * .01f;
+            patch.vertices = new[]
+            {
+                Edge(40), Edge(13.5f), Edge(13.5f) + depth, Edge(40) + depth,
+                Edge(9.5f), Edge(-15), Edge(-15) + depth, Edge(9.5f) + depth
+            };
+            patch.triangles = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
+            // A 4 mm opening, offset 1.3 mm in front of the path, clears
+            // the 1.08 mm tube at the middle but not near either edge.
+            fitter.SetFrontDrop(11.5f);
+            Assert.That(fitter.PreviewEditedFit().Clearance.Passes, Is.True);
+            fitter.SetFrontDrop(0);
+            window.RequestFrontDrop(20);
+            var fit = window.ProposedPlacement;
+            Assert.That(fit, Is.Not.Null);
+            Assert.That(fit.Clearance.Passes, Is.True);
+            Assert.That(fit.LockHorizontalPosition, Is.True);
+            Assert.That((front.y - fit.Front.y) * 1000, Is.InRange(11.5f, 12.1f));
+        }
+
+        [Test]
+        public void AFinAndShelfRequireBothASideStepAndASmallerDrop()
+        {
+            var fitter = window.Workflow;
+            fitter.SetLockHorizontalPosition(false);
+            var front = fitter.PreviewEditedFit().Front;
+            var y = Vector3.up;
+            var z = Vector3.forward * .001f;
+            float shelf = front.y - .0195f;
+            patch.vertices = new[]
+            {
+                front - y - z, front + y - z, front + y + z, front - y + z,
+                new Vector3(-1, shelf, -1), new Vector3(-1, shelf, 1),
+                new Vector3(1, shelf, 1), new Vector3(1, shelf, -1)
+            };
+            patch.triangles = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
+            window.RequestFrontDrop(20);
+            var proposal = window.ProposedPlacement;
+            Assert.That(proposal, Is.Not.Null);
+            Assert.That(proposal.Clearance.Passes, Is.True);
+            Assert.That(proposal.Front.y, Is.EqualTo(front.y - .01742f).Within(.0001));
+            Assert.That(Mathf.Abs(proposal.HorizontalShiftMm), Is.InRange(1, 35));
+            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
+        }
+
+        [Test]
+        public void AVerticalFinRequiresExplicitConsentToUnlockTheBlockedFront()
+        {
+            var fitter = window.Workflow;
+            var front = fitter.PreviewEditedFit().Front;
+            var y = Vector3.up;
+            var z = Vector3.forward * .001f;
+            patch.vertices = new[] { front - y - z, front + y - z, front + y + z, front - y + z };
+            patch.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            window.RequestFrontDrop(20);
+            Assert.That(window.RequestedPlacement.Clearance.Passes, Is.False);
+            var proposal = window.ProposedPlacement;
+            Assert.That(proposal, Is.Not.Null);
+            Assert.That(proposal.LockHorizontalPosition, Is.False);
+            Assert.That(proposal.Clearance.Passes, Is.True);
+            Assert.That(proposal.Front.y, Is.EqualTo(front.y - .02f).Within(.00001));
+            Assert.That(window.PlacementExplanation, Does.Contain("unlock").IgnoreCase);
+            Assert.That(fitter.LockHorizontalPosition, Is.True);
+            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
+            window.AcceptPlacement();
+            Assert.That(fitter.LockHorizontalPosition, Is.False);
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(proposal.Vertices));
+            Undo.PerformUndo();
+            Assert.That(fitter.LockHorizontalPosition, Is.True);
+            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
+            Assert.That(fitter.FrontDropMm, Is.Zero);
+        }
+
+        [Test]
+        public void ALocalShelfChangesDropWhileLockedAndOffersASideStepWhenUnlocked()
+        {
+            var fitter = window.Workflow;
+            var front = fitter.PreviewEditedFit().Front;
+            var ledge = front + Vector3.down * .0195f;
+            var x = Vector3.right * .001f;
+            var z = Vector3.forward * .001f;
+            patch.vertices = new[] { ledge - x - z, ledge - x + z, ledge + x + z, ledge + x - z };
+            patch.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            window.RequestFrontDrop(20);
+            var locked = window.ProposedPlacement;
+            Assert.That(locked.Front.x, Is.EqualTo(front.x).Within(.00001));
+            Assert.That(locked.Front.y, Is.EqualTo(front.y - .01742f).Within(.00001));
+            Assert.That(locked.Clearance.Passes, Is.True);
+            fitter.SetLockHorizontalPosition(false);
+            window.AcceptPlacement();
+            Assert.That(window.ProposedPlacement, Is.Null);
+            Assert.That(fitter.FrontDropMm, Is.Zero, "The lock change invalidated the proposal.");
+            window.RequestFrontDrop(20);
+            var side = window.ProposedPlacement;
+            Assert.That(side.Front.y, Is.EqualTo(front.y - .02f).Within(.00001));
+            Assert.That(Mathf.Abs(side.HorizontalShiftMm), Is.GreaterThan(1));
+            Assert.That(side.Clearance.Passes, Is.True);
+            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(front));
+            window.AcceptPlacement();
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(side.Vertices));
+            Undo.PerformUndo();
+            Assert.That(fitter.FrontDropMm, Is.Zero);
+            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
+            Assert.That(fitter.LockHorizontalPosition, Is.False);
+        }
+
+        [Test]
+        public void DropFollowsTheMarkedFrontAndLateralDragRequiresUnlocking()
+        {
+            var fitter = window.Workflow;
+            var marked = fitter.CordPath[2];
+            fitter.Mark(CordLandmark.Front, marked);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(Mathf.Abs(marked.x), Is.GreaterThan(.005f));
+            window.BeginFrontDrag(FrontHandle.Drop);
+            window.UpdateFrontDrag(10);
+            window.UpdateFrontDrag(20);
+            window.EndFrontDrag();
+            var dropped = fitter.PreviewEditedFit();
+            Assert.That(dropped.LockHorizontalPosition, Is.True);
+            Assert.That(Vector3.Distance(dropped.Front, marked + Vector3.down * .02f), Is.LessThan(.00001f));
+            fitter.SetHorizontalShift(6);
+            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(dropped.Front));
+            fitter.SetLockHorizontalPosition(false);
+            window.BeginFrontDrag(FrontHandle.Horizontal);
+            window.UpdateFrontDrag(6);
+            window.EndFrontDrag();
+            var shifted = fitter.PreviewEditedFit();
+            Assert.That(shifted.LockHorizontalPosition, Is.False);
+            Assert.That(shifted.Front.x - marked.x, Is.EqualTo(.006f).Within(.00001));
+            Assert.That(shifted.HorizontalShiftMm, Is.EqualTo(6).Within(.001));
+            fitter.SetLockHorizontalPosition(true);
+            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(shifted.Front));
+            Undo.PerformUndo();
+            Undo.PerformUndo();
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(dropped.Vertices));
+            Undo.PerformUndo();
+            Undo.PerformUndo();
+            Assert.That(fitter.FrontDropMm, Is.Zero);
+        }
+
+        [Test]
         public void SpreadSurvivesDraggingAcrossZeroUntilResetAndStopsAtTheAvailableSpan()
         {
             var shoulder = CordLandmark.RightShoulder;

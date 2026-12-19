@@ -15,7 +15,27 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeField] bool overridePendantClearance;
         [SerializeField] float pendantClearanceMm;
-        [SerializeField] float frontDropMm;
+        [SerializeField] float frontDropMm, horizontalShiftMm;
+        [SerializeField] bool horizontalUnlocked;
+
+        public bool LockHorizontalPosition => !horizontalUnlocked;
+        public float HorizontalShiftMm => horizontalShiftMm;
+
+        public void SetLockHorizontalPosition(bool locked)
+        {
+            if (locked == LockHorizontalPosition) return;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(this, "Lock horizontal position");
+            horizontalUnlocked = !locked;
+        }
+
+        public void SetHorizontalShift(float millimeters)
+        {
+            if (LockHorizontalPosition || !float.IsFinite(millimeters) || millimeters == horizontalShiftMm) return;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(this, "Move front sideways");
+            horizontalShiftMm = millimeters;
+        }
 
         public bool OverridePendantClearance => overridePendantClearance;
         public float? PendantClearanceOverrideMm => overridePendantClearance ? pendantClearanceMm : null;
@@ -37,9 +57,16 @@ namespace Jabulba.AvatarAccessoryFitter
         public void SetFrontDrop(float millimeters)
         {
             if (!float.IsFinite(millimeters) || millimeters == frontDropMm) return;
+            SetFrontPlacement(millimeters, horizontalShiftMm, LockHorizontalPosition);
+        }
+
+        internal void SetFrontPlacement(float dropMm, float shiftMm, bool locked)
+        {
             Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Set front drop");
-            frontDropMm = millimeters;
+            Undo.RegisterCompleteObjectUndo(this, "Set front placement");
+            frontDropMm = dropMm;
+            horizontalShiftMm = shiftMm;
+            horizontalUnlocked = !locked;
         }
 
         // A threaded section can be off center. Keep the existing shoulder

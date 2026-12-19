@@ -46,6 +46,16 @@ Check the front, side and back in the Scene view. On a plain cord, the rounded f
 
 At support, the cord aims for the requested clearance from its exterior. The default is **+1 mm**. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview.
 
+### Shape the front
+
+Drag **Drop** at the attachment, or at the marked front of a plain cord. Positive values lower the front in 0.1 mm steps. The fitting surface sets depth. Drag **Width** sideways to widen or narrow both front spans. A width of **+8 mm** moves each side outward by 8 mm and leaves the attachment in place. Use **Compare** to check the change against the automatic drape.
+
+**Lock Horizontal Position** starts on, including for an off-center front. Turn it off to drag **Horizontal** along the shoulder axis. Check **Actual lateral shift** relative to the original front. Turn the lock on again to keep the new position.
+
+If a drop is blocked, compare the requested placement with the proposal beside it. The fitter checks each part’s minimum and the cord path. With the lock on it searches above and below the request. If that fails, **Unlock and accept placement** offers a sideways move. With the lock off, a sideways shift can retain the requested drop. When necessary, the proposal can combine a sideways shift with a change in drop. The search samples nearby placements within a shoulder span, including gaps between surface features and the previous drop. It can miss openings in complex geometry.
+
+Choose **Keep previous placement** to cancel or **Accept placement** to use the proposal. The pendant, hanging loop and pivot move together. Undo restores the previous placement. If no nearby fit clears the checks, adjust the drop or the fitting surface and try again.
+
 ### Inspect the fitted clasp
 
 Orbit the Scene view to check the front, side and back. Toggle **Path** in the clasp inspection to see the yellow fitted centerline under the barrel. **Join** follows the tube through it. **Split** marks both real ends and leaves the gap open. When the ends meet at a separate pendant, the path stays open there and passes through the clasp.
