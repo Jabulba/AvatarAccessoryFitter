@@ -4,7 +4,7 @@ Review the path through a necklace cord in the **Unity 6000.0 Editor**. This pac
 
 ## Install and open
 
-In **Window → Package Manager**, choose **Install package from disk** and select this repository’s `package.json`. In the Hierarchy, select the necklace root or the object with the cord renderer. Open **Tools → Avatar Accessory Fitter → Necklace**. The **Necklace** field switches the working selection. Each necklace keeps its own draft while the window is open.
+In **Window → Package Manager**, choose **Install package from disk** and select this repository’s `package.json`. In the Hierarchy, select the necklace root or the object with the cord renderer. Open **Tools → Avatar Accessory Fitter → Necklace**. The **Necklace** field switches the working selection. Each necklace keeps its own draft while the window is open. The root and cord renderer share that draft when they identify the same cord.
 
 ## Review a counterpart
 

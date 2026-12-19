@@ -61,7 +61,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (root && (EditorUtility.IsPersistent(root) || !root.scene.isLoaded)) return;
             placement = Placement.None;
             picking = false;
-            fitter = DraftFor(root);
+            fitter = DraftFor(ResolveNecklace(root));
             displayedSurfaceChoices = null;
             ClearCounterpartPicker();
             Refresh();

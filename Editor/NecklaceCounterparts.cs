@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -6,12 +7,14 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public sealed partial class NecklaceFitter
     {
-        internal bool HasCord
+        internal bool HasAssignedTube
         {
             get
             {
                 RefreshCord();
-                return cord && geometry.Tube;
+                return cord && geometry.Tube && tracedPiece >= 0 &&
+                    pieces[tracedPiece].Role == PieceRole.Cord &&
+                    pieces.Count(piece => piece.Role == PieceRole.Cord) == 1;
             }
         }
     }
@@ -26,15 +29,15 @@ namespace Jabulba.AvatarAccessoryFitter
             !root.transform.IsChildOf(other.transform) && !other.transform.IsChildOf(root.transform) &&
             StageUtility.GetStageHandle(root) == StageUtility.GetStageHandle(other);
 
-        internal static GameObject Find(GameObject root, Renderer cord)
+        internal static (GameObject Root, Renderer Cord) Find(GameObject root, Renderer cord)
         {
-            if (!root || !cord) return null;
+            if (!root || !cord) return default;
             var mesh = NecklaceFitter.SharedMesh(cord);
-            if (!mesh) return null;
+            if (!mesh) return default;
             var (path, platform) = VariantPath(mesh);
-            if (platform == Platform.Unspecified) return null;
+            if (platform == Platform.Unspecified) return default;
 
-            GameObject match = null;
+            (GameObject Root, Renderer Cord) match = default;
             var stage = StageUtility.GetStageHandle(root);
             foreach (var renderer in stage.FindComponentsOfType<Renderer>())
             {
@@ -45,8 +48,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (otherPlatform == Platform.Unspecified || otherPath != path) continue;
                 var candidate = CorrespondingRoot(root.transform, cord.transform, renderer.transform);
                 if (!CanPair(root, candidate)) continue;
-                if (otherPlatform == platform || match) return null;
-                match = candidate;
+                if (otherPlatform == platform || match.Root) return default;
+                match = (candidate, renderer);
             }
             return match;
         }

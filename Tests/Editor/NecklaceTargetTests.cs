@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 #endif
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
@@ -41,6 +42,109 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Object.DestroyImmediate(mobile);
                 Object.DestroyImmediate(pc);
                 AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        [Test]
+        public void AnInvalidVariantAssetDoesNotAppearAsASuggestion()
+        {
+            string folder = CreateVariantAssets(out Mesh pcMesh, out Mesh mobileMesh);
+            mobileMesh.triangles = new[] { 0, 1, 5 };
+            var pc = CreateNecklace(pcMesh);
+            var mobile = CreateNecklace(mobileMesh);
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                window.Select(pc);
+                Assert.That(window.CounterpartSuggestion, Is.Null);
+                Assert.That(window.ConfirmSuggestedCounterpart(), Is.False);
+                Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
+                Object.DestroyImmediate(mobile);
+                Object.DestroyImmediate(pc);
+                AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        [Test]
+        public void AnIgnoredCordIsIneligibleUntilTheCreatorAssignsItsRole()
+        {
+            string folder = CreateVariantAssets(out Mesh pcMesh, out Mesh mobileMesh);
+            var pc = CreateNecklace(pcMesh);
+            var mobile = CreateNecklace(mobileMesh);
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                window.Select(mobile);
+                window.Workflow.AssignRole(PieceRole.Ignore);
+                window.Select(pc);
+                Assert.That(window.CounterpartSuggestion, Is.Null);
+                Assert.That(window.ConfirmCounterpart(mobile), Is.False);
+
+                window.Select(mobile);
+                window.Workflow.AssignRole(PieceRole.Cord);
+                window.Select(pc);
+                Assert.That(window.CounterpartSuggestion, Is.SameAs(mobile));
+                Assert.That(window.ConfirmCounterpart(mobile), Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
+                Object.DestroyImmediate(mobile);
+                Object.DestroyImmediate(pc);
+                AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void TheRootAndCordSelectionsShareTheSameDraftAndLink(bool startOnCord, bool hasIntermediateParent)
+        {
+            var mesh = CordPathTests.PlainLoop();
+            var pc = CreateNecklace(mesh);
+            var mobile = CreateNecklace(mesh);
+            var third = CreateNecklace(mesh);
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            var pcCord = pc.transform.GetChild(0).gameObject;
+            var mobileCord = mobile.transform.GetChild(0).gameObject;
+            if (hasIntermediateParent)
+            {
+                var holder = new GameObject("Cord holder");
+                holder.transform.SetParent(pc.transform, false);
+                pcCord.transform.SetParent(holder.transform, false);
+            }
+            try
+            {
+                window.Select(startOnCord ? pcCord : pc);
+                var desktopScope = window.Workflow.Necklace;
+                Assert.That(window.ConfirmCounterpart(mobileCord), Is.True);
+                var path = window.Workflow.CordPath;
+                var guide = Vector3.Lerp(path[1], path[2], .5f) + Vector3.up * .0002f;
+                window.Workflow.AddGuide(guide);
+                Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
+                var edited = window.Workflow.CordPath.ToArray();
+
+                window.Select(startOnCord ? pc : pcCord);
+                Assert.That(window.Counterpart, Is.SameAs(mobile));
+                Assert.That(window.Workflow.PathConfirmed, Is.True);
+                Assert.That(window.Workflow.CordPath, Is.EqualTo(edited));
+                Assert.That(window.ConfirmCounterpart(third), Is.False);
+
+                window.Select(mobile);
+                Assert.That(window.Counterpart, Is.SameAs(desktopScope));
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
+                Object.DestroyImmediate(third);
+                Object.DestroyImmediate(mobile);
+                Object.DestroyImmediate(pc);
+                Object.DestroyImmediate(mesh);
             }
         }
 
@@ -89,7 +193,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var closedMesh = CordPathTests.PlainLoop();
             var openMesh = Object.Instantiate(closedMesh);
             // Remove two spans at the back. The clasp spans both open ends.
-            openMesh.triangles = openMesh.triangles.Where((_, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            openMesh.triangles = CordPathTests.WithoutBackSpans(openMesh);
             var desktop = CreateNecklace(closedMesh);
             var mobile = CreateNecklace(openMesh);
             var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -138,7 +242,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var mobilePath = window.Workflow.CordPath.ToArray();
 
                 window.Select(pc);
-                Assert.That(window.Workflow.PathConfirmed, Is.False);
+                Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
                 window.Workflow.AddFittingSurface(desktopSurface);
                 var path = window.Workflow.CordPath.ToArray();
                 var guide = Vector3.Lerp(path[1], path[2], .5f);
@@ -154,18 +258,54 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(mobile.transform.localScale, Is.EqualTo(mobileScale));
                 Assert.That(mobile.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(shared));
                 Assert.That(shared.vertices, Is.EqualTo(sourceVertices));
+                window.Workflow.AddGuide(Vector3.Lerp(mobilePath[3], mobilePath[4], .5f) + Vector3.up * .0002f);
+                Assert.That(window.Workflow.PathConfirmed, Is.False);
+                var mobileEdited = window.Workflow.CordPath.ToArray();
+                Assert.That(mobileEdited, Is.Not.EqualTo(mobilePath));
 
                 window.Select(pc);
-                Assert.That(window.Workflow.PathConfirmed, Is.True);
-                Assert.That(window.Workflow.CordPath, Is.EqualTo(edited));
-                Assert.That(window.Workflow.CaptureFittingSurface().Selections.Single().Source,
-                    Is.SameAs(desktopSurface));
                 Undo.PerformUndo();
-                Assert.That(window.Workflow.CordPath, Is.EqualTo(path));
-
+                CheckDesktop(edited, true, desktopSurface);
                 window.Select(mobile);
-                Assert.That(window.Workflow.PathConfirmed, Is.True);
-                Assert.That(window.Workflow.CordPath, Is.EqualTo(mobilePath));
+                CheckMobile(mobilePath, true);
+
+                Undo.PerformUndo();
+                CheckMobile(mobilePath, true);
+                window.Select(pc);
+                CheckDesktop(path, true, desktopSurface);
+
+                Undo.PerformUndo();
+                CheckDesktop(path, true, null);
+                Undo.PerformRedo();
+                CheckDesktop(path, true, desktopSurface);
+                window.Select(mobile);
+                CheckMobile(mobilePath, true);
+
+                Undo.PerformRedo();
+                CheckMobile(mobilePath, true);
+                window.Select(pc);
+                CheckDesktop(edited, true, desktopSurface);
+
+                Undo.PerformRedo();
+                CheckDesktop(edited, true, desktopSurface);
+                window.Select(mobile);
+                CheckMobile(mobileEdited, false);
+
+                void CheckDesktop(Vector3[] expectedPath, bool confirmed, GameObject surface)
+                {
+                    Assert.That(window.Workflow.CordPath, Is.EqualTo(expectedPath));
+                    Assert.That(window.Workflow.PathConfirmed, Is.EqualTo(confirmed));
+                    var choices = window.Workflow.CaptureFittingSurface().Selections;
+                    Assert.That(choices.Count, Is.EqualTo(surface ? 1 : 0));
+                    if (surface) Assert.That(choices.Single().Source, Is.SameAs(surface));
+                }
+
+                void CheckMobile(Vector3[] expectedPath, bool confirmed)
+                {
+                    Assert.That(window.Workflow.CordPath, Is.EqualTo(expectedPath));
+                    Assert.That(window.Workflow.PathConfirmed, Is.EqualTo(confirmed));
+                    Assert.That(window.Workflow.CaptureFittingSurface().Selections, Is.Empty);
+                }
             }
             finally
             {
@@ -223,10 +363,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
 #endif
 
-        [TestCase("PC", 60, 100, 100, 100, .84f, .91f, .76f)]
-        [TestCase("Mobile", 40, 70, 60, 80, 1.24f, 1.09f, 1.31f)]
-        public void AStandaloneGankyilUsesItsOwnAdjustedStartingShape(string model, int rings,
-            int width, int depth, int rise, float scaleX, float scaleY, float scaleZ)
+        // Cross-section centers measured from the original FBX rings with the
+        // three source shape deltas applied at the selected weights.
+        [TestCase("PC", 100, 100, 100, .84f, .91f, .76f, .168389f, -.213999f, .089576f, .128969f, -.091227f)]
+        [TestCase("Mobile", 70, 60, 80, 1.24f, 1.09f, 1.31f, .162389f, -.199999f, .085097f, .123916f, -.085651f)]
+        public void AStandaloneGankyilUsesItsOwnAdjustedStartingShape(string model,
+            int width, int depth, int rise, float scaleX, float scaleY, float scaleZ,
+            float backY, float backZ, float shoulderX, float shoulderY, float shoulderZ)
         {
             var asset = LoadGankyil(model);
             var root = Object.Instantiate(asset);
@@ -239,16 +382,24 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 cord.SetBlendShapeWeight(mesh.GetBlendShapeIndex("Width"), width);
                 cord.SetBlendShapeWeight(mesh.GetBlendShapeIndex("Depth"), depth);
                 cord.SetBlendShapeWeight(mesh.GetBlendShapeIndex("Rise"), rise);
-                var expectedBack = cord.transform.TransformPoint(
-                    new Vector3(0, .13839f + .0003f * rise, -.179f - .00035f * depth));
+                var ringCenters = new[]
+                {
+                    new Vector3(0, backY, backZ),
+                    new Vector3(shoulderX, shoulderY, shoulderZ),
+                    new Vector3(-shoulderX, shoulderY, shoulderZ)
+                };
 
                 window.Select(root);
                 Assert.That(window.CounterpartSuggestion, Is.Null);
                 Assert.That(window.Workflow.CordRenderer, Is.SameAs(cord));
-                Assert.That(window.Workflow.CordPath.Count, Is.EqualTo(rings), window.Workflow.PathProblem);
-                Assert.That(window.Workflow.CordPath.Min(p => Vector3.Distance(p, expectedBack)),
-                    Is.LessThan(.0001f));
                 Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
+                var preview = window.Workflow.CordPath;
+                foreach (var center in ringCenters)
+                {
+                    var expected = cord.transform.TransformPoint(center);
+                    Assert.That(DistanceToPreview(expected, preview), Is.LessThan(.0001f),
+                        $"Adjusted ring at {center:F5}");
+                }
                 Assert.That(cord.sharedMesh, Is.SameAs(mesh));
                 Assert.That(cord.GetBlendShapeWeight(mesh.GetBlendShapeIndex("Width")), Is.EqualTo(width));
                 Assert.That(cord.GetBlendShapeWeight(mesh.GetBlendShapeIndex("Depth")), Is.EqualTo(depth));
@@ -289,9 +440,16 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 window.Select(pc);
                 Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
                 var pcPath = window.Workflow.CordPath.ToArray();
-                window.Workflow.AddGuide(Vector3.Lerp(pcPath[2], pcPath[3], .5f));
-                Assert.That(window.Workflow.CordPath, Is.Not.EqualTo(pcPath));
+                var midpoint = Vector3.Lerp(pcPath[2], pcPath[3], .5f);
+                var perpendicular = Vector3.ProjectOnPlane(Vector3.up, pcPath[3] - pcPath[2]).normalized;
+                var guide = midpoint + perpendicular * .00025f;
+                Assert.That(DistanceToPreview(guide, pcPath), Is.GreaterThan(.0002f));
+                window.Workflow.AddGuide(guide);
                 Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
+                var editedPath = window.Workflow.CordPath;
+                Assert.That(DistanceToPreview(guide, editedPath), Is.LessThan(.00001f));
+                Assert.That(DistanceToPreview(midpoint, editedPath), Is.GreaterThan(.0002f));
+                Assert.That(DistanceToPreview(pcPath[pcPath.Length / 2], editedPath), Is.LessThan(.00001f));
 
                 window.Select(mobile);
                 Assert.That(window.Counterpart, Is.SameAs(pc));
@@ -307,6 +465,21 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Object.DestroyImmediate(mobile);
                 Object.DestroyImmediate(pc);
             }
+        }
+
+        static float DistanceToPreview(Vector3 point, IReadOnlyList<Vector3> loop)
+        {
+            float distance = float.PositiveInfinity;
+            for (int i = 0; i < loop.Count; i++)
+            {
+                var start = loop[i];
+                var edge = loop[(i + 1) % loop.Count] - start;
+                var fraction = edge.sqrMagnitude > 0
+                    ? Mathf.Clamp01(Vector3.Dot(point - start, edge) / edge.sqrMagnitude)
+                    : 0f;
+                distance = Mathf.Min(distance, Vector3.Distance(point, start + edge * fraction));
+            }
+            return distance;
         }
 
         static GameObject LoadGankyil(string model)
