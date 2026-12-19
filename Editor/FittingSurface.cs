@@ -27,12 +27,16 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         public GameObject Source { get; }
         public string Label { get; }
+        public bool Hidden { get; }
         public string Problem { get; }
 
         internal FittingSurfaceSelection(GameObject source, string label, string problem)
         {
             Source = source;
             Label = label;
+            var renderer = source ? source.GetComponent<Renderer>() : null;
+            Hidden = source && (!source.activeInHierarchy || SceneVisibilityManager.instance.IsHidden(source)
+                || (renderer && (!renderer.enabled || renderer.forceRenderingOff)));
             Problem = problem;
         }
     }
@@ -42,6 +46,36 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<FittingSurfaceTriangle> Triangles { get; }
         public IReadOnlyList<FittingSurfaceSelection> Selections { get; }
         public bool HasUsableSurface { get; }
+
+        /// <summary>Last selected layer along a ray from inside the avatar, in world space.</summary>
+        public bool TryGetOutermostPoint(Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity) =>
+            TryGetOutermostPoint(Triangles, outward, out point, maxDistance);
+
+        internal static bool TryGetOutermostPoint(IReadOnlyList<FittingSurfaceTriangle> triangles,
+            Ray outward, out Vector3 point, float maxDistance = float.PositiveInfinity)
+        {
+            float farthest = -1;
+            for (int i = 0; i < triangles.Count; i++)
+            {
+                var face = triangles[i];
+                var ab = face.B - face.A;
+                var ac = face.C - face.A;
+                var p = Vector3.Cross(outward.direction, ac);
+                float det = Vector3.Dot(ab, p);
+                if (det == 0) continue;
+                var offset = outward.origin - face.A;
+                float u = Vector3.Dot(offset, p) / det;
+                const float edgeTolerance = .000001f;
+                if (u < -edgeTolerance || u > 1 + edgeTolerance) continue;
+                var q = Vector3.Cross(offset, ab);
+                float v = Vector3.Dot(outward.direction, q) / det;
+                if (v < -edgeTolerance || u + v > 1 + edgeTolerance) continue;
+                float distance = Vector3.Dot(ac, q) / det;
+                if (distance >= 0 && distance <= maxDistance && distance > farthest) farthest = distance;
+            }
+            point = farthest >= 0 ? outward.GetPoint(farthest) : default;
+            return farthest >= 0;
+        }
 
         internal FittingSurfacePreview(List<FittingSurfaceTriangle> triangles, List<FittingSurfaceSelection> selections)
         {

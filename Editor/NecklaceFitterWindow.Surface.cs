@@ -34,7 +34,8 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var selection = displayedSurfaceChoices[i];
                 EditorGUILayout.BeginHorizontal();
-                var replacement = (GameObject)EditorGUILayout.ObjectField(selection.Label,
+                string label = selection.Hidden ? selection.Label + " (hidden)" : selection.Label;
+                var replacement = (GameObject)EditorGUILayout.ObjectField(label,
                     selection.Source, typeof(GameObject), true);
                 if (replacement && replacement != selection.Source)
                 {
