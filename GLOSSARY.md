@@ -6,7 +6,15 @@ An avatar creator fits an accessory to a particular avatar. A necklace fit descr
 
 **Cord**
 
-The continuous part of a necklace that wraps around the neck and passes over the shoulders.
+The continuous, flexible part of a necklace that wraps around the neck and passes over the shoulders.
+
+**Cord path**
+
+The line through the center of the **cord** along its length. It can form a closed loop or run between two ends that meet at a **clasp** or **pendant**.
+
+**Clasp**
+
+The rigid fastener on a necklace. It moves and turns with the **cord** while keeping its shape and size.
 
 **Pendant**
 
