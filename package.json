@@ -1,0 +1,7 @@
+{
+  "name": "com.jabulba.avatar-accessory-fitter",
+  "version": "0.1.0",
+  "displayName": "Avatar Accessory Fitter",
+  "description": "Review and fit a necklace on a VRChat avatar in the Unity Editor.",
+  "unity": "6000.0"
+}

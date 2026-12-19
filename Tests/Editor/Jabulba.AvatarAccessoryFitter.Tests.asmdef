@@ -1,0 +1,7 @@
+{
+  "name": "Jabulba.AvatarAccessoryFitter.Tests",
+  "rootNamespace": "Jabulba.AvatarAccessoryFitter.Tests",
+  "references": ["Jabulba.AvatarAccessoryFitter.Editor"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}
