@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
-    public sealed class CordBakeTests
+    public sealed partial class CordBakeTests
     {
         NecklaceFitterWindow window;
         NecklaceFitter Fitter => window.Workflow;

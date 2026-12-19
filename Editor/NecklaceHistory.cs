@@ -39,8 +39,30 @@ namespace Jabulba.AvatarAccessoryFitter
     }
 
     [Serializable]
+    public sealed class Placement
+    {
+        [SerializeField] string id;
+        [SerializeField] Vector3 localPosition, localScale;
+        [SerializeField] Quaternion localRotation;
+
+        public Transform Transform => NecklaceHistory.Resolve<Transform>(id);
+        public Vector3 LocalPosition => localPosition;
+        public Quaternion LocalRotation => localRotation;
+        public Vector3 LocalScale => localScale;
+
+        internal Placement(Transform transform)
+        {
+            id = NecklaceHistory.Id(transform);
+            localPosition = transform.localPosition;
+            localRotation = transform.localRotation;
+            localScale = transform.localScale;
+        }
+    }
+
+    [Serializable]
     public sealed class CordSetup
     {
+        [SerializeReference] Placement pendant, pivot, clasp;
         [SerializeField] Mesh mesh;
         [SerializeField] Bounds localBounds;
         [SerializeField] SetupOverride[] overrides;
@@ -49,6 +71,9 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] Vector3 localPosition, localScale, rootPosition, rootScale;
         [SerializeField] Quaternion localRotation, rootRotation;
 
+        public Placement Pendant => pendant;
+        public Placement Pivot => pivot;
+        public Placement Clasp => clasp;
         public Mesh Mesh => mesh;
         public Bounds LocalBounds => localBounds;
         public IReadOnlyList<float> BlendShapeWeights => blendShapeWeights;
@@ -65,7 +90,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         string[] Paths(string id) => overrides.Where(o => o.targetId == id).Select(o => o.Path).ToArray();
 
-        internal CordSetup(GameObject root, Renderer cord, Component owner)
+        internal CordSetup(GameObject root, Renderer cord, Component owner, Transform pendantRoot = null,
+            Transform swingPivot = null, Transform claspRoot = null)
         {
             mesh = NecklaceFitter.SharedMesh(cord);
             localBounds = cord.localBounds;
@@ -74,6 +100,15 @@ namespace Jabulba.AvatarAccessoryFitter
             transformId = NecklaceHistory.Id(cord.transform);
             meshOwnerId = NecklaceHistory.Id(owner);
             var targets = new HashSet<Object> { cord, owner };
+            Placement Capture(Transform part)
+            {
+                if (!part) return null;
+                targets.Add(part);
+                return new Placement(part);
+            }
+            pendant = Capture(pendantRoot);
+            pivot = Capture(swingPivot);
+            clasp = Capture(claspRoot);
             for (var t = cord.transform; t; t = t.parent)
             {
                 targets.Add(t);
@@ -177,10 +212,14 @@ namespace Jabulba.AvatarAccessoryFitter
             [SerializeField] internal SurfacePieceChoice[] overrides;
         }
 
-        FitVersion CaptureVersion(Component owner, string meshGuid) => new()
+        CordSetup CaptureSetup(Component owner, CordFitPreview preview) => new(necklace, cord, owner,
+            PendantRoot(preview), preview.SwingPivot, preview.Clasp != null && preview.Clasp.Renderer != cord
+                ? preview.Clasp.Renderer.transform : null);
+
+        FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview) => new()
         {
             meshGuid = meshGuid,
-            setup = new CordSetup(necklace, cord, owner),
+            setup = CaptureSetup(owner, preview),
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,
             overridePendantClearance = overridePendantClearance,

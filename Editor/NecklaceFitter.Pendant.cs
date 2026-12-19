@@ -42,14 +42,28 @@ namespace Jabulba.AvatarAccessoryFitter
             frontDropMm = millimeters;
         }
 
+        // The cord is traced on its original mesh even when a version is
+        // assigned. Account for that version's translation in the same frame.
+        Vector3 BakedPendantOffset()
+        {
+            if (!histories.TryGetValue(cord, out var saved) || !saved || saved.original.Pendant == null)
+                return Vector3.zero;
+            var assigned = SharedMesh(cord);
+            var fitted = saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup.Pendant;
+            var root = fitted?.Transform;
+            if (!root || !root.parent) return Vector3.zero;
+            return root.parent.TransformVector(fitted.LocalPosition - saved.original.Pendant.LocalPosition);
+        }
+
         // A threaded section can be off center. Keep the existing shoulder
         // and back marks, and let an explicit Front mark supersede this hint.
         Vector3 SuggestAttachment(Vector3[] sections)
         {
             var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
+            var toWorld = Matrix4x4.Translate(BakedPendantOffset()) * cord.transform.localToWorldMatrix;
             foreach (var piece in assembly)
             {
-                var local = piece.Renderer.transform.worldToLocalMatrix * cord.transform.localToWorldMatrix;
+                var local = piece.Renderer.transform.worldToLocalMatrix * toWorld;
                 var bounds = piece.Bounds;
                 var size = bounds.size;
                 var axis = size.x <= Mathf.Min(size.y, size.z) ? Vector3.right :
@@ -110,7 +124,8 @@ namespace Jabulba.AvatarAccessoryFitter
         PendantPlacement PendantAt(Vector3 source, FittingSurfacePreview surface, Transform pivot)
         {
             var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
-            return assembly.Length == 0 ? null : new PendantPlacement(assembly, source, surface, RequestedPendantClearanceMm, pivot);
+            return assembly.Length == 0 ? null : new PendantPlacement(assembly,
+                source + BakedPendantOffset(), surface, RequestedPendantClearanceMm, pivot);
         }
     }
 
