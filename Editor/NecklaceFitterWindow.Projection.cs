@@ -44,21 +44,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitter
     {
-        internal string ProjectionFailures(CordFitPreview fit)
-        {
-            var failures = new List<string>();
-            void Check(string part, ClearanceReading reading)
-            {
-                if (!reading.Passes) failures.Add(part + "  " + reading.Label);
-            }
-            if (ClaspPlacementProblem(fit) is string problem) failures.Add(problem);
-            Check("Cord", fit.Clearance);
-            if (fit.Clasp != null) Check("Clasp", fit.Clasp.Clearance);
-            if (fit.Pendant != null) Check("Pendant", fit.Pendant.Clearance);
-            foreach (var finding in fit.PathFindings)
-                if (finding.IsFailure) failures.Add($"Cord section {finding.Section + 1} · {finding.Explanation}");
-            return string.Join("\n", failures);
-        }
+        internal string ProjectionFailures(CordFitPreview fit) =>
+            string.Join("\n", ReviewFit(fit).Failures);
 
         bool surfaceDraft;
 

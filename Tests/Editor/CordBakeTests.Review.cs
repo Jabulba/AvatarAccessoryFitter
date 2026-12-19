@@ -62,6 +62,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var review = Fitter.ReviewBake();
             Assert.That(review.Failures, Has.Some.Contains("swing pivot"));
             Assert.That(review.Failures, Has.None.Contains("hang detached"));
+            window.SetAutomaticFitVisible(true);
+            window.ProjectAgain();
+            var projection = window.Projection;
+            Assert.That(projection.RemainingFailures, Does.Contain("swing pivot"));
+            Assert.That(window.BakeAnyway(_ => true), Is.Null);
+            window.ApplyProjection(projection);
+            Assert.That(window.ProjectionFailures, Does.Contain("swing pivot"));
             var accepted = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
             Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(accepted.MeshGuid);

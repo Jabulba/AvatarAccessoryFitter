@@ -514,7 +514,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitterWindow
     {
-        bool AwaitingDecision => CurrentRequest != null || VisibleCorrection != null || placement != Placement.None;
+        bool AwaitingDecision => proposedSurfaces || CurrentRequest != null || VisibleCorrection != null || placement != Placement.None;
 
         public FitVersion Bake()
         {
