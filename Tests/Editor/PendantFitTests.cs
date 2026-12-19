@@ -1,0 +1,84 @@
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter.Tests
+{
+    [TestFixture("PC")]
+    [TestFixture("Mobile")]
+    public class PendantFitTests
+    {
+        readonly string model;
+        GameObject necklace, shirt;
+        Mesh surface;
+        NecklaceFitter fitter;
+        Transform pendant;
+        SkinnedMeshRenderer cord;
+
+        public PendantFitTests(string model) => this.model = model;
+
+        [SetUp]
+        public void SetUp()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            necklace = Object.Instantiate(asset);
+            pendant = necklace.GetComponentInChildren<MeshFilter>().transform;
+            cord = necklace.GetComponentInChildren<SkinnedMeshRenderer>();
+            cord.transform.localScale = model == "PC"
+                ? new Vector3(.84f, .91f, .76f) : new Vector3(1.24f, 1.09f, 1.31f);
+            foreach (string control in new[] { "Width", "Depth", "Rise" })
+                cord.SetBlendShapeWeight(cord.sharedMesh.GetBlendShapeIndex(control), model == "PC" ? 65 : 45);
+
+            shirt = new GameObject("Shirt", typeof(MeshRenderer), typeof(MeshFilter));
+            shirt.GetComponent<MeshFilter>().sharedMesh = surface = new Mesh
+            {
+                vertices = new[]
+                {
+                    new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1),
+                    new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1)
+                },
+                triangles = new[] { 0, 1, 2, 0, 2, 3 }
+            };
+            fitter = ScriptableObject.CreateInstance<NecklaceFitter>();
+            fitter.SelectNecklace(necklace);
+            fitter.AddFittingSurface(shirt);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (fitter) Undo.ClearUndo(fitter);
+            Object.DestroyImmediate(fitter);
+            Object.DestroyImmediate(surface);
+            Object.DestroyImmediate(shirt);
+            Object.DestroyImmediate(necklace);
+        }
+
+        [Test]
+        public void ThePendantPullsBothFreeSpansIntoASoftVAtTheOriginalAttachment()
+        {
+            var attachment = fitter.Landmark(CordLandmark.Front).Value;
+            var loaded = fitter.PreviewAutomaticFit().Path;
+            for (int i = 0; i < fitter.Pieces.Count; i++)
+            {
+                if (fitter.Pieces[i].Role != PieceRole.Pendant) continue;
+                fitter.SelectPiece(i);
+                fitter.AssignRole(PieceRole.Ignore);
+            }
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var plain = fitter.PreviewAutomaticFit().Path;
+            Assert.That(Vector3.Distance(loaded[0], attachment), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(plain[0], attachment), Is.LessThan(.0001f));
+            // At the same lateral distance, the loaded spans rise toward
+            // their shoulders earlier than the rounded bottom of a plain U.
+            foreach (int index in new[] { 3, loaded.Count - 3 })
+            {
+                Assert.That(loaded[index].x, Is.EqualTo(plain[index].x).Within(.0001f));
+                Assert.That(loaded[index].y, Is.GreaterThan(plain[index].y + .005f));
+            }
+        }
+    }
+}

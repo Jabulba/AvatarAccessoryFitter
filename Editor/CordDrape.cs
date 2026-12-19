@@ -11,14 +11,16 @@ namespace Jabulba.AvatarAccessoryFitter
         const int Samples = 32;
         readonly Vector3 center, right, forward;
         readonly float reach;
+        readonly bool pendant;
         readonly Vector3[] marks;
         readonly FittingSurfacePreview surface;
 
         Vector3 Mark(CordLandmark landmark) => marks[(int)landmark];
 
-        internal CordDrape(Vector3[] marks, FittingSurfacePreview surface)
+        internal CordDrape(Vector3[] marks, FittingSurfacePreview surface, bool pendant = false)
         {
             this.marks = marks;
+            this.pendant = pendant;
             this.surface = surface;
             var width = Vector3.ProjectOnPlane(Mark(RightShoulder) - Mark(LeftShoulder), Vector3.up);
             center = (Mark(RightShoulder) + Mark(LeftShoulder)) * .5f;
@@ -162,8 +164,13 @@ namespace Jabulba.AvatarAccessoryFitter
                     float s = Mathf.Sin(angle);
                     // Horizontal tangents at both the bottom of the U and
                     // the shoulder crest. The support can lift either side.
+                    // Ease the loaded spans into a V with a rounded base
+                    // through the hanging loop and a level shoulder crest.
+                    float rise = pendant && start == Index(Front)
+                        ? (Mathf.Sqrt(s * s + .01f) - .1f) / (Mathf.Sqrt(1.01f) - .1f)
+                        : s * s;
                     var point = mid + right * (s * Vector3.Dot(right, delta))
-                        + Vector3.up * (s * s * delta.y)
+                        + Vector3.up * (rise * delta.y)
                         + forward * ((1 - Mathf.Cos(angle)) * Vector3.Dot(forward, delta));
                     var axis = s > .8f ? Vector3.up : outwards;
                     float distance = length[count] * ((float)i / Samples);

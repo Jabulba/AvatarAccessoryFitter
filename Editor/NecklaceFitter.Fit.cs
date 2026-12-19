@@ -48,14 +48,14 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         internal CordFitPreview(Vector3[] path, CordSections sections, Vector3[] marks, FittingSurfacePreview surface,
-            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm)
+            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, bool pendant)
         {
             fittingSurface = surface;
             radii = sections.Radii;
             RequestedClearanceMm = clearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
-            var fitted = new CordDrape(marks, surface).Project(path, sections.Radii, RequestedClearanceMm * .001f);
+            var fitted = new CordDrape(marks, surface, pendant).Project(path, sections.Radii, RequestedClearanceMm * .001f);
             Path = System.Array.AsReadOnly(fitted);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
@@ -96,6 +96,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var transform = cord.transform.localToWorldMatrix;
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
+            bool pendant = pieces.Any(p => p.Role == PieceRole.Pendant);
+            signature.Append(pendant ? 1 : 0);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);
@@ -111,7 +113,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 ? geometry.SectionCentersByVertex : CordTrace.ManualSectionCenters(tube, path);
             var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers));
             automaticFit = new CordFitPreview(sourcePath, sections, World(landmarks), surface,
-                System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles), requestedClearanceMm);
+                System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles), requestedClearanceMm, pendant);
             fitSignature = signature;
             return automaticFit;
         }
