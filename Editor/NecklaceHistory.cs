@@ -252,8 +252,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var seen = new HashSet<string>();
             foreach (var (label, part) in versions.SelectMany(v => v.Setup.ActiveParts()))
-                if (seen.Add(part.TransformId) && setup.PlacementFor(part.TransformId) is Placement placement)
-                    yield return (label, placement);
+                if (seen.Add(part.TransformId))
+                    yield return (label, setup.PlacementFor(part.TransformId));
         }
 
         internal Mesh SourceFor(Mesh assigned) =>

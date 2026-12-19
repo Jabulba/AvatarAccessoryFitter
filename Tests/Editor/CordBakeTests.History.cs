@@ -135,7 +135,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.SwitchToFit(Fitter.FitVersions[1]), Is.False);
             Assert.That(Fitter.HistoryProblem, Does.Contain("missing"));
             Assert.That(!cord.sharedMesh, Is.True);
-            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(window.RestoreOriginal(), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("missing").And.Contain("mesh"));
+            Assert.That(window.RestoreOriginal(overwriteEdits: true), Is.True, Fitter.HistoryProblem);
             CheckPose(cord, saved.original);
             CheckPosition(swing.position, saved.pivot);
             Assert.That(Fitter.FitVersions[1].MeshGuid, Is.EqualTo(missing));

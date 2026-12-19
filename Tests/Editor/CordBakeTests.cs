@@ -125,6 +125,21 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.OriginalSetup.Pendant.LocalPosition, Is.EqualTo(local));
             Assert.That(Fitter.OriginalSetup.Pivot.LocalPosition, Is.EqualTo(swing.localPosition));
             Assert.That(Fitter.FitVersions.First().Mesh, Is.EqualTo(plain.Mesh));
+            var addedParent = new GameObject("New parent").transform;
+            addedParent.SetParent(first.transform, false);
+            addedParent.localPosition = Vector3.right;
+            control.SetParent(addedParent, false);
+            Assert.That(window.RestoreOriginal(), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("parent"));
+            Assert.That(control.parent, Is.EqualTo(addedParent));
+            control.SetParent(first.transform, false);
+            Assert.That(window.SwitchToFit(plain), Is.True, Fitter.HistoryProblem);
+            CheckPosition(swing.position, start);
+            swing.localPosition += .004f * Vector3.left;
+            Assert.That(window.RestoreOriginal(), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("pivot"));
+            Assert.That(window.RestoreOriginal(overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            CheckPosition(swing.position, start);
         }
 
         [Test]

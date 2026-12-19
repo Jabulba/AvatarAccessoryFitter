@@ -33,27 +33,35 @@ namespace Jabulba.AvatarAccessoryFitter
             Component owner = renderer is SkinnedMeshRenderer ? renderer : renderer.GetComponent<MeshFilter>();
             if (!owner) return Reject("The cord mesh component is missing.");
 
+            bool Reparented(Transform node, string parentId) => parentId != null && ParentId(node) != parentId;
+            if (Reparented(root.transform, setup.RootParentId) || Reparented(renderer.transform, setup.CordParentId))
+                return Reject("Return the necklace and cord to their saved parents before restoring their local positions.");
             var parts = saved.RigidParts(setup).ToArray();
             foreach (var (label, part) in parts)
-                if (!part.Transform || !part.Transform.IsChildOf(root.transform))
-                    return Reject(label + " is missing or no longer belongs to this necklace.");
+            {
+                if (part == null || !part.Transform || !part.Transform.IsChildOf(root.transform))
+                    return Reject(label + " or its saved placement is missing from this necklace.");
+                if (Reparented(part.Transform, part.ParentId))
+                    return Reject("Return the " + label + " to its saved parent before restoring its local position.");
+            }
 
             var assigned = SharedMesh(renderer);
-            var current = assigned == saved.original.Mesh ? saved.original :
+            var current = !assigned ? null : assigned == saved.original.Mesh ? saved.original :
                 saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
             var conflicts = new List<string>();
-            if (current == null) conflicts.Add("Cord mesh");
+            if (current == null) conflicts.Add(assigned ? "cord mesh" : "cord (missing mesh, placement cannot be verified)");
             else
             {
                 CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
                 if (root.transform != renderer.transform)
                     CheckTransform(conflicts, "Necklace", root.transform, current.RootPosition, current.RootRotation, current.RootScale);
-                foreach (var (label, part) in saved.RigidParts(current))
+                foreach (var (label, destination) in parts)
                 {
-                    var target = part.Transform;
-                    if (target) CheckTransform(conflicts, label, target, part.LocalPosition, part.LocalRotation, part.LocalScale);
+                    var part = current.PlacementFor(destination.TransformId);
+                    if (part == null) conflicts.Add(label + " (previous placement unknown)");
+                    else CheckTransform(conflicts, label, destination.Transform, part.LocalPosition, part.LocalRotation, part.LocalScale);
                 }
-                if (assigned && renderer is SkinnedMeshRenderer skin)
+                if (renderer is SkinnedMeshRenderer skin)
                 {
                     for (int i = 0; i < current.BlendShapeWeights.Count; i++)
                         if (skin.GetBlendShapeWeight(i) != current.BlendShapeWeights[i])
@@ -226,7 +234,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 using var row = new EditorGUILayout.HorizontalScope();
                 using (new EditorGUI.DisabledScope(true))
                     EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
-                if (GUILayout.Button("Switch to fit")) ChooseSetup(version);
+                using (new EditorGUI.DisabledScope(!version.Mesh))
+                    if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) ChooseSetup(version);
             }
             if (GUILayout.Button("Restore Original")) ChooseSetup(null);
             if (fitter.HistoryProblem != null)
