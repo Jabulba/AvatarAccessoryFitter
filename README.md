@@ -56,6 +56,14 @@ If a drop is blocked, compare the requested placement with the proposal beside i
 
 Choose **Keep previous placement** to cancel or **Accept placement** to use the proposal. The pendant, hanging loop and pivot move together. Undo restores the previous placement. If no nearby fit clears the checks, adjust the drop or the fitting surface and try again.
 
+### Try another fitting surface
+
+Choose **Project again** before changing the surface selection. Add or replace a shirt, or try a different set of pieces. Compare the current fit and proposed fit side by side in the Scene view. Each uses the original geometry, current front drop and horizontal lock. Changes you make to the avatar in the scene still affect both previews.
+
+**Keep corrections** starts selected. Each shoulder lift and drape width adjustment applies once to the new automatic fit. Check the count, signed amounts and shoulder spans. **Clear corrections** previews the fit without those adjustments. **Cancel** leaves the current selection and fit intact. **Apply** commits the selection and corrections together in one Undo step.
+
+Check **Remaining failures** separately. A reapplied +0.3 mm lift can still leave the cord 0.4 mm short if a raised seam changes its gap from −0.5 mm to −0.9 mm.
+
 ### Inspect the fitted clasp
 
 Orbit the Scene view to check the front, side and back. Toggle **Path** in the clasp inspection to see the yellow fitted centerline under the barrel. **Join** follows the tube through it. **Split** marks both real ends and leaves the gap open. When the ends meet at a separate pendant, the path stays open there and passes through the clasp.

@@ -18,7 +18,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool shoulderDragUndoRecorded;
 
         public bool AutomaticOutlineVisible => automaticOutlineVisible;
-        public bool FitComparisonVisible => fitComparisonVisible && VisibleCorrection == null && RequestedPlacement == null;
+        public bool FitComparisonVisible => fitComparisonVisible && !proposedSurfaces && VisibleCorrection == null && RequestedPlacement == null;
 
         public void SetAutomaticOutlineVisible(bool visible)
         {
@@ -90,6 +90,7 @@ namespace Jabulba.AvatarAccessoryFitter
             showAutomaticFit = displayedFit != null;
             if (!showAutomaticFit)
             {
+                if (proposedSurfaces) CancelProjection();
                 draggingFront = null;
                 FrontDragPreview = null;
                 DeclinePlacement();
@@ -163,6 +164,12 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare"))
                         SetFitComparisonVisible(!fitComparisonVisible);
             }
+            if (correctionProposal == null && GUILayout.Button("Project again")) ProjectAgain();
+            if (displayedFit != null && displayedFit == appliedFit)
+            {
+                EditorGUILayout.HelpBox(projectionConfirmation, MessageType.Info);
+                DrawRemainingFailures(projectionFailures);
+            }
             EditorGUILayout.HelpBox("Drag the shoulders or front vertically and the width handle sideways. White clears the minimum. " +
                 "Amber permits overlap. Red needs more room.", MessageType.Info);
             EditorGUI.BeginChangeCheck();
@@ -220,13 +227,15 @@ namespace Jabulba.AvatarAccessoryFitter
             if (baseline == null) return;
             var edited = fitter.PreviewEditedFit(baseline);
             bool choosing = requestedFront != null && placementSource == edited;
-            var proposed = choosing ? proposedFront?.Fit : CorrectionFor(edited);
+            var proposedSurface = proposedSurfaces ? proposedSurfaces.CaptureFittingSurface() : null;
+            var proposed = proposedSurface != null ? ReviewProjection(edited, proposedSurface)?.Proposed :
+                choosing ? proposedFront?.Fit : CorrectionFor(edited);
             edited = choosing ? requestedFront.Fit : FrontDragPreview ?? edited;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint)
             {
                 var camera = SceneView.currentDrawingSceneView.camera;
-                if (proposed != null || !choosing && fitComparisonVisible)
+                if (proposed != null || !proposedSurfaces && !choosing && fitComparisonVisible)
                 {
                     var other = proposed ?? baseline;
                     var right = camera.transform.right;
@@ -238,6 +247,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     var offset = -right * (max - min + margin);
                     using (new Handles.DrawingScope(Matrix4x4.Translate(offset)))
                     {
+                        if (proposedSurface != null) DrawFittingSurface(proposedSurface, Handles.matrix);
                         DrawFitGeometry(other);
                         if (proposed != null)
                         {
@@ -260,7 +270,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 DrawPathMarks(edited, proposed ?? baseline, camera);
                 DrawFitReading(edited, camera.transform.forward);
             }
-            if (choosing || proposed != null) return;
+            if (proposedSurfaces || choosing || proposed != null) return;
             DrawFrontHandles(edited);
             DrawShoulderHandle(edited, CordLandmark.LeftShoulder);
             DrawShoulderHandle(edited, CordLandmark.RightShoulder);
