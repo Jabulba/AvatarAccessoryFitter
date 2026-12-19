@@ -60,7 +60,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (automaticFit != null && fitSignature == signature) return automaticFit;
             Vector3[] World(Vector3[] local) => local.Select(transform.MultiplyPoint3x4).ToArray();
             var sourcePath = World(path);
-            var sections = new CordSections(sourcePath, World(geometry.Surface), World(geometry.SectionCentersByVertex));
+            var centers = geometry.SectionCentersByVertex.Length > 0
+                ? geometry.SectionCentersByVertex : CordTrace.ManualSectionCenters(tube, path);
+            var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers));
             automaticFit = new CordFitPreview(sourcePath, sections, World(landmarks), surface,
                 System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles));
             fitSignature = signature;

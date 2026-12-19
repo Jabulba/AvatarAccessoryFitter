@@ -53,9 +53,17 @@ namespace Jabulba.AvatarAccessoryFitter
             return geometry;
         }
 
-        // In a long, thin tube the shortest side of each triangle runs around the
-        // section. Group those edges, then follow the sections in mesh order.
-        static Vector3[] TraceSections(NecklacePiece piece, CordGeometry geometry)
+        // A manual path gives us the longitudinal direction even on a
+        // dense tube whose shortest edges run along it. Retry the same
+        // connectivity checks with the most transverse edge of each face.
+        internal static Vector3[] ManualSectionCenters(NecklacePiece piece, Vector3[] path)
+        {
+            var trace = new CordGeometry();
+            TraceSections(piece, trace, path);
+            return trace.SectionCentersByVertex;
+        }
+
+        static Vector3[] TraceSections(NecklacePiece piece, CordGeometry geometry, Vector3[] marked = null)
         {
             var vertices = piece.Vertices.ToArray();
             var welded = new Dictionary<Vector3, int>();
@@ -106,9 +114,18 @@ namespace Jabulba.AvatarAccessoryFitter
                 Connect(a, b);
                 Connect(b, c);
                 Connect(c, a);
-                float ab = (vertices[a] - vertices[b]).sqrMagnitude;
-                float bc = (vertices[b] - vertices[c]).sqrMagnitude;
-                float ca = (vertices[c] - vertices[a]).sqrMagnitude;
+                Vector3 tangent = default;
+                if (marked != null)
+                {
+                    Distance((vertices[a] + vertices[b] + vertices[c]) / 3, marked, out float t, false);
+                    int span = (int)t % marked.Length;
+                    tangent = (marked[(span + 1) % marked.Length] - marked[span]).normalized;
+                }
+                float Score(Vector3 edge) => marked == null ? edge.sqrMagnitude :
+                    Mathf.Abs(Vector3.Dot(tangent, edge.normalized));
+                float ab = Score(vertices[a] - vertices[b]);
+                float bc = Score(vertices[b] - vertices[c]);
+                float ca = Score(vertices[c] - vertices[a]);
                 if (bc < ab && bc <= ca) (a, b, c) = (b, c, a);
                 else if (ca < ab && ca < bc) (a, b, c) = (c, a, b);
                 group[Section(b)] = Section(a);

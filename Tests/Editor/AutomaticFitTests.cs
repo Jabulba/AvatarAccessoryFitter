@@ -273,5 +273,48 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     Is.EqualTo(Vector3.Distance(original[i], original[j])).Within(.0001f),
                     $"Section {ring.Key}, vertices {i} and {j}");
         }
+
+        [Test]
+        public void ManuallyMarkedDenseLoopKeepsObliqueSectionsRigidAsItLengthens()
+        {
+            const int rings = 640, sides = 6;
+            Object.DestroyImmediate(tube);
+            tube = CordPathTests.PlainLoop(rings, sides, .00108f);
+            var source = tube.vertices;
+            for (int i = 0; i < source.Length; i++)
+            {
+                var center = Quaternion.AngleAxis(360f * (i / sides) / rings, Vector3.up) * Vector3.forward * .08f;
+                source[i] = center + Quaternion.AngleAxis(15, Vector3.up) * (source[i] - center);
+            }
+            tube.vertices = source;
+            loop.GetComponent<MeshFilter>().sharedMesh = tube;
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.CordPath, Is.Empty);
+            fitter.Mark(CordLandmark.Front, Vector3.forward * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            AddNeckAndShoulders(.05f);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(Length(fit.Path), Is.GreaterThan(Length(fitter.CordPath) + .01f));
+            AssertThickness(fit, source, sides);
+        }
+
+        static float Length(IReadOnlyList<Vector3> path) =>
+            Enumerable.Range(0, path.Count).Sum(i => Vector3.Distance(path[i], path[(i + 1) % path.Count]));
+
+        static void AssertThickness(CordFitPreview fit, Vector3[] source, int sides)
+        {
+            var vertices = new Vector3[source.Length];
+            for (int i = 0; i < vertices.Length; i++) vertices[fit.SourceIndices[i]] = fit.Vertices[i];
+            float largestChange = 0;
+            for (int i = 0; i < vertices.Length; i++)
+            for (int j = i - i % sides; j < i; j++)
+                largestChange = Mathf.Max(largestChange, Mathf.Abs(Vector3.Distance(vertices[i], vertices[j])
+                    - Vector3.Distance(source[i], source[j])));
+            Assert.That(largestChange, Is.LessThanOrEqualTo(.0001f));
+        }
     }
 }
