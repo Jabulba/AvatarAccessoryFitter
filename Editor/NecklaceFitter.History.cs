@@ -289,15 +289,21 @@ namespace Jabulba.AvatarAccessoryFitter
             int number = 0;
             foreach (var version in versions)
             {
-                using var row = new EditorGUILayout.HorizontalScope();
-                using (new EditorGUI.DisabledScope(true))
-                    EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
-                using (new EditorGUI.DisabledScope(!version.Mesh))
+                using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) ChooseSetup(version);
-                    if (GUILayout.Button(new GUIContent("Refit", "Use this fit’s choices and the original shape.")))
-                        ChooseSetup(version, refit: true);
+                    using (new EditorGUI.DisabledScope(true))
+                        EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
+                    using (new EditorGUI.DisabledScope(!version.Mesh))
+                    {
+                        if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) ChooseSetup(version);
+                        if (GUILayout.Button(new GUIContent("Refit", "Use this fit’s choices and the original shape.")))
+                            ChooseSetup(version, refit: true);
+                    }
                 }
+                foreach (string failure in version.Failures)
+                    EditorGUILayout.HelpBox("Accepted failure · " + failure, MessageType.Warning);
+                foreach (string advisory in version.Advisories)
+                    EditorGUILayout.HelpBox(advisory, MessageType.Info);
             }
             if (GUILayout.Button("Restore Original")) ChooseSetup(null);
             if (fitter.HistoryProblem != null)

@@ -1,0 +1,213 @@
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter.Tests
+{
+    public sealed partial class CordBakeTests
+    {
+        void ExpectNoOverride()
+        {
+            bool prompted = false;
+            Assert.That(Fitter.ReviewBake().HardStop, Is.Not.Empty);
+            Assert.That(window.BakeAnyway(_ => prompted = true), Is.Null);
+            Assert.That(prompted, Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ApprovalIsLimitedToTheReviewedChoicesEvenWhenGeometryIsIdentical(bool replace)
+        {
+            var other = Object.Instantiate(support);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
+            var result = window.BakeAnyway(_ =>
+            {
+                if (replace) Fitter.ReplaceFittingSurface(0, other);
+                else Fitter.SetClaspClearance(Fitter.RequestedClearanceMm);
+                return true;
+            });
+            if (result != null) generatedIds.Add(result.MeshGuid);
+            Assert.That(result, Is.Null);
+            Assert.That(Fitter.PathConfirmed, Is.True);
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
+            if (replace)
+            {
+                Object.DestroyImmediate(other);
+                Assert.That(Bake(), Is.Null);
+                ExpectNoOverride();
+            }
+        }
+
+        [Test]
+        public void ConfirmationCannotAuthorizeAnEditedOrIncompletePath()
+        {
+            Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
+            var result = window.BakeAnyway(_ =>
+            {
+                Fitter.ClearPath();
+                return true;
+            });
+            if (result != null) generatedIds.Add(result.MeshGuid);
+            Assert.That(result, Is.Null);
+            Assert.That(Fitter.PathConfirmed, Is.False);
+            ExpectNoOverride();
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+        }
+
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void OffsetSwingCanLoseTheLoopEvenWhenThreadedAtRest(string model)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            var chosen = Object.Instantiate(asset);
+            AdjustGankyil(chosen, model, "All");
+            var pendant = chosen.GetComponentInChildren<MeshFilter>().transform;
+            var control = new GameObject("Pendant").transform;
+            control.SetParent(chosen.transform, false);
+            control.position = pendant.position;
+            var swing = new GameObject("Swing").transform;
+            swing.SetParent(control, false);
+            // The pivot lies 40 mm behind the loop in the horizontal
+            // direction. A 12° swing lifts the loop by more than 8 mm.
+            swing.localPosition = .04f * Vector3.right;
+            pendant.SetParent(swing, true);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(chosen);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var fit = Fitter.PreviewEditedFit();
+            Assert.That(Vector3.Distance(fit.Front, pendant.position), Is.LessThan(.0001f));
+            Assert.That(Bake(), Is.Null);
+            var review = Fitter.ReviewBake();
+            Assert.That(review.Failures, Has.Some.Contains("swing pivot"));
+            Assert.That(review.Failures, Has.None.Contains("hang detached"));
+            window.SetAutomaticFitVisible(true);
+            window.ProjectAgain();
+            var projection = window.Projection;
+            Assert.That(projection.RemainingFailures, Does.Contain("swing pivot"));
+            Assert.That(window.BakeAnyway(_ => true), Is.Null);
+            window.ApplyProjection(projection);
+            Assert.That(window.ProjectionFailures, Does.Contain("swing pivot"));
+            var accepted = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(accepted.MeshGuid);
+            Assert.That(accepted.Failures, Has.Some.Contains("swing pivot"));
+        }
+
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void ADetachedSwingAndShortRigidClearancesNeedExplicitAcceptance(string model)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            var chosen = (GameObject)PrefabUtility.InstantiatePrefab(SwingPrefab(asset, model, false));
+            var cord = AdjustGankyil(chosen, model, "All");
+            var swing = chosen.GetComponentInChildren<MeshFilter>().transform;
+            swing.parent.position += Vector3.down * .025f;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(chosen);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(12);
+            Fitter.SetClaspClearance(750);
+            Fitter.SetPendantClearance(750);
+            var before = swing.position;
+            var sourceMesh = cord.sharedMesh;
+            var review = Fitter.ReviewBake();
+            Assert.That(review.HardStop, Is.Null);
+            Assert.That(review.Failures, Has.Some.Contains("attachment"));
+            Assert.That(review.Failures, Has.Some.Contains("swing").And.Some.Contains("pivot"));
+            Assert.That(review.Failures, Has.Some.Contains("Clasp clearance"));
+            Assert.That(review.Failures, Has.Some.Contains("Pendant clearance"));
+            Assert.That(Bake(), Is.Null);
+            Assert.That(window.BakeAnyway(_ => false), Is.Null);
+            Assert.That(swing.position, Is.EqualTo(before));
+            Assert.That(cord.sharedMesh, Is.EqualTo(sourceMesh));
+            var saved = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(saved.MeshGuid);
+            Assert.That(saved.Failures, Is.EqualTo(review.Failures));
+            Assert.That(Vector3.Distance(swing.position, before - Vector3.up * .012f), Is.LessThan(.0001f));
+            Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(sourceMesh));
+            Assert.That(Bake(), Is.Null);
+        }
+
+        [Test]
+        public void ClippingAndAReversalStayFailedOnJustTheAcceptedVersionAfterReimport()
+        {
+            first.transform.localScale = Vector3.one;
+            var shirt = support.GetComponent<MeshFilter>().sharedMesh;
+            shirt.triangles = new[] { 0, 1, 2 };
+            shirt.vertices = new[]
+            {
+                new Vector3(.002f, -.00028f, .07f), new Vector3(.002f, -.00028f, .09f),
+                new Vector3(.003f, -.003f, .08f)
+            };
+            Fitter.SetCordClearance(-.5f);
+            Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
+            var review = Fitter.ReviewBake();
+            Assert.That(review.HardStop, Is.Null);
+            Assert.That(review.Failures, Has.Some.Contains("doubles back"));
+            Assert.That(review.Failures, Has.Some.Contains("Cord clearance").And.Some.Contains("clip"));
+            Assert.That(Bake(), Is.Null);
+            var version = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(version.MeshGuid);
+            Assert.That(version.MeasuredClearanceMm, Is.LessThan(-.5));
+            support.transform.position = Vector3.down * .05f;
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 8);
+            var corrected = Bake();
+            Assert.That(corrected, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(corrected.Failures, Is.Empty);
+            Assert.That(corrected.Advisories, Has.Some.Contains("Sharp bend"));
+
+            var path = FixtureHistories().Single();
+            Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(path));
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            window.Select(first);
+            Assert.That(Fitter.FitVersions[0].Failures, Is.EqualTo(review.Failures));
+            Assert.That(Fitter.FitVersions[1].Failures, Is.Empty);
+        }
+
+        [Test]
+        public void BakeAnywayRequiresANewDecisionForEveryFailingFit()
+        {
+            Assert.That(window.ConfirmCounterpart(second), Is.True);
+            int prompts = 0;
+            foreach (var chosen in new[] { first, second })
+            {
+                window.Select(chosen);
+                Fitter.AddFittingSurface(support);
+                Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+                Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+                Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
+                var filter = chosen.GetComponent<MeshFilter>();
+                for (int i = 0; i < 2; i++)
+                {
+                    var before = filter.sharedMesh;
+                    Assert.That(Bake(), Is.Null);
+                    Assert.That(window.BakeAnyway(review => { prompts++; return false; }), Is.Null);
+                    Assert.That(Fitter.ShoulderLiftMm(CordLandmark.LeftShoulder), Is.EqualTo(30));
+                    Assert.That(Fitter.FitVersions.Count, Is.EqualTo(i));
+                    Assert.That(filter.sharedMesh, Is.EqualTo(before));
+
+                    var saved = window.BakeAnyway(review => { prompts++; return true; });
+                    Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+                    generatedIds.Add(saved.MeshGuid);
+                    Assert.That(saved.Failures, Has.Some.Contains("doubles back"));
+                    Assert.That(filter.sharedMesh, Is.EqualTo(saved.Mesh));
+                }
+            }
+            Assert.That(prompts, Is.EqualTo(8));
+        }
+    }
+}
