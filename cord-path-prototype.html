@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Throwaway prototype. How should a creator spot a bad cord path that clears the shirt?
-     Three variants of the correction Scene preview (?variant=A, B, C). No Unity or project writes.
+     A combines Scene marks and on-demand Repair preview. Other layouts remain for reference (?variant=A, B, C). No Unity or project writes.
      Extracted split Gankyil cord triangles, a synthetic collar and scripted path examples. -->
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Review cord path · Necklace fitter prototype</title>
@@ -115,6 +115,10 @@ body{padding-bottom:64px}
  .rail section{padding-block:7px}
  .choice{padding-block:6px}.B .views,.C .views{min-height:229px}
 }
+dialog.review{width:94vw;max-width:1280px}
+dialog.review .views{min-height:0;flex:auto}
+dialog.review .drawing{min-height:clamp(185px,22vw,290px)}
+@media(max-width:1079px){dialog.review .drawing{min-height:clamp(160px,35vw,245px)}}
 </style>
 <div id="app"></div><dialog id="modal"></dialog>
 <div id="picker" hidden></div>
@@ -426,7 +430,7 @@ function edit(a,propose=false){
  <div class="row between"><h3>Shoulder lift</h3><output>${liftText(s.lift)}</output></div>
  <div class="row nowrap">${button('down','−0.1','small',s.lift<=0,'Lower 0.1 mm')}<input type="range" id="lift" min="0" max="11" step=".1" value="${s.lift}" aria-label="Shoulder lift in millimetres">${button('up','+0.1','small',s.lift>=11,'Lift 0.1 mm')}</div>
  <div class="row between">${grouped(['Local','Spread'],'width',s.wide?1:0)}${button('zero','Reset lift','small',!s.lift&&!s.wide)}</div>
- ${!propose&&fix?button('fix',fix.label,'primary full'):''}
+ ${!propose&&fix?(variant==='A'?button('review','Preview correction','primary full'):button('fix',fix.label,'primary full')):''}
  </section>`
 }
 function toolbar(){
@@ -507,7 +511,14 @@ function historyStep(undo){
 function showDialog(kind){
  const a=data(),modal=$('modal')
  let title,body,controls=button('close','Close','primary')
- if(kind==='about'){
+ modal.classList.toggle('review',kind==='review')
+ if(kind==='review'){
+   const fix=action(a), next=analyze(a.name,fix.next), base=analyze(a.name,a.s,true)
+   title='Preview correction · '+fix.label
+   body=`<p>${a.fail?'Raise the cord just enough to meet the requested clearance.':a.block?'Replace the folded section with a smooth bridge.':'Keep the same lift and spread it across nearby rings.'} Compare both fits in the same pose.</p>
+   <div class="views pair">${panel(a,base,'before','Current fit',false,true)}${panel(next,base,'after','Proposed fit',false,true)}</div>`
+   controls=button('close','Cancel')+button('apply','Apply correction','primary')
+ }else if(kind==='about'){
    title='What this prototype checks'
    body=`<p>These are the flexible triangles from the split PC and Mobile Gankyil FBXs. A synthetic raised collar, extruded in depth, stays fixed. Each example and platform keeps independent edits in memory.</p>
    <ul><li><b>Gap.</b> Nearest distance from the outside triangles in the displayed shoulder section to the shirt. Compare the unrounded value with +1.00 mm. No 0.1 mm tolerance applies to clearance.</li>
@@ -534,7 +545,8 @@ function act(k){
    if(k==='anyway'){logline='Override previewed for this version only. Warnings remain. No asset was written.';render()}
    return
  }
- if(['about','override','bake'].includes(k))return showDialog(k)
+ if(k==='apply'){$('modal').close();return commit(action(data()).next)}
+ if(['about','override','bake','review'].includes(k))return showDialog(k)
  if(k==='next'||k==='prev')return switchView(k==='next'?1:-1)
  if(k==='undo'||k==='redo')return historyStep(k==='undo')
  if(k==='fix')return commit(action(data()).next)
