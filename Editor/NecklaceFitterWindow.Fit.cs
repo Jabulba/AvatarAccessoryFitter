@@ -76,7 +76,11 @@ namespace Jabulba.AvatarAccessoryFitter
             if (EditorGUI.EndChangeCheck()) CommitCordClearance(requested);
             DrawFrontControls();
             EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
-            if (displayedFit != null) DrawClearanceReview(displayedFit);
+            if (displayedFit != null)
+            {
+                DrawClaspControls(displayedFit);
+                DrawClearanceReview(displayedFit);
+            }
         }
 
         void DrawFrontControls()
@@ -128,6 +132,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 Handles.DrawWireDisc(pivot, SceneView.currentDrawingSceneView.camera.transform.forward,
                     HandleUtility.GetHandleSize(pivot) * .04f);
             }
+            DrawClaspFit(fit);
             var section = Inspect(fit);
             if (section.Reading is not ClearanceReading reading) return;
             Handles.color = reading.Color;

@@ -43,6 +43,43 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ASeamInsideOneClaspFaceShowsTheInheritedOrOverriddenShortfall()
+        {
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            barrel.name = "Clasp";
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .08f;
+            barrel.transform.localScale = new Vector3(.024f, .005f, .005f);
+            // A patch under the flat bottom face, far from its corners.
+            seam.vertices = new[]
+            {
+                new Vector3(.004f, -.00346f, -.081f), new Vector3(.004f, -.00346f, -.079f),
+                new Vector3(.005f, -.00346f, -.08f)
+            };
+            var review = window.Workflow;
+            Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+            window.SetAutomaticFitVisible(true);
+            window.CommitCordClearance(-.5f);
+            var inherited = window.VisibleClaspClearance.Value;
+            Assert.That(inherited.Label, Does.Contain("+0.96 mm / minimum -0.5 mm"));
+            Assert.That(inherited.Passes, Is.True);
+            window.CommitClaspClearance(1);
+            Assert.That(window.VisibleClaspClearance.Value.Label, Does.Contain("0.04 mm short"));
+            Assert.That(window.VisibleSceneClearance.Value.Passes, Is.True);
+
+            window.CommitCordClearance(0);
+            Assert.That(window.VisibleClaspClearance.Value.RequestedMm, Is.EqualTo(1));
+            window.CommitClaspClearance(null);
+            Assert.That(window.VisibleClaspClearance.Value.RequestedMm, Is.Zero);
+            Undo.PerformUndo();
+            Assert.That(window.VisibleClaspClearance.Value.RequestedMm, Is.EqualTo(1));
+
+            seam.vertices = System.Array.ConvertAll(seam.vertices, p => p + Vector3.up * .00176f);
+            window.CommitClaspClearance(-.5f);
+            Assert.That(window.VisibleClaspClearance.Value.Label, Does.Contain("-0.8 mm").And.Contain("0.3 mm short"));
+        }
+
+        [Test]
         public void MagnifierShowsOnlyTheSheetUsedForTheClearanceReading()
         {
             seam.vertices = new[]

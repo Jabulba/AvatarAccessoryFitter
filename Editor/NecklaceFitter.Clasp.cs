@@ -1,4 +1,5 @@
 using System.Linq;
+using UnityEditor;
 using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
@@ -10,11 +11,29 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitter
     {
+        [SerializeField] bool overrideClaspClearance;
+        [SerializeField] float claspClearanceMm;
+
+        public bool OverrideClaspClearance => overrideClaspClearance;
+        public float? ClaspClearanceOverrideMm => overrideClaspClearance ? claspClearanceMm : null;
+        public float RequestedClaspClearanceMm => ClaspClearanceOverrideMm ?? RequestedClearanceMm;
+
+        public void SetClaspClearance(float? millimeters)
+        {
+            if (millimeters == ClaspClearanceOverrideMm ||
+                millimeters.HasValue && !float.IsFinite(millimeters.Value)) return;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(this, "Set clasp clearance");
+            overrideClaspClearance = millimeters.HasValue;
+            claspClearanceMm = millimeters.GetValueOrDefault();
+        }
+
         void AppendClaspSignature(ref Hash128 signature)
         {
             var barrel = InspectionBarrel();
             if (barrel == null) return;
             var transform = barrel.Renderer.transform.localToWorldMatrix;
+            signature.Append(RequestedClaspClearanceMm);
             signature.Append(ref transform);
             signature.Append(barrel.Renderer.GetInstanceID());
             signature.Append(barrel.SourceIndices.ToArray());
@@ -52,7 +71,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var pivot = barrel.Renderer.transform.TransformPoint(barrel.Bounds.center);
             var move = OpenCord && ConnectsCordEnds(barrel)
                 ? CarryEnds(source, fitted) : AlongCord(pivot, source, fitted);
-            preview.Clasp = new RigidFitPreview(new[] { barrel }, move, surface, RequestedClearanceMm);
+            preview.Clasp = new RigidFitPreview(new[] { barrel }, move, surface, RequestedClaspClearanceMm);
         }
 
         static Matrix4x4 CarryEnds(Vector3[] source, Vector3[] fitted)
