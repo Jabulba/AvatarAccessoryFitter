@@ -294,8 +294,25 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
+        // A retained displacement is indexed by the original vertex order.
+        // Keep the visible fit selectable if reimport changed that topology.
+        internal static bool SameTopology(Mesh source, Mesh fitted)
+        {
+            if (source.vertexCount != fitted.vertexCount || source.subMeshCount != fitted.subMeshCount ||
+                source.bindposeCount != fitted.bindposeCount || source.blendShapeCount != fitted.blendShapeCount)
+                return false;
+            for (int i = 0; i < source.subMeshCount; i++)
+                if (source.GetTopology(i) != fitted.GetTopology(i) ||
+                    !source.GetIndices(i).SequenceEqual(fitted.GetIndices(i))) return false;
+            return true;
+        }
+
+        internal bool ChangedTopology(Mesh assigned) =>
+            assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) && !SameTopology(original.Mesh, assigned);
+
         internal Mesh SourceFor(Mesh assigned) =>
-            assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) ? original.Mesh : assigned;
+            assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) && SameTopology(original.Mesh, assigned)
+                ? original.Mesh : assigned;
 
         internal static string ParentId(Transform node) => node.parent ? Id(node.parent) : string.Empty;
 

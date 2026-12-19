@@ -111,6 +111,12 @@ namespace Jabulba.AvatarAccessoryFitter
         GameObject ResolveNecklace(GameObject selection)
         {
             if (!selection || !selection.scene.isLoaded) return selection;
+            var renderer = selection.GetComponent<Renderer>();
+            if (renderer && NecklaceHistory.For(renderer) is { } saved)
+            {
+                var root = NecklaceHistory.Resolve<GameObject>(saved.rootId);
+                if (root && renderer.transform.IsChildOf(root.transform)) return root;
+            }
             var known = drafts.FirstOrDefault(draft => draft && draft.Necklace &&
                 (draft.Necklace == selection || (draft.CordRenderer &&
                     draft.CordRenderer.gameObject == selection &&
@@ -119,7 +125,6 @@ namespace Jabulba.AvatarAccessoryFitter
 
             // A renderer selected directly can represent the same assembly as
             // its parent when the other meshes have known companion roles.
-            var renderer = selection.GetComponent<Renderer>();
             var scope = renderer ? selection.transform.parent : selection.transform;
             if (!scope) return selection;
             var possibleCords = scope.GetComponentsInChildren<Renderer>(true).Where(other =>

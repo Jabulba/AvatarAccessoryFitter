@@ -264,6 +264,8 @@ namespace Jabulba.AvatarAccessoryFitter
             leftShoulderLiftMm = version.leftShoulderLiftMm;
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 
+            if (refit && !SameTopology(SharedMesh(cord), version.Mesh)) return;
+
             // Island sizes and display order can change with the sliders.
             var unmatched = version.pieces.ToList();
             foreach (var piece in pieces)

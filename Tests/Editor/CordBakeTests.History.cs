@@ -9,6 +9,65 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 {
     public sealed partial class CordBakeTests
     {
+        [TestCase(72)]
+        [TestCase(112)]
+        public void AReimportedSkinnedCordWithNewTopologyNeedsFreshReviewButKeepsHistory(int rings)
+        {
+            var cord = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
+            cord.sharedMesh = source;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(cord.gameObject);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var saved = Bake();
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+
+            var revised = CordPathTests.PlainLoop(rings, 8);
+            EditorUtility.CopySerialized(revised, source);
+            Object.DestroyImmediate(revised);
+            AssetDatabase.SaveAssetIfDirty(source);
+            Reopen(cord.gameObject);
+            Assert.That(Fitter.PathProblem, Does.Contain("topology"));
+            Assert.That(Fitter.PathConfirmed, Is.False);
+            ExpectNoOverride();
+            Assert.That(Fitter.FitVersions.Single().MeshGuid, Is.EqualTo(saved.MeshGuid));
+            Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.PathConfirmed, Is.False);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Fitter.PreviewEditedFit().Vertices.Count, Is.EqualTo(rings * 8));
+        }
+
+        [Test]
+        public void SelectingANestedCordAfterReopeningRecoversTheSavedRoot()
+        {
+            var root = new GameObject("Necklace");
+            var holder = new GameObject("Holder").transform;
+            holder.SetParent(root.transform, false);
+            var nested = new GameObject("Cord", typeof(MeshFilter), typeof(MeshRenderer));
+            nested.transform.SetParent(holder, false);
+            nested.GetComponent<MeshFilter>().sharedMesh = source;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(root);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Reopen(nested);
+            Assert.That(Fitter.Necklace.name, Is.EqualTo("Necklace"));
+            Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
+            Fitter.SetFrontDrop(10);
+            var next = Bake();
+            Assert.That(next, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(window.SwitchToFit(next), Is.True, Fitter.HistoryProblem);
+            support = Fitter.CaptureFittingSurface().Selections.Single().Source;
+            Fitter.SelectNecklace(Fitter.CordRenderer.transform.parent.gameObject);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Fitter.ReviewBake().HardStop, Does.Contain("root"));
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.FitVersions.Count, Is.EqualTo(2));
+        }
+
         [System.Serializable]
         sealed class SavedScene
         {

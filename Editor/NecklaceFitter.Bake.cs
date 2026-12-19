@@ -100,6 +100,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 surfaceChoices.Any(choice => !HasSceneId(choice.Source)))
                 return "Save the scenes containing the necklace and its fitting surfaces before baking.";
             var saved = For(cord);
+            if (saved && Resolve<GameObject>(saved.rootId) != necklace)
+                return "Select the original necklace root before baking another version.";
             if (saved && (!saved.original.Mesh || saved.original.Mesh != SourceMesh(cord)))
                 return "The original mesh is missing or the assignment changed. Recover the original setup before baking.";
             if (saved && !AssetDatabase.IsOpenForEdit(saved))
