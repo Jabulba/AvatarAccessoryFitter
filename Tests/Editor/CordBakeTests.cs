@@ -552,6 +552,43 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.FitVersions.Count, Is.EqualTo(2));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RestoreChecksForChangedOverridesEvenWhenTheirValuesMatch(bool originallyExplicit)
+        {
+            const string axis = "m_LocalScale.z";
+            bool Explicit() => new SerializedObject(first.transform).FindProperty(axis).prefabOverride;
+            void PinAxis()
+            {
+                var changes = PrefabUtility.GetPropertyModifications(first);
+                PrefabUtility.SetPropertyModifications(first, changes.Append(new PropertyModification
+                {
+                    target = prefab.transform, propertyPath = axis, value = "1"
+                }).ToArray());
+            }
+
+            if (originallyExplicit) PinAxis();
+            Assert.That(Explicit(), Is.EqualTo(originallyExplicit));
+            var fit = Bake();
+            Assert.That(fit, Is.Not.Null, Fitter.LastBakeError);
+            if (originallyExplicit)
+                PrefabUtility.RevertPropertyOverride(new SerializedObject(first.transform).FindProperty(axis),
+                    InteractionMode.AutomatedAction);
+            else PinAxis();
+            Assert.That(Explicit(), Is.EqualTo(!originallyExplicit));
+            Assert.That(first.transform.localScale.z, Is.EqualTo(1));
+            Assert.That(window.SwitchToFit(fit), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("override"));
+            Assert.That(window.RestoreOriginal(), Is.False);
+            Assert.That(Explicit(), Is.EqualTo(!originallyExplicit));
+            Assert.That(window.RestoreOriginal(overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(Explicit(), Is.EqualTo(originallyExplicit));
+            Undo.PerformUndo();
+            Assert.That(Explicit(), Is.EqualTo(!originallyExplicit));
+            Undo.PerformRedo();
+            Assert.That(Explicit(), Is.EqualTo(originallyExplicit));
+        }
+
         [Test]
         public void RestoreKeepsInheritedAxesWhenThePrefabChangesAfterBake()
         {

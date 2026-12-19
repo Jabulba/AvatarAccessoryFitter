@@ -45,6 +45,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     return Reject("Return the " + label + " to its saved parent before restoring its local position.");
             }
 
+            var targets = new HashSet<Component> { owner, root.transform, renderer.transform };
+            foreach (var item in parts) targets.Add(item.part.Transform);
             var assigned = SharedMesh(renderer);
             var current = !assigned ? null : assigned == saved.original.Mesh ? saved.original :
                 saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
@@ -52,6 +54,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (current == null) conflicts.Add(assigned ? "cord mesh" : "cord (missing mesh, placement cannot be verified)");
             else
             {
+                foreach (var target in targets)
+                {
+                    var recorded = SavedProperties(current, target).Select(change => change.Path).ToHashSet();
+                    var live = SetupOverride.Capture(target).Select(change => change.Path).Where(FittingField);
+                    if (!recorded.SetEquals(live)) conflicts.Add(target.name + " prefab overrides");
+                }
                 CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
                 if (root.transform != renderer.transform)
                     CheckTransform(conflicts, "Necklace", root.transform, current.RootPosition, current.RootRotation, current.RootScale);
@@ -72,7 +80,7 @@ namespace Jabulba.AvatarAccessoryFitter
             HistoryConflicts = conflicts;
             if (conflicts.Count > 0 && !overwriteEdits)
                 return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
-            ApplySetup(renderer, owner, setup, version, parts.Select(item => item.part).ToArray());
+            ApplySetup(renderer, owner, setup, version, parts.Select(item => item.part).ToArray(), targets);
             return true;
         }
 
@@ -90,7 +98,8 @@ namespace Jabulba.AvatarAccessoryFitter
             if (t.localScale != scale) conflicts.Add(label + " scale");
         }
 
-        void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version, Placement[] parts)
+        void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version,
+            Placement[] parts, HashSet<Component> targets)
         {
             var root = necklace.transform;
             string action = version == null ? "Restore original necklace" : "Switch necklace fit";
@@ -99,8 +108,6 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.RegisterCompleteObjectUndo(this, action);
             try
             {
-                var targets = new HashSet<Component> { owner, root, renderer.transform };
-                foreach (var part in parts) targets.Add(part.Transform);
                 foreach (var target in targets.Where(t => PrefabUtility.GetCorrespondingObjectFromSource(t)).ToArray())
                 {
                     RestorePrefabProperties(setup, target);
@@ -142,16 +149,21 @@ namespace Jabulba.AvatarAccessoryFitter
             finally { Undo.IncrementCurrentGroup(); }
         }
 
+        static bool FittingField(string path) => path == "m_Mesh" || path == "m_DirtyAABB" ||
+            path.StartsWith("m_AABB.") || path.StartsWith("m_BlendShapeWeights.") ||
+            path.StartsWith("m_LocalPosition.") || path.StartsWith("m_LocalRotation.") || path.StartsWith("m_LocalScale.");
+
+        static IEnumerable<SetupOverride> SavedProperties(CordSetup setup, Component target)
+        {
+            var id = Id(target);
+            return setup.Overrides.Where(o => o.targetId == id && FittingField(o.Path));
+        }
+
         // Revert inherited fields before replaying the recorded overrides. Writing a
         // whole Vector3 or Bounds would also override axes changed on the prefab.
         static void RestorePrefabProperties(CordSetup setup, Component target)
         {
-            bool FittingField(string path) => path == "m_Mesh" || path == "m_DirtyAABB" ||
-                path.StartsWith("m_AABB.") || path.StartsWith("m_BlendShapeWeights.") ||
-                path.StartsWith("m_LocalPosition.") || path.StartsWith("m_LocalRotation.") || path.StartsWith("m_LocalScale.");
-
-            string id = Id(target);
-            var saved = setup.Overrides.Where(o => o.targetId == id && FittingField(o.Path)).ToDictionary(o => o.Path);
+            var saved = SavedProperties(setup, target).ToDictionary(o => o.Path);
             using var instance = new SerializedObject(target);
             foreach (var change in SetupOverride.Capture(target))
             {
@@ -170,6 +182,22 @@ namespace Jabulba.AvatarAccessoryFitter
                 else property.floatValue = float.Parse(change.Value, System.Globalization.CultureInfo.InvariantCulture);
             }
             instance.ApplyModifiedProperties();
+
+            // Assigning the same value Unity already inherits is a no-op. Keep
+            // an explicit override so later prefab edits still leave it alone.
+            var missing = saved.Values.Where(o => !instance.FindProperty(o.Path).prefabOverride).ToArray();
+            if (missing.Length == 0) return;
+            var root = PrefabUtility.GetOutermostPrefabInstanceRoot(target);
+            string path = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(root);
+            var source = PrefabUtility.GetCorrespondingObjectFromSourceAtPath(target, path);
+            var changes = PrefabUtility.GetPropertyModifications(root).ToList();
+            foreach (var change in missing)
+                changes.Add(new PropertyModification
+                {
+                    target = source, propertyPath = change.Path, value = change.Value, objectReference = change.Reference
+                });
+            Undo.RegisterCompleteObjectUndo(PrefabUtility.GetPrefabInstanceHandle(root), "Restore prefab overrides");
+            PrefabUtility.SetPropertyModifications(root, changes.ToArray());
         }
 
         void LoadChoices(FitVersion version)
