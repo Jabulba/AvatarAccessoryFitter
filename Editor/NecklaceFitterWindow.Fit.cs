@@ -18,7 +18,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool shoulderDragUndoRecorded;
 
         public bool AutomaticOutlineVisible => automaticOutlineVisible;
-        public bool FitComparisonVisible => fitComparisonVisible && VisibleCorrection == null;
+        public bool FitComparisonVisible => fitComparisonVisible && VisibleCorrection == null && RequestedPlacement == null;
 
         public void SetAutomaticOutlineVisible(bool visible)
         {
@@ -90,6 +90,9 @@ namespace Jabulba.AvatarAccessoryFitter
             showAutomaticFit = displayedFit != null;
             if (!showAutomaticFit)
             {
+                draggingFront = null;
+                dragPreview = null;
+                DeclinePlacement();
                 EndShoulderDrag();
                 CancelCorrection();
             }
@@ -147,6 +150,11 @@ namespace Jabulba.AvatarAccessoryFitter
                     SetAutomaticFitVisible(!showAutomaticFit);
             }
             if (!showAutomaticFit) return;
+            if (CurrentRequest != null)
+            {
+                DrawPlacementChoice();
+                return;
+            }
             using (new EditorGUILayout.HorizontalScope())
             {
                 bool outline = EditorGUILayout.ToggleLeft("Automatic outline", automaticOutlineVisible);
@@ -155,13 +163,12 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare"))
                         SetFitComparisonVisible(!fitComparisonVisible);
             }
-            EditorGUILayout.HelpBox("Drag either shoulder vertically. White clears the minimum. " +
+            EditorGUILayout.HelpBox("Drag the shoulders or front vertically and the width handle sideways. White clears the minimum. " +
                 "Amber permits overlap. Red needs more room.", MessageType.Info);
             EditorGUI.BeginChangeCheck();
             float requested = EditorGUILayout.DelayedFloatField("Cord clearance (mm)", fitter.RequestedClearanceMm);
             if (EditorGUI.EndChangeCheck()) CommitCordClearance(requested);
-            DrawFrontControls();
-            EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
+            if (correctionProposal == null) DrawFrontControls();
             if (displayedFit != null)
             {
                 DrawRigidControls("Pendant", displayedFit.Pendant, fitter.OverridePendantClearance,
@@ -212,12 +219,14 @@ namespace Jabulba.AvatarAccessoryFitter
             var baseline = fitter.PreviewAutomaticFit(surface);
             if (baseline == null) return;
             var edited = fitter.PreviewEditedFit(baseline);
-            var proposed = CorrectionFor(edited);
+            bool choosing = requestedFront != null && placementSource == edited;
+            var proposed = choosing ? proposedFront?.Fit : CorrectionFor(edited);
+            edited = choosing ? requestedFront.Fit : dragPreview ?? edited;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint)
             {
                 var camera = SceneView.currentDrawingSceneView.camera;
-                if (proposed != null || fitComparisonVisible)
+                if (proposed != null || !choosing && fitComparisonVisible)
                 {
                     var other = proposed ?? baseline;
                     var right = camera.transform.right;
@@ -236,11 +245,11 @@ namespace Jabulba.AvatarAccessoryFitter
                             DrawFitReading(proposed, camera.transform.forward);
                         }
                         Handles.color = Color.white;
-                        Handles.Label(top, proposed == null ? "Automatic fit" : "Proposed fit");
+                        Handles.Label(top, choosing ? "Proposed placement" : proposed == null ? "Automatic fit" : "Proposed fit");
                     }
                     Handles.color = Color.white;
                     Handles.Label(edited.Path[edited.LandmarkSection(CordLandmark.Back)],
-                        proposed == null ? "Edited fit" : "Current fit");
+                        choosing ? "Requested placement" : proposed == null ? "Edited fit" : "Current fit");
                 }
                 if (automaticOutlineVisible)
                 {
@@ -251,7 +260,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 DrawPathMarks(edited, proposed ?? baseline, camera);
                 DrawFitReading(edited, camera.transform.forward);
             }
-            if (proposed != null) return;
+            if (choosing || proposed != null) return;
+            DrawFrontHandles(edited);
             DrawShoulderHandle(edited, CordLandmark.LeftShoulder);
             DrawShoulderHandle(edited, CordLandmark.RightShoulder);
         }
@@ -294,11 +304,27 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawFrontControls()
         {
             EditorGUI.BeginChangeCheck();
+            float width = EditorGUILayout.DelayedFloatField(
+                new GUIContent("Drape width (mm)", "Positive moves each side outward by this distance."), fitter.DrapeWidthMm);
+            if (EditorGUI.EndChangeCheck())
+            {
+                fitter.SetDrapeWidth(width);
+                Refresh();
+            }
+            bool locked = EditorGUILayout.ToggleLeft("Lock Horizontal Position", fitter.LockHorizontalPosition);
+            if (locked != fitter.LockHorizontalPosition)
+            {
+                fitter.SetLockHorizontalPosition(locked);
+                Refresh();
+            }
+            if (!locked && displayedFit != null)
+                EditorGUILayout.LabelField("Actual lateral shift", $"{displayedFit.HorizontalShiftMm:+0.###;-0.###;0} mm");
+            EditorGUI.BeginChangeCheck();
             float drop = EditorGUILayout.DelayedFloatField(
                 new GUIContent("Front drop (mm)", "Positive lowers the front from its original height."), fitter.FrontDropMm);
             if (EditorGUI.EndChangeCheck())
             {
-                fitter.SetFrontDrop(drop);
+                RequestFrontDrop(drop);
                 Refresh();
             }
         }

@@ -40,6 +40,102 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void WideningAPlainULeavesTheBottomRoundedAndPreservesEachRing()
+        {
+            window.RequestFrontDrop(20);
+            var fitter = window.Workflow;
+            var start = fitter.PreviewAutomaticFit();
+            window.BeginFrontDrag(FrontHandle.Width);
+            window.UpdateFrontDrag(8);
+            window.EndFrontDrag();
+            var fit = fitter.PreviewEditedFit();
+            Assert.That(fit.Front, Is.EqualTo(start.Front));
+            foreach (int i in new[] { 12, 84 })
+            {
+                // At 70% or more of the way out, the U rises about half
+                // the 20 mm drop and stays well below a straight V.
+                Assert.That(Mathf.Abs(fit.Path[i].x), Is.GreaterThan(.056f));
+                Assert.That(fit.Path[i].y - fit.Front.y, Is.InRange(.009f, .011f));
+            }
+            var original = tube.vertices;
+            var bySource = fit.SourceIndices.Select((index, i) => (index, i))
+                .ToDictionary(item => item.index, item => fit.Vertices[item.i]);
+            for (int ring = 0; ring < 96; ring++)
+            for (int a = ring * 8; a < ring * 8 + 8; a++)
+            for (int b = ring * 8; b < a; b++)
+                Assert.That(Vector3.Distance(bySource[a], bySource[b]),
+                    Is.EqualTo(Vector3.Distance(original[a], original[b])).Within(.0001));
+        }
+
+        [Test]
+        public void ALocalShelfChangesDropWhileLockedAndOffersASideStepWhenUnlocked()
+        {
+            var fitter = window.Workflow;
+            var front = fitter.PreviewEditedFit().Front;
+            var ledge = front + Vector3.down * .0195f;
+            var x = Vector3.right * .001f;
+            var z = Vector3.forward * .001f;
+            patch.vertices = new[] { ledge - x - z, ledge - x + z, ledge + x + z, ledge + x - z };
+            patch.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            window.RequestFrontDrop(20);
+            var locked = window.ProposedPlacement;
+            Assert.That(locked.Front.x, Is.EqualTo(front.x).Within(.00001));
+            Assert.That(locked.Front.y, Is.EqualTo(front.y - .01742f).Within(.00001));
+            Assert.That(locked.Clearance.Passes, Is.True);
+            fitter.SetLockHorizontalPosition(false);
+            window.AcceptPlacement();
+            Assert.That(window.ProposedPlacement, Is.Null);
+            Assert.That(fitter.FrontDropMm, Is.Zero, "The lock change invalidated the proposal.");
+            window.RequestFrontDrop(20);
+            var side = window.ProposedPlacement;
+            Assert.That(side.Front.y, Is.EqualTo(front.y - .02f).Within(.00001));
+            Assert.That(Mathf.Abs(side.HorizontalShiftMm), Is.GreaterThan(1));
+            Assert.That(side.Clearance.Passes, Is.True);
+            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(front));
+            window.AcceptPlacement();
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(side.Vertices));
+            Undo.PerformUndo();
+            Assert.That(fitter.FrontDropMm, Is.Zero);
+            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
+            Assert.That(fitter.LockHorizontalPosition, Is.False);
+        }
+
+        [Test]
+        public void DropFollowsTheMarkedFrontAndLateralDragRequiresUnlocking()
+        {
+            var fitter = window.Workflow;
+            var marked = fitter.CordPath[2];
+            fitter.Mark(CordLandmark.Front, marked);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(Mathf.Abs(marked.x), Is.GreaterThan(.005f));
+            window.BeginFrontDrag(FrontHandle.Drop);
+            window.UpdateFrontDrag(10);
+            window.UpdateFrontDrag(20);
+            window.EndFrontDrag();
+            var dropped = fitter.PreviewEditedFit();
+            Assert.That(dropped.LockHorizontalPosition, Is.True);
+            Assert.That(Vector3.Distance(dropped.Front, marked + Vector3.down * .02f), Is.LessThan(.00001f));
+            fitter.SetHorizontalShift(6);
+            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(dropped.Front));
+            fitter.SetLockHorizontalPosition(false);
+            window.BeginFrontDrag(FrontHandle.Horizontal);
+            window.UpdateFrontDrag(6);
+            window.EndFrontDrag();
+            var shifted = fitter.PreviewEditedFit();
+            Assert.That(shifted.LockHorizontalPosition, Is.False);
+            Assert.That(shifted.Front.x - marked.x, Is.EqualTo(.006f).Within(.00001));
+            Assert.That(shifted.HorizontalShiftMm, Is.EqualTo(6).Within(.001));
+            fitter.SetLockHorizontalPosition(true);
+            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(shifted.Front));
+            Undo.PerformUndo();
+            Undo.PerformUndo();
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(dropped.Vertices));
+            Undo.PerformUndo();
+            Undo.PerformUndo();
+            Assert.That(fitter.FrontDropMm, Is.Zero);
+        }
+
+        [Test]
         public void SpreadSurvivesDraggingAcrossZeroUntilResetAndStopsAtTheAvailableSpan()
         {
             var shoulder = CordLandmark.RightShoulder;
