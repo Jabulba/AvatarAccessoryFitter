@@ -237,6 +237,40 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
         }
 
+        [Test]
+        public void AFalseJoinAcrossTheClaspGapCanBeReplacedWithAnUndoableSplit()
+        {
+            mesh.triangles = mesh.triangles.Where((_, i) => i / 36 != 23 && i / 36 != 24).ToArray();
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            barrel.name = "Clasp";
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .08f;
+            barrel.transform.localScale = new Vector3(.023f, .005f, .005f);
+            var vertices = mesh.vertices;
+            var triangles = mesh.triangles;
+            fitter.SelectNecklace(loop);
+
+            fitter.ChooseClaspPath(ClaspPathChoice.Join);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("gap"));
+            fitter.ChooseClaspPath(ClaspPathChoice.Split);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var ends = fitter.CordPath;
+            var expected = new[] { new Vector3(-.010442f, 0, -.079316f), new Vector3(.010442f, 0, -.079316f) };
+            foreach (var point in expected.Select(loop.transform.TransformPoint))
+                Assert.That(Mathf.Min(Vector3.Distance(point, ends[0]), Vector3.Distance(point, ends[^1])),
+                    Is.LessThan(.0001f));
+
+            Undo.PerformUndo();
+            Assert.That(fitter.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Undo.PerformRedo();
+            Assert.That(fitter.ClaspPath, Is.EqualTo(ClaspPathChoice.Split));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(mesh.vertices, Is.EqualTo(vertices));
+            Assert.That(mesh.triangles, Is.EqualTo(triangles));
+        }
+
         [TestCase(PieceRole.Clasp)]
         [TestCase(PieceRole.Pendant)]
         public void AnOpenTubeNeedsBothEndsAtTheSameRigidPiece(PieceRole role)

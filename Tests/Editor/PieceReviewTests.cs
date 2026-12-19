@@ -156,5 +156,73 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             Assert.That(renderer.sharedMesh, Is.SameAs(mesh));
         }
+
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void ClaspViewsKeepBothPathsAndPreserveTheLastRoleEdit(string model)
+        {
+            var renderer = Load(model);
+            var mesh = renderer.sharedMesh;
+            root.transform.SetPositionAndRotation(Vector3.one, Quaternion.Euler(15, 65, 4));
+            renderer.transform.localScale = new Vector3(.84f, .91f, .76f);
+            renderer.SetBlendShapeWeight(mesh.GetBlendShapeIndex("Width"), 100);
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                var review = window.Workflow;
+                review.SelectNecklace(root);
+                var tube = review.SelectedPiece;
+                var barrelCenter = renderer.transform.TransformPoint(new Vector3(0, .13839f, -.179f));
+                Assert.That(review.SelectPiece(new Ray(barrelCenter - renderer.transform.forward * .02f,
+                    renderer.transform.forward)), Is.True);
+                int barrel = review.SelectedPiece;
+                Assert.That(barrel, Is.Not.EqualTo(tube));
+                review.AssignRole(PieceRole.Cord);
+                review.AssignRole(PieceRole.Clasp);
+                Assert.That(window.ClaspView, Is.EqualTo((ClaspVisibility.XRay, true, false)));
+
+                var originalGeometry = review.Pieces.SelectMany(p => p.Vertices.Select(p.Renderer.transform.TransformPoint)).ToArray();
+                var joined = review.PreviewClaspPath(ClaspPathChoice.Join).ToArray();
+                Assert.That(joined.Min(p => Vector3.Distance(p, barrelCenter)), Is.LessThan(.0001f));
+                foreach (ClaspVisibility visibility in new[] { ClaspVisibility.Solid, ClaspVisibility.XRay })
+                foreach (bool path in new[] { false, true })
+                foreach (bool explode in new[] { false, true })
+                {
+                    window.SetClaspView(visibility, path, explode);
+                    Assert.That(window.ClaspView, Is.EqualTo((visibility, path, explode)));
+                    Assert.That(window.VisibleClaspPath, Is.EqualTo(path ? joined : System.Array.Empty<Vector3>()));
+                    Assert.That(window.ClaspPreviewLift.magnitude, explode ? Is.GreaterThan(.003f) : Is.Zero);
+                    Assert.That(review.SelectedPiece, Is.EqualTo(barrel));
+                    Assert.That(review.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
+                    Assert.That(review.PreviewClaspPath(ClaspPathChoice.Join), Is.EqualTo(joined));
+                    var split = review.PreviewClaspPath(ClaspPathChoice.Split);
+                    Assert.That(split.Count, Is.GreaterThan(2));
+                    foreach (var end in new[] { split[0], split[^1] })
+                        Assert.That(Mathf.Abs(renderer.transform.InverseTransformPoint(end).x), Is.GreaterThan(.005f));
+                    Assert.That(Vector3.Distance(split[0], split[^1]), Is.GreaterThan(.010f));
+                }
+
+                Undo.PerformUndo();
+                Assert.That(review.Pieces[barrel].Role, Is.EqualTo(PieceRole.Cord));
+                Undo.PerformRedo();
+                Assert.That(review.Pieces[barrel].Role, Is.EqualTo(PieceRole.Clasp));
+                Assert.That(review.Pieces[tube].Role, Is.EqualTo(PieceRole.Cord));
+                review.ChooseClaspPath(ClaspPathChoice.Split);
+                Assert.That(review.ConfirmPath(), Is.False);
+                Assert.That(review.PathProblem, Does.Contain("continuous tube"));
+                Undo.PerformUndo();
+                Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+                Assert.That(review.CordPath, Is.EqualTo(joined));
+                Assert.That(review.Pieces.SelectMany(p => p.Vertices.Select(p.Renderer.transform.TransformPoint)),
+                    Is.EqualTo(originalGeometry));
+                Assert.That(renderer.sharedMesh, Is.SameAs(mesh));
+                Assert.That(EditorUtility.IsDirty(mesh), Is.False);
+            }
+            finally
+            {
+                Undo.ClearUndo(window.Workflow);
+                Object.DestroyImmediate(window);
+            }
+        }
     }
 }

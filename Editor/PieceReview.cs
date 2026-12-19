@@ -52,6 +52,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (selectedPiece < 0 || pieces[selectedPiece].Role == role) return;
             BeginEdit("Assign " + role);
             pieces[selectedPiece].Role = role;
+            if (role == PieceRole.Clasp) inspectedBarrel = selectedPiece;
             int single = pieces.FindIndex(p => p.Role == PieceRole.Cord);
             if (single >= 0 && single != tracedPiece && single == pieces.FindLastIndex(p => p.Role == PieceRole.Cord))
                 TracePiece(single);
@@ -64,6 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var tube = pieces[index];
             cord = tube.Renderer;
             geometry = CordTrace.Analyze(SharedMesh(cord), tube);
+            claspPath = geometry.OpenTube ? ClaspPathChoice.Split : ClaspPathChoice.Join;
             ResetMarks();
             SuggestMarks();
         }
@@ -168,8 +170,10 @@ namespace Jabulba.AvatarAccessoryFitter
             ReadSignatures(out sourceSignature, out poseSignature);
             pieces.Clear();
             tracedPiece = selectedPiece = -1;
+            inspectedBarrel = -1;
             cord = null;
             geometry = new CordGeometry();
+            claspPath = ClaspPathChoice.Join;
             ResetMarks();
             if (!necklace) return;
             pieces = necklace.GetComponentsInChildren<Renderer>(true)
@@ -195,6 +199,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     geometry.Sections.Any(piece.Bounds.Contains))
                     piece.Role = PieceRole.Clasp;
             }
+            inspectedBarrel = pieces.FindIndex(piece => piece.Role == PieceRole.Clasp);
             ValidateRoles();
         }
     }
