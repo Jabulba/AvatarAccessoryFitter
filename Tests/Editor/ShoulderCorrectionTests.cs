@@ -40,6 +40,31 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void SpreadSurvivesDraggingAcrossZeroUntilResetAndStopsAtTheAvailableSpan()
+        {
+            var shoulder = CordLandmark.RightShoulder;
+            var fitter = window.Workflow;
+            window.CommitShoulderLift(shoulder, 10);
+            var local = fitter.PreviewEditedFit();
+            window.PreviewCorrection(shoulder);
+            window.AcceptCorrection();
+            window.BeginShoulderDrag(shoulder);
+            window.UpdateShoulderDrag(-10);
+            window.UpdateShoulderDrag(-10.1f);
+            window.EndShoulderDrag();
+            Assert.That(fitter.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Spread));
+            window.ResetShoulderLift(shoulder);
+            window.CommitShoulderLift(shoulder, 10);
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(local.Vertices));
+
+            necklace.transform.localScale = Vector3.one * .1f;
+            Assert.That(window.PreviewCorrection(shoulder), Is.Null);
+            Assert.That(window.CorrectionProblem, Does.Contain("limit"));
+            window.AcceptCorrection();
+            Assert.That(fitter.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Local));
+        }
+
+        [Test]
         public void NonIncidentFacesAcrossTheSameRingCanPierce()
         {
             Object.DestroyImmediate(tube);

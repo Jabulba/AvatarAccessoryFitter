@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -20,6 +21,10 @@ namespace Jabulba.AvatarAccessoryFitter
             inspectProposal ? CorrectionFor(current) ?? current : current;
 
         CordFitPreview correctionSource, correctionProposal;
+
+        public string CorrectionProblem => correctionSource != null && correctionProposal == null &&
+            showAutomaticFit && correctionSource == fitter.PreviewEditedFit() ?
+            "This lift is already at the available span limit. Try reducing its height." : null;
 
         public CordFitPreview VisibleCorrection =>
             correctionProposal == null ? null : CorrectionFor(showAutomaticFit ? fitter.PreviewEditedFit() : null);
@@ -44,6 +49,7 @@ namespace Jabulba.AvatarAccessoryFitter
             correctionProposal = baseline.WithShoulderLifts(fitter,
                 fitter.ShoulderLiftMm(CordLandmark.RightShoulder), fitter.ShoulderLiftMm(CordLandmark.LeftShoulder),
                 Proposed(CordLandmark.RightShoulder), Proposed(CordLandmark.LeftShoulder));
+            if (correctionProposal.Vertices.SequenceEqual(correctionSource.Vertices)) correctionProposal = null;
             Refresh();
             return correctionProposal;
         }
@@ -77,6 +83,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (proposed == null)
             {
                 DrawFindings(fit);
+                if (CorrectionProblem is string problem) EditorGUILayout.HelpBox(problem, MessageType.Info);
                 return;
             }
             int section = fit.LandmarkSection(correctionShoulder);

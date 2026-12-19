@@ -46,7 +46,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 Undo.RegisterCompleteObjectUndo(this, "Adjust " + ObjectNames.NicifyVariableName(shoulder.ToString()).ToLowerInvariant());
             }
             lift = millimeters;
-            if (millimeters == 0) SpanFor(shoulder) = LiftSpan.Local;
+        }
+
+        public void ResetShoulderLift(CordLandmark shoulder)
+        {
+            if (LiftFor(shoulder) == 0 && SpanFor(shoulder) == LiftSpan.Local) return;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(this, "Reset shoulder lift");
+            LiftFor(shoulder) = 0;
+            SpanFor(shoulder) = LiftSpan.Local;
         }
 
         ref float LiftFor(CordLandmark shoulder)

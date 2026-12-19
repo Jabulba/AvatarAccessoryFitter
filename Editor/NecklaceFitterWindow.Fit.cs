@@ -38,6 +38,12 @@ namespace Jabulba.AvatarAccessoryFitter
             Refresh();
         }
 
+        public void ResetShoulderLift(CordLandmark shoulder)
+        {
+            fitter.ResetShoulderLift(shoulder);
+            Refresh();
+        }
+
         public void StepShoulderLift(CordLandmark shoulder, int steps) =>
             CommitShoulderLift(shoulder, fitter.ShoulderLiftMm(shoulder) + steps * .1f);
 
@@ -188,8 +194,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (EditorGUI.EndChangeCheck()) CommitShoulderLift(shoulder, entered);
                 EditorGUILayout.LabelField("mm", GUILayout.Width(22));
                 if (GUILayout.Button("+0.1", GUILayout.Width(44))) StepShoulderLift(shoulder, 1);
-                using (new EditorGUI.DisabledScope(lift == 0))
-                    if (GUILayout.Button("Reset", GUILayout.Width(50))) CommitShoulderLift(shoulder, 0);
+                using (new EditorGUI.DisabledScope(lift == 0 && fitter.ShoulderSpan(shoulder) == LiftSpan.Local))
+                    if (GUILayout.Button("Reset", GUILayout.Width(50))) ResetShoulderLift(shoulder);
             }
             DrawLiftSpan(shoulder);
             var reading = fit.ShoulderClearance(shoulder);
