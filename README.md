@@ -26,9 +26,17 @@ Inspect the proposed roles before confirming. Pieces named Clasp or Ignore recei
 
 Review one closed loop or a tube with two open rims or flat end caps. Both ends must meet the same Clasp or Pendant, including inside a hollow bore. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
 
+## Choose the fitting surface
+
+Pose the avatar, select the skin and clothing mesh objects together in the Hierarchy or Scene view, then click **Add selected surface meshes**. The green wireframe shows the combined selection, including any hidden meshes you explicitly added. Closing the fitting window removes the preview. Mesh visibility stays unchanged.
+
+Expand **Pieces included** on the shirt. Use **Locate** to identify a piece in the Scene view. Uncheck the collar to expose the neck while keeping the shirt, and check it again to restore the outer layer. **Only** starts with just that piece. **Include whole mesh** resets that mesh’s piece choices.
+
+Drag a replacement object onto the shirt field. Piece choices follow matching geometry in the original mesh, independently of the current pose. A missing, ambiguous or unusable choice blocks fitting. Use **Repair with…** to identify its replacement or **Remove choice** to drop that one decision. Removing the mesh drops all its piece choices.
+
 ## Preview a plain loop
 
-With the avatar upright in the fit pose, select the skin or clothing in the Hierarchy and choose **Add selected surface meshes**. Confirm the cord path and choose **Preview automatic fit**. The white wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
+Automatic fitting currently supports closed loops. You can still review a cord with two real ends. For a loop, confirm the path and choose **Preview automatic fit**. The white wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
 
 Check the front, side and back in the Scene view. The rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
 
