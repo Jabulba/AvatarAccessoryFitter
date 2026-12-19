@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Unity.Collections;
+using UnityEditor;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    [Serializable]
+    public sealed class NecklacePiece
+    {
+        [SerializeField] Renderer renderer;
+        [SerializeField] Vector3[] vertices;
+        [SerializeField] int[] triangles;
+        [SerializeField] int[] sourceIndices;
+
+        public Renderer Renderer => renderer;
+        public IReadOnlyList<Vector3> Vertices => vertices;
+        public IReadOnlyList<int> Triangles => triangles;
+        public IReadOnlyList<int> SourceIndices => sourceIndices;
+
+        internal Bounds Bounds
+        {
+            get
+            {
+                var bounds = new Bounds(vertices[0], Vector3.zero);
+                foreach (var point in vertices) bounds.Encapsulate(point);
+                return bounds;
+            }
+        }
+
+        internal static IEnumerable<NecklacePiece> Capture(Renderer renderer, Mesh mesh)
+        {
+            using var snapshot = MeshUtility.AcquireReadOnlyMeshData(mesh);
+            var data = snapshot[0];
+            using var source = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp);
+            data.GetVertices(source);
+            var positions = source.ToArray();
+            if (renderer is SkinnedMeshRenderer skinned)
+            {
+                var posed = new Mesh();
+                try
+                {
+                    skinned.BakeMesh(posed, true);
+                    positions = posed.vertices;
+                }
+                finally { UnityEngine.Object.DestroyImmediate(posed); }
+            }
+
+            // Connect on the original surface, before skinning. Keep separate
+            // attribute vertices at UV and normal seams in the captured piece.
+            var parent = new int[source.Length];
+            var welded = new Dictionary<Vector3, int>();
+            for (int i = 0; i < source.Length; i++)
+            {
+                welded.TryAdd(source[i], i);
+                parent[i] = welded[source[i]];
+            }
+            int Root(int i)
+            {
+                while (parent[i] != i) i = parent[i] = parent[parent[i]];
+                return i;
+            }
+            var indices = new List<int>();
+            for (int i = 0; i < data.subMeshCount; i++)
+            {
+                var sub = data.GetSubMesh(i);
+                if (sub.topology != MeshTopology.Triangles) continue;
+                using var buffer = new NativeArray<int>(sub.indexCount, Allocator.Temp);
+                data.GetIndices(buffer, i);
+                indices.AddRange(buffer);
+            }
+            for (int i = 0; i < indices.Count; i += 3)
+            {
+                int a = Root(indices[i]);
+                parent[Root(indices[i + 1])] = a;
+                parent[Root(indices[i + 2])] = a;
+            }
+            foreach (var island in indices.GroupBy(Root))
+            {
+                int[] ids = island.Distinct().ToArray();
+                var local = ids.Select((id, i) => (id, i)).ToDictionary(pair => pair.id, pair => pair.i);
+                yield return new NecklacePiece
+                {
+                    renderer = renderer,
+                    vertices = ids.Select(i => positions[i]).ToArray(),
+                    triangles = island.Select(id => local[id]).ToArray(),
+                    sourceIndices = ids
+                };
+            }
+        }
+    }
+}

@@ -53,26 +53,32 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!cord) return;
             var mesh = SharedMesh(cord);
             if (mesh == geometry.Mesh && CordTrace.Signature(mesh) == geometry.Signature) return;
-            geometry = CordTrace.Analyze(mesh);
-            ResetMarks();
-            SuggestMarks();
+            DiscoverPieces();
         }
 
         public void SelectNecklace(GameObject root)
         {
             Undo.ClearUndo(this);
             necklace = root;
+            DiscoverPieces();
+        }
+
+        void DiscoverPieces()
+        {
             cord = null;
             geometry = new CordGeometry();
             ResetMarks();
-            if (!root) return;
-            foreach (var candidate in root.GetComponentsInChildren<Renderer>(true)
-                         .OrderByDescending(r => r.bounds.size.sqrMagnitude))
+            if (!necklace) return;
+            var pieces = necklace.GetComponentsInChildren<Renderer>(true)
+                .Where(r => SharedMesh(r))
+                .SelectMany(r => NecklacePiece.Capture(r, SharedMesh(r)))
+                .OrderByDescending(p => p.Bounds.size.sqrMagnitude);
+            foreach (var piece in pieces)
             {
-                var mesh = SharedMesh(candidate);
-                if (!mesh) continue;
-                cord = candidate;
-                geometry = CordTrace.Analyze(mesh);
+                var candidate = CordTrace.Analyze(SharedMesh(piece.Renderer), piece);
+                if (cord && !candidate.ClosedTube) continue;
+                cord = piece.Renderer;
+                geometry = candidate;
                 if (geometry.ClosedTube) break;
             }
             SuggestMarks();

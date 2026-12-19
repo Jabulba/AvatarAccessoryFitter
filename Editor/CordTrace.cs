@@ -39,21 +39,18 @@ namespace Jabulba.AvatarAccessoryFitter
             return signature;
         }
 
-        internal static CordGeometry Analyze(Mesh mesh)
+        internal static CordGeometry Analyze(Mesh mesh, NecklacePiece piece)
         {
             var geometry = new CordGeometry { Mesh = mesh, Signature = Signature(mesh) };
-            if (mesh) geometry.Sections = TraceSections(mesh, geometry);
+            if (mesh) geometry.Sections = TraceSections(piece, geometry);
             return geometry;
         }
 
         // In a long, thin tube the shortest side of each triangle runs around the
         // section. Group those edges, then follow the sections in mesh order.
-        static Vector3[] TraceSections(Mesh mesh, CordGeometry geometry)
+        static Vector3[] TraceSections(NecklacePiece piece, CordGeometry geometry)
         {
-            using var snapshot = MeshUtility.AcquireReadOnlyMeshData(mesh);
-            var data = snapshot[0];
-            using var vertices = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp);
-            data.GetVertices(vertices);
+            var vertices = piece.Vertices.ToArray();
             var welded = new Dictionary<Vector3, int>();
             var group = new int[vertices.Length];
             for (int i = 0; i < vertices.Length; i++)
@@ -63,7 +60,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 group[i] = first;
             }
 
-            geometry.Surface = vertices.ToArray();
+            geometry.Surface = vertices;
             var triangles = new List<int>();
 
             int Section(int i)
@@ -89,32 +86,26 @@ namespace Jabulba.AvatarAccessoryFitter
                 component[Root(u)] = Root(v);
             }
             var links = new List<(int, int)>();
-            for (int submesh = 0; submesh < data.subMeshCount; ++submesh)
+            var indices = piece.Triangles;
+            for (int i = 0; i < indices.Count; i += 3)
             {
-                var sub = data.GetSubMesh(submesh);
-                if (sub.topology != MeshTopology.Triangles) continue;
-                using var indices = new NativeArray<int>(sub.indexCount, Allocator.Temp);
-                data.GetIndices(indices, submesh);
-                for (int i = 0; i < indices.Length; i += 3)
-                {
-                    int a = indices[i], b = indices[i + 1], c = indices[i + 2];
-                    a = welded[vertices[a]];
-                    b = welded[vertices[b]];
-                    c = welded[vertices[c]];
-                    triangles.Add(a);
-                    triangles.Add(b);
-                    triangles.Add(c);
-                    Connect(a, b);
-                    Connect(b, c);
-                    Connect(c, a);
-                    float ab = (vertices[a] - vertices[b]).sqrMagnitude;
-                    float bc = (vertices[b] - vertices[c]).sqrMagnitude;
-                    float ca = (vertices[c] - vertices[a]).sqrMagnitude;
-                    if (bc < ab && bc <= ca) (a, b, c) = (b, c, a);
-                    else if (ca < ab && ca < bc) (a, b, c) = (c, a, b);
-                    group[Section(b)] = Section(a);
-                    links.Add((a, c));
-                }
+                int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                a = welded[vertices[a]];
+                b = welded[vertices[b]];
+                c = welded[vertices[c]];
+                triangles.Add(a);
+                triangles.Add(b);
+                triangles.Add(c);
+                Connect(a, b);
+                Connect(b, c);
+                Connect(c, a);
+                float ab = (vertices[a] - vertices[b]).sqrMagnitude;
+                float bc = (vertices[b] - vertices[c]).sqrMagnitude;
+                float ca = (vertices[c] - vertices[a]).sqrMagnitude;
+                if (bc < ab && bc <= ca) (a, b, c) = (b, c, a);
+                else if (ca < ab && ca < bc) (a, b, c) = (c, a, b);
+                group[Section(b)] = Section(a);
+                links.Add((a, c));
             }
 
             geometry.Triangles = triangles.ToArray();
@@ -165,7 +156,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var path = order.Select(i => centers[i]).ToArray();
             var bounds = new Bounds(path[0], Vector3.zero);
             foreach (var point in path) bounds.Encapsulate(point);
-            if (order.Count != neighbors.Count || bounds.size.magnitude <= mesh.bounds.extents.magnitude)
+            if (order.Count != neighbors.Count || bounds.size.magnitude <= piece.Bounds.extents.magnitude)
                 return Array.Empty<Vector3>();
             return path;
         }
