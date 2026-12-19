@@ -24,11 +24,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public Renderer CordRenderer => cord;
         public IReadOnlyList<Vector3> CordPath
         {
-            get
-            {
-                RefreshCord();
-                return cord ? path.Select(cord.transform.TransformPoint).ToArray() : System.Array.Empty<Vector3>();
-            }
+            get { RefreshCord(); return WorldPath(); }
         }
         internal IEnumerable<Vector3> MarkCandidates =>
             (geometry.Sections.Length == 0 ? geometry.Surface : geometry.Sections).Select(cord.transform.TransformPoint);
@@ -40,6 +36,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 RefreshCord();
                 if (!cord || !geometry.Mesh) return "Select a necklace with one continuous tube.";
                 if (RoleProblem() is string issue) return issue;
+                var barrel = InspectionBarrel();
+                if (barrel != null)
+                {
+                    bool endsAtClasp = ConnectsCordEnds(barrel);
+                    if (claspPath == ClaspPathChoice.Join && endsAtClasp)
+                        return "The joined path crosses a gap. Choose Split path at clasp to stop at the two cord ends.";
+                    if (claspPath == ClaspPathChoice.Split && !endsAtClasp)
+                        return "The split path stops inside a continuous tube. Choose Join path through clasp.";
+                }
                 return string.IsNullOrEmpty(problem) ? null : problem;
             }
         }
