@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using Unity.Collections;
+using UnityEditor;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Jabulba.AvatarAccessoryFitter.Tests
+{
+    [TestFixture("PC", 60, 8, .84f, .91f, .76f, 100, 100, 100)]
+    [TestFixture("Mobile", 40, 5, 1.24f, 1.09f, 1.31f, 70, 60, 80)]
+    public class GankyilClearanceTests
+    {
+        const float PositionTolerance = .0000002f;
+        const float ThicknessTolerance = .0001f;
+
+        readonly string model;
+        readonly int ringCount, sides;
+        readonly Vector3 scale;
+        readonly float[] adjustments;
+
+        NecklaceFitter fitter;
+        GameObject necklace, fittingSurface;
+        SkinnedMeshRenderer renderer;
+        Mesh surface, sourceMesh;
+        int[] blendShapes, sourceTriangles;
+        Vector3[] sourceVertices;
+        Matrix4x4 cordPlacement, pendantPlacement;
+        Transform pendant;
+
+        public GankyilClearanceTests(string model, int ringCount, int sides, float x, float y, float z,
+            float width, float depth, float rise)
+        {
+            this.model = model;
+            this.ringCount = ringCount;
+            this.sides = sides;
+            scale = new Vector3(x, y, z);
+            adjustments = new[] { width, depth, rise };
+        }
+
+        [SetUp]
+        public void LoadAdjustedProfile()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+
+            necklace = Object.Instantiate(asset);
+            renderer = necklace.GetComponentInChildren<SkinnedMeshRenderer>();
+            sourceMesh = renderer.sharedMesh;
+            renderer.transform.localScale = scale;
+            blendShapes = new[] { "Width", "Depth", "Rise" }.Select(sourceMesh.GetBlendShapeIndex).ToArray();
+            Assert.That(blendShapes, Has.All.GreaterThanOrEqualTo(0));
+            for (int i = 0; i < blendShapes.Length; i++)
+                renderer.SetBlendShapeWeight(blendShapes[i], adjustments[i]);
+
+            cordPlacement = renderer.localToWorldMatrix;
+            pendant = necklace.GetComponentInChildren<MeshFilter>().transform;
+            pendantPlacement = pendant.localToWorldMatrix;
+            sourceVertices = ReadPosedVertices();
+            sourceTriangles = ReadSourceTriangles();
+
+            surface = new Mesh();
+            fittingSurface = new GameObject("Shirt", typeof(MeshFilter), typeof(MeshRenderer));
+            fittingSurface.GetComponent<MeshFilter>().sharedMesh = surface;
+            fitter = ScriptableObject.CreateInstance<NecklaceFitter>();
+            fitter.SelectNecklace(necklace);
+        }
+
+        [TearDown]
+        public void CleanUp()
+        {
+            if (fitter) Undo.ClearUndo(fitter);
+            Object.DestroyImmediate(fitter);
+            Object.DestroyImmediate(fittingSurface);
+            Object.DestroyImmediate(surface);
+            Object.DestroyImmediate(necklace);
+        }
+
+        [Test]
+        public void ALocalFaceShowsTheGapAndDistinguishesPermittedOverlapFromClipping()
+        {
+            // First preview the free drape over a distant surface. The test seam
+            // replaces this surface at a known downward-facing front face.
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1), new Vector3(1, -.5f, 1),
+                new Vector3(1, -.5f, -1));
+            ConfirmFit();
+            var freeDrape = fitter.PreviewAutomaticFit();
+            var sourceFace = SourceCordFaces(SourceEdges())
+                .Where(face => FaceNormal(sourceVertices[face.a], sourceVertices[face.b], sourceVertices[face.c]).y < -.7f)
+                .OrderBy(face => Vector3.Distance(
+                    (sourceVertices[face.a] + sourceVertices[face.b] + sourceVertices[face.c]) / 3,
+                    new Vector3(.022f, .04f, -.005f)))
+                .First();
+            var fitted = BySourceIndex(freeDrape);
+            var a = fitted[sourceFace.a];
+            var b = fitted[sourceFace.b];
+            var c = fitted[sourceFace.c];
+            var outside = (a + b + c) / 3;
+            var normal = FaceNormal(a, b, c);
+            var along = (b - a).normalized * .00005f;
+            var across = Vector3.Cross(normal, along);
+
+            CheckSeam(.96f, 1, false, "! 0.04 mm short");
+            CheckSeam(.96f, .9f, true, "+ Clear");
+            CheckSeam(-.8f, -.5f, false, "! 0.3 mm short");
+            CheckSeam(-.4998f, -.5f, true, "~ Permitted overlap");
+            AssertOriginalSetup();
+
+            void CheckSeam(float gapMm, float requestMm, bool passes, string status)
+            {
+                // The entire patch is parallel to, and projects into, the
+                // interior of this polygonal cord face.
+                var patch = outside + normal * (gapMm / 1000);
+                SetSurface(patch - along - across, patch + across, patch + along - across);
+                fitter.SetCordClearance(requestMm);
+                var fit = fitter.PreviewAutomaticFit();
+                Assert.That(fit.Vertices, Is.EqualTo(freeDrape.Vertices), "The seam should miss the support rays.");
+                var reading = fit.Clearance;
+                Assert.That(reading.MeasuredMm, Is.EqualTo(gapMm).Within(.00005),
+                    $"Expected a local witness near {outside:F8} but measured {reading.OutsidePoint:F8} to {reading.SurfacePoint:F8}");
+                Assert.That(reading.RequestedMm, Is.EqualTo(requestMm));
+                Assert.That(reading.Passes, Is.EqualTo(passes));
+                Assert.That(reading.Label, Does.Contain(status));
+                if (passes && gapMm < 0)
+                {
+                    Assert.That(reading.Label, Does.Contain("-0.5 mm"));
+                    Assert.That(reading.Color, Is.EqualTo(new Color(1, .68f, .1f)));
+                }
+                if (!passes) Assert.That(reading.Color, Is.EqualTo(Color.red));
+                Assert.That(Vector3.Distance(reading.SurfacePoint, patch), Is.LessThan(.000071f));
+                Assert.That(Vector3.Distance(reading.SurfacePoint - reading.OutsidePoint, normal * (gapMm / 1000)),
+                    Is.LessThan(PositionTolerance));
+            }
+        }
+
+        [Test]
+        public void EverySourceRingKeepsItsAdjustedProfileAfterBending()
+        {
+            var edges = SourceEdges();
+            var faces = SourceCordFaces(edges);
+            Assert.That(faces.Length, Is.EqualTo(ringCount * sides * 2));
+            var cordIndices = faces.SelectMany(face => new[] { face.a, face.b, face.c }).Distinct().ToArray();
+            var sourcePositions = cordIndices.ToLookup(i => sourceVertices[i]);
+
+            // In the adjusted fixtures, ring edges are under 4 mm while
+            // edges between rings are longer than 4 mm. Connectivity therefore
+            // identifies each polygon directly from the source triangles.
+            var rings = ConnectedSets(sourcePositions.Select(group => group.Key), p =>
+                edges[p].Where(q => Vector3.Distance(p, q) < .004f)).ToArray();
+            Assert.That(rings.Length, Is.EqualTo(ringCount));
+            Assert.That(rings.Select(ring => ring.Count), Has.All.EqualTo(sides));
+            var ringIndices = rings.Select(ring => ring.SelectMany(p => sourcePositions[p]).ToArray()).ToArray();
+            Assert.That(ringIndices.SelectMany(indices => indices), Is.EquivalentTo(cordIndices));
+
+            var front = fitter.CordPath[0];
+            var chest = front + Vector3.forward * .012f;
+            SetSurface(chest + new Vector3(-.2f, -.1f, 0), chest + new Vector3(.2f, -.1f, 0),
+                chest + new Vector3(.2f, .1f, 0), chest + new Vector3(-.2f, .1f, 0));
+            ConfirmFit();
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path[0].z - front.z, Is.GreaterThan(.012f));
+            Assert.That(fit.SourceIndices, Is.EquivalentTo(cordIndices));
+
+            var fitted = BySourceIndex(fit);
+            foreach (var indices in ringIndices)
+            for (int i = 0; i < indices.Length; i++)
+            for (int j = 0; j < i; j++)
+            {
+                int a = indices[i], b = indices[j];
+                Assert.That(Vector3.Distance(fitted[a], fitted[b]),
+                    Is.EqualTo(Vector3.Distance(sourceVertices[a], sourceVertices[b])).Within(ThicknessTolerance),
+                    $"Source ring vertices {a} and {b}");
+            }
+            AssertOriginalSetup();
+        }
+
+        void ConfirmFit()
+        {
+            fitter.AddFittingSurface(fittingSurface);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        void SetSurface(params Vector3[] vertices)
+        {
+            surface.Clear();
+            surface.vertices = vertices;
+            surface.triangles = vertices.Length == 3 ? new[] { 0, 1, 2 } : new[] { 0, 1, 2, 0, 2, 3 };
+        }
+
+        Vector3[] ReadPosedVertices()
+        {
+            var snapshot = new Mesh();
+            try
+            {
+                renderer.BakeMesh(snapshot, useScale: true);
+                return snapshot.vertices.Select(renderer.transform.TransformPoint).ToArray();
+            }
+            finally { Object.DestroyImmediate(snapshot); }
+        }
+
+        int[] ReadSourceTriangles()
+        {
+            using var data = MeshUtility.AcquireReadOnlyMeshData(sourceMesh);
+            using var indices = new NativeArray<int>((int)sourceMesh.GetIndexCount(0), Allocator.Temp);
+            data[0].GetIndices(indices, 0);
+            return indices.ToArray();
+        }
+
+        Dictionary<Vector3, HashSet<Vector3>> SourceEdges()
+        {
+            var edges = sourceVertices.Distinct().ToDictionary(p => p, p => new HashSet<Vector3>());
+            for (int i = 0; i < sourceTriangles.Length; i += 3)
+            for (int j = 0; j < 3; j++)
+            {
+                var a = sourceVertices[sourceTriangles[i + j]];
+                var b = sourceVertices[sourceTriangles[i + (j + 1) % 3]];
+                edges[a].Add(b);
+                edges[b].Add(a);
+            }
+            return edges;
+        }
+
+        (int a, int b, int c)[] SourceCordFaces(Dictionary<Vector3, HashSet<Vector3>> edges)
+        {
+            var tube = ConnectedSets(edges.Keys, p => edges[p]).Single(piece => piece.Count == ringCount * sides);
+            return Enumerable.Range(0, sourceTriangles.Length / 3)
+                .Select(i => (a: sourceTriangles[3 * i], b: sourceTriangles[3 * i + 1], c: sourceTriangles[3 * i + 2]))
+                .Where(face => tube.Contains(sourceVertices[face.a])).ToArray();
+        }
+
+        static IEnumerable<HashSet<Vector3>> ConnectedSets(IEnumerable<Vector3> points,
+            Func<Vector3, IEnumerable<Vector3>> neighbors)
+        {
+            var remaining = new HashSet<Vector3>(points);
+            var pending = new Stack<Vector3>();
+            while (remaining.Count > 0)
+            {
+                var start = remaining.First();
+                var component = new HashSet<Vector3> { start };
+                remaining.Remove(start);
+                pending.Push(start);
+                while (pending.Count > 0)
+                {
+                    foreach (var next in neighbors(pending.Pop()))
+                    {
+                        if (!remaining.Remove(next)) continue;
+                        component.Add(next);
+                        pending.Push(next);
+                    }
+                }
+                yield return component;
+            }
+        }
+
+        static Vector3 FaceNormal(Vector3 a, Vector3 b, Vector3 c) =>
+            Vector3.Cross((b - a) * 1000, (c - a) * 1000).normalized;
+
+        static Dictionary<int, Vector3> BySourceIndex(CordFitPreview fit) =>
+            fit.SourceIndices.Select((index, i) => (index, i)).ToDictionary(pair => pair.index, pair => fit.Vertices[pair.i]);
+
+        void AssertOriginalSetup()
+        {
+            Assert.That(renderer.sharedMesh, Is.SameAs(sourceMesh));
+            Assert.That(ReadSourceTriangles(), Is.EqualTo(sourceTriangles));
+            Assert.That(ReadPosedVertices(), Is.EqualTo(sourceVertices));
+            Assert.That(renderer.localToWorldMatrix, Is.EqualTo(cordPlacement));
+            Assert.That(pendant.localToWorldMatrix, Is.EqualTo(pendantPlacement));
+            Assert.That(blendShapes.Select(renderer.GetBlendShapeWeight), Is.EqualTo(adjustments));
+        }
+    }
+}
