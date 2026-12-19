@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Throwaway prototype. How should a creator correct an automatic fit in the Scene view?
-     Three views (?variant=A, B or C) of the same in-memory example. No Unity code or asset writes.
+     A includes an optional Compare button. B and C retain the earlier alternatives (?variant=A, B or C). No Unity code or asset writes.
      A drawn test pose and explicit sample clearances stand in for projection and collision detection. -->
 <html lang="en">
 <head>
@@ -135,6 +135,18 @@ dialog .options label{font-size:14px}
  .art>svg{max-width:100%}
 }
 @media(min-width:731px){footer{position:sticky;bottom:0;z-index:1}}
+.reviewEdits,.receipt{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;background:#203850;border-top:1px solid #52779f;color:#e7f2ff;font-size:13px;padding:10px 16px}
+.reviewEdits b,.receipt b{display:inline-flex;gap:7px;align-items:center}
+.reviewEdits.remove,.receipt.remove{background:#413528;border-color:#8d734b;color:#ffe3b6}
+.receipt{padding:7px 15px}
+.receipt button{min-height:20px;font-size:12px;padding:0 5px;margin-left:auto}
+.reviewEdits .details,.receipt .details{display:flex;gap:6px 16px;flex-wrap:wrap}
+.details span{white-space:nowrap}
+.reviewEdits .details span{padding:3px 9px;background:#141c257a;border-radius:4px}
+.reviewEdits.empty{background:#262d36;color:#c8d0dc;border-color:#434e5c}
+[data-act="compare"]{min-height:28px;padding:4px 10px}
+.toolbar .icon{width:16px;height:16px}
+@media(max-width:730px){.reviewEdits,.receipt{gap:5px;padding:8px 12px}.receipt button{margin-left:0}dialog .actions button{font-size:13px;padding:6px 8px}}
 </style>
 </head>
 <body>
@@ -147,6 +159,7 @@ const views={A:'Drag handles',B:'Guided fixes',C:'Compare fits'};
 let variant=new URL(location.href).searchParams.get('variant');
 if(!Object.hasOwn(views,variant)) variant='A';
 const initial={high:0,low:0,drop:0,bow:0,locked:true,seam:false};
+let compareOpen=false;
 let fit={...initial}, historyBack=[],historyNext=[], selected='high',ghost=true, drag=null, modal=null, saved=false;
 const tone={clear:'#68dfc7',allow:'#ffca6a',clip:'#ff8984'};
 const name={high:'High shoulder',low:'Low shoulder',front:'Front drop'};
@@ -171,9 +184,14 @@ function remember(old){
  if(!changed(old,fit))return;
  historyBack.push(old);historyNext=[];saved=false;
 }
-function setFit(patch){const old=fit;fit={...fit,...patch};remember(old);render()}
+function setFit(patch,receipt=null){
+ const old=fit;
+ fit={...fit,...patch,receipt};
+ if(!changed(old,fit)&&!receipt)fit=old;
+ remember(old);render();
+}
 function icon(k){
- const paths={undo:'M9 5 3 11l6 6M4 11h10a6 6 0 0 1 6 6v2',redo:'m15 5 6 6-6 6m5-6H10a6 6 0 0 0-6 6v2',reset:'M3 12a9 9 0 1 0 2-6L3 9m0-6v6h6',issue:'M12 3 2 21h20L12 3Zm0 7v4m0 3v.2',ok:'m4 12 5 5 11-11',project:'M5 4h14M12 4v11m-4-4 4 4 4-4M3 15v5h18v-5'};
+ const paths={compare:'M3 4h18v16H3ZM12 4v16',undo:'M9 5 3 11l6 6M4 11h10a6 6 0 0 1 6 6v2',redo:'m15 5 6 6-6 6m5-6H10a6 6 0 0 0-6 6v2',reset:'M3 12a9 9 0 1 0 2-6L3 9m0-6v6h6',issue:'M12 3 2 21h20L12 3Zm0 7v4m0 3v.2',ok:'m4 12 5 5 11-11',project:'M5 4h14M12 4v11m-4-4 4 4 4-4M3 15v5h18v-5'};
  return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>';
 }
 function button(action,label,cls='',disabled=false){return '<button type="button" data-act="'+action+'" class="'+cls+'" '+(disabled?'disabled':'')+'>'+label+'</button>'}
@@ -320,8 +338,22 @@ function sectionView(s,k){
 function legend(){
  return `<div class="legend"><span><i style="color:${tone.clip}">!</i> Below minimum</span><span><i style="color:${tone.allow}">≈</i> Allowed overlap</span><span><i style="color:${tone.clear}">✓</i> Clear</span></div>`
 }
+function corrections(s){
+ return [['High shoulder',s.high],['Low shoulder',s.low],['Drape width',s.bow]]
+  .filter(([,n])=>n!==0).map(([label,n])=>label+' '+mm(n,label==='Drape width'?0:1));
+}
+function countEdits(items){return items.length+' correction'+(items.length===1?'':'s')}
+function editLabels(items){
+ return '<div class="details">'+items.map(label=>'<span>'+label+'</span>').join('')+'</div>'
+}
+function receipt(s){
+ if(!s.receipt)return '';
+ const {items,keep}=s.receipt;
+ const text=items.length?(keep?'Reapplied ':'Cleared ')+countEdits(items):'Projected without manual corrections';
+ return `<div role="status" class="receipt ${keep?'':'remove'}"><b>${icon('ok')}${text}</b>${editLabels(items)}${button('dismiss','Dismiss','flat')}</div>`;
+}
 function readings(s){
- return `<div class="readings"><span>High lift &nbsp;<b>${mm(s.high)}</b></span><span>Low lift &nbsp;<b>${mm(s.low)}</b></span><span>Front &nbsp;<b>${dropText(s.drop)}</b></span><span>Shift &nbsp;<b>${side(s)?'12 mm right':'Locked'}</b></span><span>Drape width &nbsp;<b>${mm(s.bow,0)}</b></span><span class="grow"></span><span>${s.seam?'Raised seam':'Original shirt'} · Fit pose</span></div>`
+ return `${receipt(s)}<div class="readings"><span>High lift &nbsp;<b>${mm(s.high)}</b></span><span>Low lift &nbsp;<b>${mm(s.low)}</b></span><span>Front &nbsp;<b>${dropText(s.drop)}</b></span><span>Shift &nbsp;<b>${side(s)?'12 mm right':'Locked'}</b></span><span>Drape width &nbsp;<b>${mm(s.bow,0)}</b></span><span class="grow"></span><span>${s.seam?'Raised seam':'Original shirt'} · Fit pose</span></div>`
 }
 function range(key,text,value,min,max,step=1){
  const val=fit[key];
@@ -353,9 +385,11 @@ function front(withLock=true){
  ${withLock?lock():''}`;
 }
 function toolbar(allowGhost){
- return `<div class="toolbar"><b>Front</b><span class="divider"></span>${legend()}<div class="grow"></div>${allowGhost?`<label class="row"><input id="ghost" type="checkbox" ${ghost?'checked':''}><span class="dash"></span>Automatic fit</label>`:''}</div>`
+ const toggle=variant==='A'?`<button data-act="compare" aria-pressed="${compareOpen}" class="${compareOpen?'on':''}">${icon('compare')}${compareOpen?'Close comparison':'Compare'}</button>`:'';
+ return `<div class="toolbar"><b>Front</b><span class="divider"></span>${legend()}<div class="grow"></div>${allowGhost?`<label class="row"><input id="ghost" type="checkbox" ${ghost?'checked':''}><span class="dash"></span>Automatic outline</label>`:''}${toggle}</div>`
 }
 function variantA(){
+ if(compareOpen)return variantC();
  return `<main><div class="scene">${toolbar(true)}
  ${scene(fit,'live',true,ghost?base(fit):null)}
  <div class="fitInfo">Drag a shoulder or the pendant vertically. Drag the side handle sideways to reshape both sides.</div>${readings(fit)}</div>
@@ -427,20 +461,30 @@ function projectReview(){
   return option(title,s,id,bad.length?name[focus]+' · '+t.title:'All three checks pass',
    'High lift '+mm(s.high)+' · Low lift '+mm(s.low)+' · Drape width '+mm(s.bow,0),bad.length?tone.clip:tone.clear)
  };
- review.innerHTML=`<section class="stack"><h2 id="reviewHeading">Project again</h2><p class="note">Recalculate from the original cord. The front drop and horizontal lock stay as set. Compare the result before replacing your current fit.</p></section>
- <div class="options"><div class="tabs">${button('keep','Keep corrections',keep?'on':'')}${button('clear','Clear corrections',keep?'':'on')}</div>
+ const items=corrections(fit),count=countEdits(items);
+ const preview=items.length?(keep?'Preview with '+count:'Preview without corrections'):'New projection';
+ const action=items.length?(keep?'Project & reapply '+count:'Project & clear '+count):'Use new projection';
+ const description=items.length?(keep?'The preview includes these corrections':'These corrections will be removed'):'No manual corrections to reapply';
+ const issue=faults(proposed)[0];
+ const result=issue?name[issue]+' is '+sample(proposed,issue).title+(keep&&items.length?' after reapplying your corrections.':'.')+' Fix before baking.':'All clearance checks pass. You can undo changes in one step.';
+ review.innerHTML=`<section class="stack"><h2 id="reviewHeading">Project again</h2><p class="note">Start from the original cord. Keep the current front drop and horizontal lock.</p></section>
+ <div class="options">${items.length?`<div class="tabs">${button('keep','Keep corrections',keep?'on':'')}${button('clear','Clear corrections',keep?'':'on')}</div>`:''}
  <label class="row"><input id="seam" type="checkbox" ${seam?'checked':''}>Try a 0.4 mm higher shirt seam</label></div>
- <div class="pair">${summary(fit,'Current fit','current')}${summary(proposed,'New projection','proposed')}</div>
- <div class="actions"><span class="note">${keep?'Reapply both local lifts and the drape width once.':'Remove both local lifts and reset the drape width.'} ${faults(proposed).length?'Check the highlighted areas before baking.':'You can undo this in one step.'}</span>
- ${button('cancel','Cancel')}${button('accept',keep?'Use new projection':'Clear edits and project','primary')}</div>`;
+ <div class="reviewEdits ${!items.length?'empty':keep?'':'remove'}" role="status"><b>${description}</b>${editLabels(items)}</div>
+ <div class="pair">${summary(fit,'Current fit','current')}${summary(proposed,preview,'proposed')}</div>
+ <div class="actions"><span class="note" style="color:${issue?tone.clip:tone.clear}">${result}</span>
+ ${button('cancel','Cancel')}${button('accept',action,'primary')}</div>`;
  if(!review.open)review.showModal();
 }
 function finishModal(apply){
  const pending=modal;
  review.close();modal=null;
  if(apply){
-  if(pending.kind==='project')selected=faults(pending.proposed)[0]||selected;
-  setFit(pending.proposed);
+  if(pending.kind==='project'){
+   selected=faults(pending.proposed)[0]||selected;
+   setFit(pending.proposed,{keep:pending.keep,items:corrections(fit)});
+   if(matchMedia('(max-width:730px)').matches)app.querySelector('.receipt')?.scrollIntoView({block:'center'});
+  }else setFit(pending.proposed);
  }else render();
 }
 review.addEventListener('cancel',e=>{e.preventDefault();finishModal(false)});
@@ -455,6 +499,8 @@ document.addEventListener('click',e=>{
  const pick=e.target.closest('[data-pick]');if(pick){selectPart(pick.dataset.pick);return}
  const el=e.target.closest('button[data-act]');if(!el||el.disabled)return;
  const [a,k]=el.dataset.act.split('-');
+ if(a==='compare'){compareOpen=!compareOpen;render();app.querySelector('[data-act="compare"]').focus({preventScroll:true});return}
+ if(a==='dismiss'){fit={...fit,receipt:null};render();return}
  if(a==='next'||a==='prev')return switchView(a==='next'?1:-1);
  if(a==='cancel'||a==='accept')return finishModal(a==='accept');
  if(a==='keep'||a==='clear'){modal.keep=a==='keep';projectReview();return}
@@ -464,7 +510,7 @@ document.addEventListener('click',e=>{
   if(src.length){dst.push(fit);fit=src.pop();saved=false}
  }else if(a==='reset'){
   const old=fit;fit={...initial};remember(old);
-  selected='high';ghost=true;saved=false;
+  selected='high';ghost=true;saved=false;compareOpen=false;
  }else if(a==='pick')selected=k;
  else if(a==='advance')selected={high:'low',low:'front',front:'high'}[selected];
  else if(a==='locate')selected=faults(fit)[0]||selected;
@@ -531,7 +577,7 @@ app.addEventListener('pointermove',e=>{
  const value=key==='drop'?clamp(Math.round(old.drop+dy/1.6),-24,36):
   key==='bow'?clamp(Math.round(old.bow+dx/.55),-12,20):
   clamp(round(old[key]-dy/30),-1,1.5);
- if(value!==fit[key]){fit={...old,[key]:value};saved=false;render()}
+ if(value!==fit[key]){fit={...old,[key]:value,receipt:value===old[key]?old.receipt:null};saved=false;render()}
 });
 function finishDrag(e){
  if(!drag||drag.id!==e.pointerId)return;
