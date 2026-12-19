@@ -79,6 +79,63 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void PreviewSpreadsASharpLiftWithoutLosingHeightOrReplacingTheCurrentFit()
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1),
+                new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1));
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                window.Select(necklace);
+                var workflow = window.Workflow;
+                workflow.AddFittingSurface(fittingSurface);
+                Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
+                window.SetAutomaticFitVisible(true);
+                const CordLandmark shoulder = CordLandmark.RightShoulder;
+                var mark = workflow.Landmark(shoulder).Value;
+                var path = workflow.CordPath;
+                int center = Enumerable.Range(0, path.Count).OrderBy(i => (path[i] - mark).sqrMagnitude).First();
+                int neighbor = (center + 1) % path.Count;
+                var automatic = workflow.PreviewAutomaticFit();
+                window.CommitShoulderLift(shoulder, 9);
+                workflow.SetLiftSpan(shoulder, LiftSpan.Narrow);
+                window.SelectAutomaticFitSection(neighbor);
+                var current = workflow.PreviewEditedFit();
+                Assert.That(current.Clearance.Passes, Is.True);
+                Assert.That(HasKink(current), Is.True);
+                var gap = window.VisibleSceneClearance.Value.MeasuredMm;
+
+                var proposed = window.PreviewCorrection(shoulder);
+                Assert.That(proposed.Path[center], Is.EqualTo(current.Path[center]));
+                Assert.That(proposed.Path[center].y, Is.EqualTo(automatic.Path[center].y + .009f).Within(.00001));
+                Assert.That(proposed.Path[neighbor].y, Is.GreaterThan(current.Path[neighbor].y + .001f));
+                Assert.That(HasKink(proposed), Is.False);
+                Assert.That(proposed.Clearance.Passes, Is.True);
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
+                window.CancelCorrection();
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+
+                window.PreviewCorrection(shoulder);
+                window.AcceptCorrection();
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(proposed.Vertices));
+                Assert.That(HasKink(workflow.PreviewEditedFit()), Is.False);
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.GreaterThan(gap + 1));
+                Undo.PerformUndo();
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+                Assert.That(HasKink(workflow.PreviewEditedFit()), Is.True);
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
+                window.StepShoulderLift(shoulder, 1);
+                Assert.That(workflow.ShoulderLiftMm(shoulder), Is.EqualTo(9.1f).Within(.00001));
+                AssertOriginalSetup();
+
+                bool HasKink(CordFitPreview fit) =>
+                    fit.PathFindings.Any(f => f.Kind == CordPathIssue.Kink && f.Section == center);
+            }
+            finally { Object.DestroyImmediate(window); }
+        }
+
+        [Test]
         public void ALocalFaceShowsTheGapAndDistinguishesPermittedOverlapFromClipping()
         {
             // First preview the free drape over a distant surface. The test seam

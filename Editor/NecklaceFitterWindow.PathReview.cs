@@ -1,0 +1,138 @@
+using UnityEditor;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    public sealed partial class NecklaceFitterWindow
+    {
+        CordLandmark correctionShoulder;
+        CordFitPreview correctionSource, correctionProposal;
+
+        public CordFitPreview VisibleCorrection =>
+            correctionProposal == null ? null : CorrectionFor(showAutomaticFit ? fitter.PreviewEditedFit() : null);
+
+        CordFitPreview CorrectionFor(CordFitPreview edited)
+        {
+            if (correctionSource != edited) correctionSource = correctionProposal = null;
+            return correctionProposal;
+        }
+
+        public CordFitPreview PreviewCorrection(CordLandmark shoulder)
+        {
+            correctionSource = correctionProposal = null;
+            var baseline = showAutomaticFit ? fitter.PreviewAutomaticFit() : null;
+            if (baseline == null || fitter.ShoulderLiftMm(shoulder) == 0 ||
+                fitter.ShoulderSpan(shoulder) == LiftSpan.Spread) return null;
+
+            correctionShoulder = shoulder;
+            correctionSource = fitter.PreviewEditedFit(baseline);
+            LiftSpan Proposed(CordLandmark side) => shoulder == side ? LiftSpan.Spread : fitter.ShoulderSpan(side);
+            correctionProposal = baseline.WithShoulderLifts(
+                fitter.ShoulderLiftMm(CordLandmark.RightShoulder), fitter.ShoulderLiftMm(CordLandmark.LeftShoulder),
+                Proposed(CordLandmark.RightShoulder), Proposed(CordLandmark.LeftShoulder));
+            Refresh();
+            return correctionProposal;
+        }
+
+        public void CancelCorrection()
+        {
+            correctionSource = correctionProposal = null;
+            Refresh();
+        }
+
+        public void AcceptCorrection()
+        {
+            // Reject a stale proposal if the pose, surface or edits changed.
+            if (VisibleCorrection != null)
+                fitter.SetLiftSpan(correctionShoulder, LiftSpan.Spread);
+            CancelCorrection();
+        }
+
+        static string Symbol(CordPathFinding finding) => finding.Kind switch
+        {
+            CordPathIssue.SelfIntersection => "X",
+            CordPathIssue.Reversal => "!",
+            _ => "~"
+        };
+
+        void DrawPathReview(CordFitPreview fit)
+        {
+            EditorGUILayout.LabelField("Cord path review", EditorStyles.boldLabel);
+            var proposed = CorrectionFor(fit);
+            if (proposed == null)
+            {
+                DrawFindings(fit);
+                return;
+            }
+            int section = fit.LandmarkSection(correctionShoulder);
+            string label = ObjectNames.NicifyVariableName(correctionShoulder.ToString());
+            float lift = fitter.ShoulderLiftMm(correctionShoulder);
+            EditorGUILayout.LabelField($"{label} · Spread the lift and keep {lift:+0.###;-0.###;0} mm",
+                EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField($"Current bend {fit.BendDegrees(section):0.#}° · Proposed {proposed.BendDegrees(section):0.#}°");
+            EditorGUILayout.LabelField("Current fit", EditorStyles.boldLabel);
+            DrawFindings(fit);
+            EditorGUILayout.LabelField("Proposed fit  " + proposed.Clearance.Label, EditorStyles.wordWrappedLabel);
+            DrawFindings(proposed);
+            using var actions = new EditorGUILayout.HorizontalScope();
+            if (GUILayout.Button("Cancel")) CancelCorrection();
+            if (GUILayout.Button("Accept correction")) AcceptCorrection();
+        }
+
+        void DrawFindings(CordFitPreview fit)
+        {
+            if (fit.PathFindings.Count == 0) EditorGUILayout.LabelField("Path clear");
+            foreach (var finding in fit.PathFindings)
+            {
+                using var row = new EditorGUILayout.HorizontalScope();
+                if (GUILayout.Button($"{Symbol(finding)}  Section {finding.Section + 1}", GUILayout.Width(105)))
+                    SelectAutomaticFitSection(finding.Section);
+                var status = finding.IsFailure ? "Failure" : "Advisory";
+                EditorGUILayout.LabelField(status + " · " + finding.Explanation, EditorStyles.wordWrappedLabel);
+            }
+        }
+
+        void DrawLiftSpan(CordLandmark shoulder)
+        {
+            if (fitter.ShoulderLiftMm(shoulder) == 0) return;
+            using var row = new EditorGUILayout.HorizontalScope();
+            var span = fitter.ShoulderSpan(shoulder);
+            EditorGUILayout.LabelField("Span  " + span, GUILayout.Width(105));
+            bool narrow = span == LiftSpan.Narrow;
+            if (GUILayout.Button(narrow ? "Local" : "Narrow"))
+            {
+                fitter.SetLiftSpan(shoulder, narrow ? LiftSpan.Local : LiftSpan.Narrow);
+                Refresh();
+            }
+            if (span != LiftSpan.Spread && GUILayout.Button("Preview correction")) PreviewCorrection(shoulder);
+        }
+
+        static void DrawPathMarks(CordFitPreview fit, CordFitPreview reference, Camera camera)
+        {
+            Handles.color = new Color(.28f, .66f, 1f);
+            var path = fit.Path;
+            for (int i = 0; i < path.Count; i++)
+            {
+                int next = (i + 1) % path.Count;
+                if (path[i] != reference.Path[i] || path[next] != reference.Path[next])
+                    Handles.DrawAAPolyLine(3, path[i], path[next]);
+            }
+
+            int row = 0;
+            foreach (var finding in fit.PathFindings)
+            {
+                int i = finding.Section;
+                var point = path[i];
+                var color = finding.IsFailure ? new Color(1, .22f, .18f) : new Color(1, .71f, .12f);
+                Handles.color = color;
+                Handles.DrawAAPolyLine(5, path[(i + path.Count - 1) % path.Count], point, path[(i + 1) % path.Count]);
+                float size = HandleUtility.GetHandleSize(point);
+                Handles.DrawSolidDisc(point, camera.transform.forward, size * .05f);
+                var label = point + camera.transform.up * (size * (.28f + .23f * (row++ % 4)));
+                Handles.DrawLine(point, label);
+                Handles.Label(label, Symbol(finding) + "  " + finding.Explanation,
+                    new GUIStyle(EditorStyles.whiteBoldLabel) { normal = { textColor = color } });
+            }
+        }
+    }
+}

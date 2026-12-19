@@ -18,7 +18,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool shoulderDragUndoRecorded;
 
         public bool AutomaticOutlineVisible => automaticOutlineVisible;
-        public bool FitComparisonVisible => fitComparisonVisible;
+        public bool FitComparisonVisible => fitComparisonVisible && VisibleCorrection == null;
 
         public void SetAutomaticOutlineVisible(bool visible)
         {
@@ -82,7 +82,11 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             displayedFit = visible && placement == Placement.None ? fitter.PreviewEditedFit() : null;
             showAutomaticFit = displayedFit != null;
-            if (!showAutomaticFit) EndShoulderDrag();
+            if (!showAutomaticFit)
+            {
+                EndShoulderDrag();
+                CancelCorrection();
+            }
             selectedSection = -1;
             Refresh();
         }
@@ -141,8 +145,9 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 bool outline = EditorGUILayout.ToggleLeft("Automatic outline", automaticOutlineVisible);
                 if (outline != automaticOutlineVisible) SetAutomaticOutlineVisible(outline);
-                if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare"))
-                    SetFitComparisonVisible(!fitComparisonVisible);
+                using (new EditorGUI.DisabledScope(correctionProposal != null))
+                    if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare"))
+                        SetFitComparisonVisible(!fitComparisonVisible);
             }
             EditorGUILayout.HelpBox("Drag either shoulder vertically. White clears the minimum. " +
                 "Amber permits overlap. Red needs more room.", MessageType.Info);
@@ -153,8 +158,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (displayedFit != null)
             {
                 DrawClearanceReview(displayedFit);
-                DrawShoulderControls(displayedFit, CordLandmark.LeftShoulder);
-                DrawShoulderControls(displayedFit, CordLandmark.RightShoulder);
+                DrawPathReview(displayedFit);
+                if (correctionProposal == null)
+                {
+                    DrawShoulderControls(displayedFit, CordLandmark.LeftShoulder);
+                    DrawShoulderControls(displayedFit, CordLandmark.RightShoulder);
+                }
             }
         }
 
@@ -175,6 +184,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 using (new EditorGUI.DisabledScope(lift == 0))
                     if (GUILayout.Button("Reset", GUILayout.Width(50))) CommitShoulderLift(shoulder, 0);
             }
+            DrawLiftSpan(shoulder);
             var reading = fit.ShoulderClearance(shoulder);
             if (LiftActionLabel(reading) is string action)
             {
@@ -189,31 +199,35 @@ namespace Jabulba.AvatarAccessoryFitter
             var baseline = fitter.PreviewAutomaticFit(surface);
             if (baseline == null) return;
             var edited = fitter.PreviewEditedFit(baseline);
+            var proposed = CorrectionFor(edited);
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint)
             {
                 var camera = SceneView.currentDrawingSceneView.camera;
-                if (fitComparisonVisible)
+                if (proposed != null || fitComparisonVisible)
                 {
+                    var other = proposed ?? baseline;
                     var right = camera.transform.right;
                     float min = float.PositiveInfinity, max = float.NegativeInfinity;
-                    foreach (var point in baseline.Path)
-                    {
-                        float x = Vector3.Dot(point, right);
-                        min = Mathf.Min(min, x);
-                        max = Mathf.Max(max, x);
-                    }
-                    var top = baseline.Path[baseline.LandmarkSection(CordLandmark.Back)];
+                    foreach (var point in edited.Path) min = Mathf.Min(min, Vector3.Dot(point, right));
+                    foreach (var point in other.Path) max = Mathf.Max(max, Vector3.Dot(point, right));
+                    var top = other.Path[other.LandmarkSection(CordLandmark.Back)];
                     float margin = HandleUtility.GetHandleSize(top) * .28f;
                     var offset = -right * (max - min + margin);
                     using (new Handles.DrawingScope(Matrix4x4.Translate(offset)))
                     {
-                        DrawFitGeometry(baseline);
+                        DrawFitGeometry(other);
+                        if (proposed != null)
+                        {
+                            DrawPathMarks(proposed, edited, camera);
+                            DrawFitReading(proposed, camera.transform.forward);
+                        }
                         Handles.color = Color.white;
-                        Handles.Label(top, "Automatic fit");
+                        Handles.Label(top, proposed == null ? "Automatic fit" : "Proposed fit");
                     }
                     Handles.color = Color.white;
-                    Handles.Label(edited.Path[edited.LandmarkSection(CordLandmark.Back)], "Edited fit");
+                    Handles.Label(edited.Path[edited.LandmarkSection(CordLandmark.Back)],
+                        proposed == null ? "Edited fit" : "Current fit");
                 }
                 if (automaticOutlineVisible)
                 {
@@ -221,8 +235,10 @@ namespace Jabulba.AvatarAccessoryFitter
                     Handles.DrawDottedLines(OutlineSegments(baseline), 4);
                 }
                 DrawFitGeometry(edited);
+                DrawPathMarks(edited, proposed ?? baseline, camera);
                 DrawFitReading(edited, camera.transform.forward);
             }
+            if (proposed != null) return;
             DrawShoulderHandle(edited, CordLandmark.LeftShoulder);
             DrawShoulderHandle(edited, CordLandmark.RightShoulder);
         }

@@ -39,6 +39,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(patch);
         }
 
+        [Test]
+        public void ChangedPoseClosesTheSpreadPreviewAndCannotApplyAnUnseenCorrection()
+        {
+            var shoulder = CordLandmark.LeftShoulder;
+            window.CommitShoulderLift(shoulder, 9);
+            window.Workflow.SetLiftSpan(shoulder, LiftSpan.Narrow);
+            window.SetFitComparisonVisible(true);
+            var proposal = window.PreviewCorrection(shoulder);
+            Assert.That(window.VisibleCorrection, Is.SameAs(proposal));
+            Assert.That(window.FitComparisonVisible, Is.False);
+            necklace.transform.position = Vector3.up * .01f;
+            Assert.That(window.VisibleCorrection, Is.Null);
+            window.AcceptCorrection();
+            Assert.That(window.Workflow.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Narrow));
+            Assert.That(window.FitComparisonVisible, Is.True);
+        }
+
         [TestCase(87, false)]
         [TestCase(89.5f, true)]
         public void AProjectedCrossingOnlyFailsWhereTheCordFacesIntersect(float tilt, bool intersects)

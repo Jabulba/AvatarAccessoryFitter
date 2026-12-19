@@ -64,6 +64,7 @@ namespace Jabulba.AvatarAccessoryFitter
             picking = false;
             showAutomaticFit = false;
             fitComparisonVisible = false;
+            correctionSource = correctionProposal = null;
             EndShoulderDrag();
             fitter = DraftFor(ResolveNecklace(root));
             displayedSurfaceChoices = null;

@@ -12,6 +12,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<Vector3> Path { get; }
         public IReadOnlyList<CordPathFinding> PathFindings => pathFindings ??= CordPathReview.Check(sections, this);
         IReadOnlyList<CordPathFinding> pathFindings;
+        internal float BendDegrees(int section) =>
+            CordPathReview.Bend(Path, section, CordPathReview.Reach(sections.OriginalPath, Path));
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
@@ -139,7 +141,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     available += Vector3.Distance(Path[end], Path[next]);
                     end = next;
                 }
-                float radius = Mathf.Min(.04f, available);
+                float radius = Mathf.Min(span == LiftSpan.Spread ? .08f : .04f, available);
                 float plateau = Mathf.Min(Vector3.Distance(Path[center], Path[Next(center)]), radius * .5f);
                 int current = center;
                 float distance = 0;

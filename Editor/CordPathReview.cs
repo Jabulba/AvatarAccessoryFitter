@@ -28,7 +28,7 @@ namespace Jabulba.AvatarAccessoryFitter
             CordCrossings.Find(sections, fit, findings);
             var original = sections.OriginalPath;
             var path = fit.Path;
-            float reach = Mathf.Min(.016f, Mathf.Min(Length(original), Length(path)) / 8);
+            float reach = Reach(original, path);
             for (int i = 0; i < path.Count; i++)
             {
                 // Provisional review thresholds. Use the same physical reach
@@ -46,6 +46,9 @@ namespace Jabulba.AvatarAccessoryFitter
             return findings.AsReadOnly();
         }
 
+        internal static float Reach(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> path) =>
+            Mathf.Min(.016f, Mathf.Min(Length(original), Length(path)) / 8);
+
         static float Length(IReadOnlyList<Vector3> curve)
         {
             float length = 0;
@@ -54,7 +57,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return length;
         }
 
-        static float Bend(IReadOnlyList<Vector3> curve, int section, float reach)
+        internal static float Bend(IReadOnlyList<Vector3> curve, int section, float reach)
         {
             Vector3 Along(int step)
             {
