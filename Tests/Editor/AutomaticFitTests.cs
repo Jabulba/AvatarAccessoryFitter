@@ -526,6 +526,40 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
         }
 
+        [TestCase(4)]
+        [TestCase(96)]
+        public void AShoulderOnTheRimStillFitsEveryRealSection(int rings)
+        {
+            if (rings == 4)
+            {
+                Object.DestroyImmediate(tube);
+                loop.GetComponent<MeshFilter>().sharedMesh = tube = CordPathTests.PlainLoop(4, 8, .00108f);
+                var rotation = Quaternion.AngleAxis(45, Vector3.up);
+                tube.vertices = tube.vertices.Select(p => rotation * p).ToArray();
+                tube.triangles = tube.triangles.Where((_, i) => i / 48 != 1).ToArray();
+            }
+            else tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(loop.transform, false);
+            clasp.transform.localPosition = Vector3.back * (rings == 4 ? .05657f : .08f);
+            clasp.transform.localScale = new Vector3(rings == 4 ? .116f : .024f, .005f, .005f);
+            fitter.SelectNecklace(loop);
+            var path = fitter.CordPath;
+            if (rings == 96)
+            {
+                fitter.Mark(CordLandmark.RightShoulder, path[0]);
+                fitter.Mark(CordLandmark.Back, path[^1]);
+            }
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path.Count, Is.EqualTo(path.Count));
+            Assert.That(fit.Path.All(p => float.IsFinite(p.magnitude) && p.magnitude > .001f), Is.True);
+            Assert.That(Vector3.Distance(fit.Path[0], fit.Path[^1]),
+                Is.EqualTo(Vector3.Distance(path[0], path[^1])).Within(.0001f));
+        }
+
         [Test]
         public void ASplitClaspCarriesEachRealRimWithItAndLeavesTheGapOpen()
         {

@@ -161,6 +161,13 @@ namespace Jabulba.AvatarAccessoryFitter
             void FitArc(int start, int end, int step, Vector3 mid, Vector3 shoulder, Vector3 outwards)
             {
                 int count = (step * (end - start) + path.Length) % path.Length;
+                if (count == 0)
+                {
+                    // A shoulder can be the rim itself. No tube lies
+                    // between the two marks to sample or smooth.
+                    result[start] = mid;
+                    return;
+                }
                 int At(int i) => (start + step * i + path.Length) % path.Length;
                 var length = new float[count + 1];
                 for (int i = 1; i <= count; i++)
