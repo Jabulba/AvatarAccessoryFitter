@@ -24,7 +24,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         public CordPathPreview VisibleSceneCordPath => showAutomaticFit
-            ? FittedScenePath(fitter.PreviewAutomaticFit()) : fitter.SceneCordPath(showClaspPath);
+            ? FittedScenePath(fitter.PreviewEditedFit()) : fitter.SceneCordPath(showClaspPath);
 
         CordPathPreview FittedScenePath(CordFitPreview fit) =>
             fit == null || fit.Clasp != null && !showClaspPath ? CordPathPreview.Empty

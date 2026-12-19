@@ -104,11 +104,12 @@ namespace Jabulba.AvatarAccessoryFitter
             return mark;
         }
 
-        internal Vector3[] Project(Vector3[] path, float[] radii, float clearance, bool open = false)
+        internal Vector3[] Project(Vector3[] path, float[] radii, float clearance, out int[] landmarkSections, bool open)
         {
             var result = new Vector3[path.Length];
             var indices = marks.Select(mark => Enumerable.Range(0, path.Length)
                 .OrderBy(i => (mark - path[i]).sqrMagnitude).First()).ToArray();
+            landmarkSections = indices;
             int Index(CordLandmark mark) => indices[(int)mark];
             int Along(CordLandmark mark) => (Index(mark) - Index(Front) + path.Length) % path.Length;
             int winding = Along(RightShoulder) < Along(LeftShoulder) ? 1 : -1;

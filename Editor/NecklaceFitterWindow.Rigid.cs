@@ -6,7 +6,7 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitterWindow
     {
         public ClearanceReading? VisibleClaspClearance =>
-            showAutomaticFit ? fitter.PreviewAutomaticFit()?.Clasp?.Clearance : null;
+            showAutomaticFit ? fitter.PreviewEditedFit()?.Clasp?.Clearance : null;
 
         public void CommitClaspClearance(float? millimeters)
         {

@@ -8,6 +8,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         readonly bool open;
         readonly Vector3[] path;
+        internal Vector3[] SourcePath => path;
         readonly Vector3[] tangents;
         readonly (int a, int b, float t)[] positions;
         readonly Vector3[] offsets;
