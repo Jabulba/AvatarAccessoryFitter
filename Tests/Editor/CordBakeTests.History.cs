@@ -64,7 +64,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 revised.sharedMesh = replacement;
                 revised.SetBlendShapeWeight(0, 70);
             }
-            Assert.That(window.Refit(saved, overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(window.SwitchToFit(saved, overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(cord.sharedMesh, Is.EqualTo(saved.Mesh));
+            Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(40));
+            Assert.That(model.GetComponent<SkinnedMeshRenderer>().GetBlendShapeWeight(0), Is.EqualTo(70));
+            Assert.That(window.Refit(saved), Is.True, Fitter.HistoryProblem);
             Assert.That(cord.sharedMesh, Is.EqualTo(mesh));
             Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(40));
             CheckPose(cord, initial);

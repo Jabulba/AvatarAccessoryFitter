@@ -82,6 +82,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (var target in targets)
                 {
                     var recorded = SavedProperties(current, target).Select(change => change.Path).ToHashSet();
+                    // Switching can require a new override to preserve a
+                    // slider whose inherited default has changed since Bake.
+                    if (target is SkinnedMeshRenderer skinTarget &&
+                        PrefabUtility.GetCorrespondingObjectFromSource(skinTarget) is SkinnedMeshRenderer inherited &&
+                        inherited.sharedMesh)
+                        for (int i = 0; i < current.BlendShapeWeights.Count && i < inherited.sharedMesh.blendShapeCount; i++)
+                            if (inherited.GetBlendShapeWeight(i) != current.BlendShapeWeights[i])
+                                recorded.Add($"m_BlendShapeWeights.Array.data[{i}]");
                     var live = SetupOverride.Capture(target).Select(change => change.Path).Where(FittingField);
                     if (!recorded.SetEquals(live)) conflicts.Add(target.name + " prefab overrides");
                 }
@@ -155,7 +163,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (var part in parts) Place(part.Transform, part.LocalPosition, part.LocalRotation, part.LocalScale);
                 // Replaying overrides alone would inherit a replacement
                 // source or slider default from an edited prefab.
-                bool overrideDefaults = operation == SetupAction.Refit && !targets.Contains(owner) &&
+                bool overrideDefaults = operation != SetupAction.Restore && !targets.Contains(owner) &&
                     (SharedMesh(renderer) != setup.Mesh || owner is SkinnedMeshRenderer skin &&
                         setup.BlendShapeWeights.Where((weight, i) => skin.GetBlendShapeWeight(i) != weight).Any());
                 if (targets.Contains(owner) || overrideDefaults)
