@@ -202,6 +202,9 @@ namespace Jabulba.AvatarAccessoryFitter
     [Serializable]
     public sealed class FitVersion
     {
+        [SerializeField] internal string[] failures, advisories;
+        public IReadOnlyList<string> Advisories => advisories ?? Array.Empty<string>();
+        public IReadOnlyList<string> Failures => failures ?? Array.Empty<string>();
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
         [SerializeField] internal float requestedClearanceMm;

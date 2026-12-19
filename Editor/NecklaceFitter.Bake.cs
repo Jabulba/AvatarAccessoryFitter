@@ -7,6 +7,32 @@ using static Jabulba.AvatarAccessoryFitter.NecklaceHistory;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
+    public sealed class BakeReview
+    {
+        public string HardStop { get; internal set; }
+        readonly List<string> failures = new();
+        public IReadOnlyList<string> Failures => failures.AsReadOnly();
+        readonly List<string> advisories = new();
+        public IReadOnlyList<string> Advisories => advisories.AsReadOnly();
+
+        internal void Fail(string message)
+        {
+            if (!failures.Contains(message)) failures.Add(message);
+        }
+
+        internal void Advise(string message) => advisories.Add(message);
+
+        internal void CheckClearance(string part, ClearanceReading reading)
+        {
+            if (reading.Passes) return;
+            string consequence = reading.MeasuredMm < 0 ? "The part clips into the surface." :
+                "The smaller gap leaves less room for motion.";
+            Fail($"{part} clearance · {reading.Label}. {consequence} Lift the cord or adjust the minimum.");
+        }
+
+        internal string Problem => HardStop ?? (failures.Count == 0 ? null : string.Join("\n", failures));
+    }
+
     public sealed partial class NecklaceFitter
     {
         NecklaceHistory SelectedHistory => cord ? For(cord) : histories.Count == 1 ? histories.Values.Single() : null;
@@ -34,7 +60,30 @@ namespace Jabulba.AvatarAccessoryFitter
             return histories.TryGetValue(renderer, out var saved) && saved ? saved.SourceFor(current) : current;
         }
 
-        public string BakeProblem => ValidateBake(out _);
+        public string BakeProblem => ReviewBake().Problem;
+        public BakeReview ReviewBake() => ReviewBake(out _);
+
+        BakeReview ReviewBake(out CordFitPreview preview)
+        {
+            var issue = ValidateBake(out preview);
+            if (issue != null) return new BakeReview { HardStop = issue };
+            return ReviewFit(preview);
+        }
+
+        internal BakeReview ReviewFit(CordFitPreview preview)
+        {
+            var review = new BakeReview();
+            review.CheckClearance("Cord", preview.Clearance);
+            if (preview.Clasp != null) review.CheckClearance("Clasp", preview.Clasp.Clearance);
+            if (preview.Pendant != null) review.CheckClearance("Pendant", preview.Pendant.Clearance);
+            foreach (var finding in preview.PathFindings)
+                if (finding.IsFailure)
+                    review.Fail($"Cord section {finding.Section + 1} · {finding.Explanation}. The loop may fold or overlap. Reduce the lift or adjust drape width.");
+                else
+                    review.Advise($"Cord section {finding.Section + 1} · {finding.Explanation}. Check the silhouette or spread the lift.");
+            return review;
+        }
+
         public string LastBakeError { get; private set; }
 
         string ValidateBake(out CordFitPreview preview)
@@ -44,14 +93,8 @@ namespace Jabulba.AvatarAccessoryFitter
             preview = PreviewEditedFit();
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before baking.";
             if (ClaspPlacementProblem(preview) is string placement) return placement;
-            if (preview.Clasp != null && !preview.Clasp.Clearance.Passes) return "Clasp clearance: " + preview.Clasp.Clearance.Label;
-            if (preview.Pendant != null && !preview.Pendant.Clearance.Passes) return "Pendant clearance: " + preview.Pendant.Clearance.Label;
-            if (!preview.Clearance.Passes) return "Cord clearance: " + preview.Clearance.Label;
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
-            foreach (var finding in preview.PathFindings)
-                if (finding.IsFailure)
-                    return $"Cord section {finding.Section + 1} · {finding.Explanation}. Correct the path before baking.";
             if (!AssetDatabase.Contains(SourceMesh(cord)))
                 return "Save the original cord mesh as an asset before baking.";
             if (!HasSceneId(necklace) || !HasSceneId(cord) || pieces.Any(p => !HasSceneId(p.Renderer)) ||
@@ -76,15 +119,23 @@ namespace Jabulba.AvatarAccessoryFitter
 
         Component MeshOwner => cord is SkinnedMeshRenderer ? cord : cord.GetComponent<MeshFilter>();
 
-        public FitVersion Bake()
+        public FitVersion Bake() => Bake(null);
+
+        internal FitVersion Bake(Func<BakeReview, bool> confirm)
         {
-            LastBakeError = ValidateBake(out var preview);
-            if (LastBakeError != null) return null;
+            var review = ReviewBake(out var preview);
+            LastBakeError = review.Problem;
+            if (review.HardStop != null) return null;
+            if (review.Failures.Count != 0)
+            {
+                if (confirm == null || !confirm(review)) return null;
+                LastBakeError = null;
+            }
             var mesh = Instantiate(SourceMesh(cord));
             try
             {
                 ShapeCord(mesh, preview);
-                return SaveVersion(mesh, preview);
+                return SaveVersion(mesh, preview, review);
             }
             catch (Exception error)
             {
@@ -147,7 +198,7 @@ namespace Jabulba.AvatarAccessoryFitter
             mesh.RecalculateBounds();
         }
 
-        ClearanceReading CheckAssignment(CordFitPreview preview, Vector3[] pose)
+        ClearanceReading CheckAssignment(CordFitPreview preview, Vector3[] pose, BakeReview review)
         {
             var world = preview.SourceIndices.Select(i => cord.transform.TransformPoint(pose[i])).ToArray();
             // Half the thickness budget at each endpoint bounds the change
@@ -158,7 +209,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var surface = CaptureFittingSurface().ClearanceIndex;
             var reading = surface.Measure(world, preview.Triangles,
                 preview.RequestedClearanceMm, out _);
-            if (!reading.Passes) throw new InvalidOperationException("Saved cord clearance: " + reading.Label);
+            review.CheckClearance("Cord", reading);
             CheckPart("Clasp", preview.Clasp);
             CheckPart("Pendant", preview.Pendant);
             return reading;
@@ -174,7 +225,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (!(Vector3.Distance(points[i], part.Vertices[i]) <= .00005f))
                         throw new InvalidOperationException($"Cannot preserve {name} placement. Check the parent scale and skinning.");
                 var gap = surface.Measure(points, part.Triangles, part.Clearance.RequestedMm, out _);
-                if (!gap.Passes) throw new InvalidOperationException($"Saved {name} clearance: " + gap.Label);
+                review.CheckClearance(name, gap);
             }
         }
 
@@ -236,7 +287,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 PrefabUtility.RecordPrefabInstancePropertyModifications(node);
         }
 
-        FitVersion SaveVersion(Mesh mesh, CordFitPreview preview)
+        FitVersion SaveVersion(Mesh mesh, CordFitPreview preview, BakeReview review)
         {
             if (!AssetDatabase.IsValidFolder(Output)) AssetDatabase.CreateFolder("Assets", "AvatarAccessoryFitter");
             if (!AssetDatabase.IsValidFolder(Output + "/Editor")) AssetDatabase.CreateFolder(Output, "Editor");
@@ -283,8 +334,13 @@ namespace Jabulba.AvatarAccessoryFitter
                     PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 PlaceRigidParts(preview);
                 Undo.FlushUndoRecordObjects();
-                var reading = CheckAssignment(preview, pose);
+                int reviewed = review.Failures.Count;
+                var reading = CheckAssignment(preview, pose, review);
+                if (review.Failures.Count > reviewed)
+                    throw new InvalidOperationException(review.Problem);
                 version = CaptureVersion(owner, AssetDatabase.AssetPathToGUID(assetPath), preview);
+                version.failures = review.Failures.ToArray();
+                version.advisories = review.Advisories.ToArray();
                 version.measuredClearanceMm = reading.MeasuredMm;
                 record.versions.Add(version);
                 if (!existing)
@@ -335,13 +391,26 @@ namespace Jabulba.AvatarAccessoryFitter
             return result;
         }
 
+        public FitVersion BakeAnyway(Func<BakeReview, bool> confirm)
+        {
+            var result = fitter.Bake(confirm);
+            Refresh();
+            return result;
+        }
+
         void DrawBakeControls()
         {
             EditorGUILayout.Space();
-            string issue = fitter.BakeProblem;
+            var review = fitter.ReviewBake();
+            foreach (string advisory in review.Advisories)
+                EditorGUILayout.HelpBox(advisory, MessageType.Info);
+            string issue = review.Problem;
             if (issue != null) EditorGUILayout.HelpBox(issue, MessageType.Warning);
             using (new EditorGUI.DisabledScope(issue != null))
                 if (GUILayout.Button("Bake")) Bake();
+            if (review.Failures.Count != 0 && GUILayout.Button("Bake Anyway"))
+                BakeAnyway(current => EditorUtility.DisplayDialog("Accept failures for this version only?",
+                    current.Problem, "Bake Anyway", "Go Back"));
             if (fitter.LastBakeError != null && issue == null)
                 EditorGUILayout.HelpBox(fitter.LastBakeError, MessageType.Error);
             int number = 0;
