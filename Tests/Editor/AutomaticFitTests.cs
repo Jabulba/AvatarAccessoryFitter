@@ -638,6 +638,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var adjacent = tilted.Path[1] - tilted.Path[^2];
             Assert.That(Vector3.Angle(adjacent, Vector3.right), Is.GreaterThan(.1f));
             Assert.That(Vector3.Angle(through, adjacent), Is.LessThan(.1f));
+            // The rear wall is at -65 mm. With a 1.08 mm tube radius
+            // and a 1 mm request, the midpoint belongs at -67.08 mm.
+            var origin = (open[0] + open[^1]) * .5f;
+            var destination = Vector3.back * .06708f;
+            var turn = Quaternion.FromToRotation(Vector3.right, adjacent);
+            Vector3 Intended(Vector3 point) => destination + turn * (point - origin);
+            var barrelSource = clasp.GetComponent<MeshFilter>().sharedMesh.vertices;
+            for (int i = 0; i < tilted.Clasp.Vertices.Count; i++)
+            {
+                var point = clasp.transform.TransformPoint(barrelSource[tilted.Clasp.SourceIndices[i]]);
+                Assert.That(Vector3.Distance(tilted.Clasp.Vertices[i], Intended(point)), Is.LessThanOrEqualTo(.0001f));
+            }
+            foreach (var rim in new[] { open[0], open[^1] })
+            {
+                var vertices = Enumerable.Range(0, tilted.Vertices.Count)
+                    .Where(i => Vector3.Distance(source[tilted.SourceIndices[i]], rim) < .002f).ToArray();
+                Assert.That(vertices.Length, Is.EqualTo(8));
+                foreach (int i in vertices)
+                    Assert.That(Vector3.Distance(tilted.Vertices[i], Intended(source[tilted.SourceIndices[i]])),
+                        Is.LessThanOrEqualTo(.0001f));
+            }
             Assert.That(fitter.CordPath, Is.EqualTo(open));
             Assert.That(fitter.PathConfirmed, Is.True);
 
