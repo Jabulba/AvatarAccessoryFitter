@@ -25,6 +25,16 @@ namespace Jabulba.AvatarAccessoryFitter
         // An unbaked revision uses the original mesh with different sliders.
         // Record the actual scene state, including any Unity bounds overrides.
         [SerializeReference] CordSetup refitBaseline;
+        [SerializeField] List<PieceRole> missingRoles = new();
+        public IReadOnlyList<PieceRole> MissingRoles => missingRoles;
+
+        public void RemoveMissingRole(PieceRole role)
+        {
+            if (!missingRoles.Contains(role)) return;
+            BeginEdit("Remove missing " + role);
+            missingRoles.Remove(role);
+            ConfirmPath();
+        }
 
         bool ChangeFit(FitVersion version, SetupAction action, bool overwriteEdits)
         {
@@ -51,7 +61,11 @@ namespace Jabulba.AvatarAccessoryFitter
             bool Reparented(Transform node, string parentId) => parentId != null && ParentId(node) != parentId;
             if (Reparented(root.transform, setup.RootParentId) || Reparented(renderer.transform, setup.CordParentId))
                 return Reject("Return the necklace and cord to their saved parents before restoring their local positions.");
-            var parts = saved.RigidParts(setup).ToArray();
+            // Earlier versions may have used parts that no longer exist.
+            // A refit can recover the other choices and flag missing roles
+            // from the chosen version once the original cord is restored.
+            var parts = saved.RigidParts(setup)
+                .Where(item => action != SetupAction.Refit || item.part?.Transform).ToArray();
             foreach (var (label, part) in parts)
             {
                 if (part == null || !part.Transform || !part.Transform.IsChildOf(root.transform))
@@ -156,7 +170,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
 
                 DiscoverPieces();
-                if (version != null) LoadChoices(version);
+                if (version != null) LoadChoices(version, operation == SetupAction.Refit);
                 Undo.FlushUndoRecordObjects();
                 if (operation == SetupAction.Refit)
                     refitBaseline = new CordSetup(necklace, renderer, owner, external: parts.Select(part => part.Transform));
@@ -222,7 +236,7 @@ namespace Jabulba.AvatarAccessoryFitter
             PrefabUtility.SetPropertyModifications(root, changes.ToArray());
         }
 
-        void LoadChoices(FitVersion version)
+        void LoadChoices(FitVersion version, bool refit)
         {
             requestedClearanceMm = version.requestedClearanceMm;
             overrideClaspClearance = version.overrideClaspClearance;
@@ -240,12 +254,17 @@ namespace Jabulba.AvatarAccessoryFitter
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 
             // Island sizes and display order can change with the sliders.
+            var unmatched = version.pieces.ToList();
             foreach (var piece in pieces)
             {
                 string id = Id(piece.Renderer);
                 var match = version.pieces.FirstOrDefault(p => p.rendererId == id && p.firstIndex == piece.SourceIndices[0]);
                 piece.Role = match?.role ?? PieceRole.Unknown;
+                unmatched.Remove(match);
             }
+            if (refit)
+                missingRoles.AddRange(unmatched.Select(p => p.role)
+                    .Where(role => role == PieceRole.Pendant || role == PieceRole.Clasp).Distinct());
             int index = pieces.FindIndex(p => p.Role == PieceRole.Cord);
             if (index < 0) return;
             if (index != tracedPiece) TracePiece(index);

@@ -200,6 +200,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             FindSavedSources();
             refitBaseline = null;
+            missingRoles.Clear();
             ReadSignatures(out sourceSignature, out poseSignature);
             frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
             horizontalUnlocked = false;

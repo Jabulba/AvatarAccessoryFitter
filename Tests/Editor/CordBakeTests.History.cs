@@ -20,6 +20,39 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         bool keepSceneForRestart;
 
+        [Test]
+        public void RefitLetsTheCreatorDropAMissingPendantAndKeepsOtherChoices()
+        {
+            var plain = Bake();
+            Assert.That(plain, Is.Not.Null, Fitter.LastBakeError);
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pendant.name = "Pendant";
+            pendant.transform.SetParent(first.transform, false);
+            pendant.transform.position = Fitter.Landmark(CordLandmark.Front).Value;
+            pendant.transform.localScale = Vector3.one * .006f;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetDrapeWidth(8);
+            var ornamented = Bake();
+            Assert.That(ornamented, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(ornamented.Roles, Has.Some.EqualTo(PieceRole.Pendant));
+            Object.DestroyImmediate(pendant);
+            Assert.That(window.Refit(plain), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            Assert.That(window.Refit(ornamented), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.PathProblem, Does.Contain("Pendant").And.Contain("missing"));
+            Assert.That(Fitter.DrapeWidthMm, Is.EqualTo(8));
+            Assert.That(Fitter.PreviewEditedFit(), Is.Null);
+            ExpectNoOverride();
+            Fitter.RemoveMissingRole(PieceRole.Pendant);
+            Assert.That(Fitter.PreviewEditedFit(), Is.Not.Null, Fitter.PathProblem);
+            var revision = Bake();
+            Assert.That(revision, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(revision.DrapeWidthMm, Is.EqualTo(8));
+            Assert.That(revision.Roles, Has.None.EqualTo(PieceRole.Pendant));
+        }
+
         [TestCase(96)]
         [TestCase(640)]
         public void RefitFollowsSavedMarksWhenTheBonePoseChangesBeforeReopening(int rings)
