@@ -208,6 +208,8 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
         [SerializeField] internal float requestedClearanceMm;
+        [SerializeField] internal bool overrideClaspClearance, overridePendantClearance;
+        [SerializeField] internal float claspClearanceMm, pendantClearanceMm;
         [SerializeField] internal float frontDropMm, horizontalShiftMm, drapeWidthMm;
         [SerializeField] internal bool horizontalUnlocked;
         [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
@@ -223,6 +225,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public string MeshGuid => meshGuid;
         public CordSetup Setup => setup;
         public float RequestedClearanceMm => requestedClearanceMm;
+        public float? PendantClearanceOverrideMm => overridePendantClearance ? pendantClearanceMm : null;
+        public float? ClaspClearanceOverrideMm => overrideClaspClearance ? claspClearanceMm : null;
         public float FrontDropMm => frontDropMm;
         public float DrapeWidthMm => drapeWidthMm;
         public float HorizontalShiftMm => horizontalShiftMm;
@@ -251,8 +255,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var seen = new HashSet<string>();
             foreach (var (label, part) in versions.SelectMany(v => v.Setup.ActiveParts()))
-                if (seen.Add(part.TransformId) && setup.PlacementFor(part.TransformId) is Placement placement)
-                    yield return (label, placement);
+                if (seen.Add(part.TransformId))
+                    yield return (label, setup.PlacementFor(part.TransformId));
         }
 
         internal Mesh SourceFor(Mesh assigned) =>
@@ -303,6 +307,10 @@ namespace Jabulba.AvatarAccessoryFitter
             meshGuid = meshGuid,
             setup = CaptureSetup(owner, preview),
             requestedClearanceMm = requestedClearanceMm,
+            overrideClaspClearance = overrideClaspClearance,
+            overridePendantClearance = overridePendantClearance,
+            claspClearanceMm = claspClearanceMm,
+            pendantClearanceMm = pendantClearanceMm,
             frontDropMm = frontDropMm,
             drapeWidthMm = drapeWidthMm,
             horizontalShiftMm = horizontalShiftMm,

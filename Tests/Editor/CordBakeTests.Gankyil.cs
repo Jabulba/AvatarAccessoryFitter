@@ -93,6 +93,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
                 Assert.That(Vector3.Distance(swing.position, expected), Is.LessThan(.00005f));
             }
+            Assert.That(window.SwitchToFit(Fitter.FitVersions[2]), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.Pieces.Where(p => p.Renderer.transform == swing).Select(p => p.Role),
+                Is.Not.Empty.And.All.EqualTo(PieceRole.Ignore));
+            CheckPosition(swing.position, start - Vector3.up * .012f);
+            Assert.That(window.SwitchToFit(Fitter.FitVersions[1]), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.Pieces.Where(p => p.Renderer.transform == swing).Select(p => p.Role),
+                Is.Not.Empty.And.All.EqualTo(PieceRole.Pendant));
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            CheckPosition(swing.position, start);
         }
 
         [TestCase(true)]

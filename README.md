@@ -98,6 +98,12 @@ Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assig
 
 Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history. If a plain cord history has no placement for a newly assigned rigid part, the fitter records the part’s current pose before its first rigid bake.
 
+### Return to a saved fit
+
+Select the same necklace in its saved scene. Under **Retained fits**, choose **Switch to fit** to apply that version’s mesh, placement, blend shapes and fitting choices. Open the preview to check the selected surfaces and clearances in the current pose. A missing mesh stays listed and cannot be selected.
+
+**Restore Original** returns the necklace to its setup before the first bake, including its original mesh, adjustments, placement and prefab overrides. Later edits to unrelated properties remain in place. If a placement, scale, slider or explicit prefab override has changed, review the affected properties. A missing or unfamiliar mesh also requires confirmation. **Cancel** keeps your edits. **Proceed** restores the saved overrides and keeps inherited fields linked to the current prefab. If a part has changed parents, put it back under its saved parent first so the local coordinates apply correctly. Undo or redo the change in one step. Both actions keep the retained fits and generated files.
+
 ## Editor tests
 
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.
@@ -105,6 +111,8 @@ In a disposable test project with Unity Test Framework installed, include `com.j
 The optional Gankyil tests use the split model imports at `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`. Check both shapes with Read/Write disabled. Select the barrel, assign Cord, then correct it to Clasp. Inspect the continuous tube under the barrel, the ornament and the bail. Undo and redo the correction and verify that the path stays put.
 
 To verify the stock swing with the VRChat SDK, also import the shipped Pro and Mobile split packages at their original paths in the test project. The pendant tests check the prefab PhysBone settings and the fitted geometry at rest and at both 12° limits. With just the FBX fixtures they exercise an equivalent pivot hierarchy without the SDK.
+
+To verify a full restart in a disposable project, run the two **GankyilHistorySurvivesSourceReimportAndProtectsLaterHandEdits** cases with `AAF_HISTORY_RESTART=save`. Close Unity, then run them in the same project with `AAF_HISTORY_RESTART=reopen`. The first pass deliberately retains the test scenes and generated assets. Without this variable the tests close and reopen the scene and unload the history within a single session.
 
 The SDK build test mounts the shipped necklaces on the Rexouium and Quest Nardoragon rigs in the test project. It builds a temporary scene asset bundle for the active target and compares Unity’s build copy against the scene, including the posed cord, swing settings and hierarchy. The test skips when the rigs or shipped prefabs are absent. The project must supply these assets separately.
 
