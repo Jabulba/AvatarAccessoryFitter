@@ -33,11 +33,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void OnEnable()
         {
             autoRepaintOnSceneChange = true;
-            if (!fitter)
-            {
-                fitter = CreateInstance<NecklaceFitter>();
-                fitter.hideFlags = HideFlags.HideAndDontSave;
-            }
+            if (!fitter) fitter = DraftFor(null);
             SceneView.duringSceneGui += DrawScene;
             Undo.undoRedoPerformed += Refresh;
         }
@@ -51,7 +47,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void OnDestroy()
         {
-            if (fitter) DestroyImmediate(fitter);
+            DisposeDrafts();
         }
 
         void Refresh()
@@ -60,12 +56,15 @@ namespace Jabulba.AvatarAccessoryFitter
             SceneView.RepaintAll();
         }
 
-        void Select(GameObject root)
+        public void Select(GameObject root)
         {
+            if (root && (EditorUtility.IsPersistent(root) || !root.scene.isLoaded)) return;
             placement = Placement.None;
             picking = false;
             showAutomaticFit = false;
-            fitter.SelectNecklace(root);
+            fitter = DraftFor(ResolveNecklace(root));
+            displayedSurfaceChoices = null;
+            ClearCounterpartPicker();
             Refresh();
         }
 
@@ -84,6 +83,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (GUILayout.Button("Confirm path")) fitter.ConfirmPath();
             DrawFittingSurfaceControls();
             DrawFitControls();
+            if (fitter.Necklace) DrawCounterpartControls();
             EditorGUILayout.EndScrollView();
         }
 

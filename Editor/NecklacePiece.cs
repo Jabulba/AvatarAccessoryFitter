@@ -145,16 +145,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 parent[Root(indices[i + 1])] = a;
                 parent[Root(indices[i + 2])] = a;
             }
-            // The hanging loop, ornament and gems move as one assembly.
-            bool pendant = renderer.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase) ||
-                (renderer.name.Equals("Swing", StringComparison.OrdinalIgnoreCase) &&
-                 renderer.transform.parent && renderer.transform.parent.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase));
-            var hint = pendant ? PieceRole.Pendant : renderer.name.ToLowerInvariant() switch
-            {
-                "ignore" => PieceRole.Ignore,
-                "clasp" => PieceRole.Clasp,
-                _ => PieceRole.Unknown
-            };
+            var hint = AuthoredRole(renderer);
             foreach (var island in indices.GroupBy(Root))
             {
                 int[] ids = island.Distinct().ToArray();
@@ -168,6 +159,20 @@ namespace Jabulba.AvatarAccessoryFitter
                     sourceIndices = ids
                 };
             }
+        }
+
+        internal static PieceRole AuthoredRole(Renderer renderer)
+        {
+            // The hanging loop, ornament and gems move as one assembly.
+            bool pendant = renderer.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase) ||
+                (renderer.name.Equals("Swing", StringComparison.OrdinalIgnoreCase) &&
+                 renderer.transform.parent && renderer.transform.parent.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase));
+            return pendant ? PieceRole.Pendant : renderer.name.ToLowerInvariant() switch
+            {
+                "ignore" => PieceRole.Ignore,
+                "clasp" => PieceRole.Clasp,
+                _ => PieceRole.Unknown
+            };
         }
     }
 }

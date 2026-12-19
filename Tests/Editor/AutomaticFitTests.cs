@@ -46,7 +46,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void AConfirmedTwoEndedCordKeepsItsPathUntilAnOpenFitIsAvailable()
         {
             var full = tube.triangles;
-            tube.triangles = full.Where((_, i) => i / 48 < 46 || i / 48 >= 50).ToArray();
+            tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
             var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
             clasp.name = "Clasp";
             clasp.transform.SetParent(loop.transform, false);

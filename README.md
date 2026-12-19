@@ -4,7 +4,11 @@ Review the path through a necklace cord in the **Unity 6000.0 Editor**. This pac
 
 ## Install and open
 
-In **Window → Package Manager**, choose **Install package from disk** and select this repository’s `package.json`. In the Hierarchy, select the necklace root or the object with the cord renderer. Open **Tools → Avatar Accessory Fitter → Necklace**. The **Necklace** field switches the working selection and starts a new draft. A counterpart is optional.
+In **Window → Package Manager**, choose **Install package from disk** and select this repository’s `package.json`. In the Hierarchy, select the necklace root or the object with the cord renderer. Open **Tools → Avatar Accessory Fitter → Necklace**. The **Necklace** field switches the working selection. Each necklace keeps its own draft while the window is open. The root and cord renderer share that draft when they identify the same cord.
+
+## Review a counterpart
+
+Either necklace can be fitted on its own, including in a separate project. If the fitter finds a clear local variant, use **Locate suggestion** to inspect the instance and **Confirm suggestion** to associate it. The fitter looks for corresponding cord assets and renderer paths in matching PC and mobile asset folders, such as `PC` and `Mobile`. With duplicates or other asset layouts, choose the separate necklace in **Choose manually** and confirm it. **Switch to counterpart** opens that necklace’s own draft.
 
 ## Review the pieces
 
@@ -24,7 +28,7 @@ Inspect the proposed roles before confirming. Pieces named Clasp or Ignore recei
 3. Choose **Add guide** between landmarks to correct a section that leaves the tube. Undo and Redo apply to each placed point. A dense mesh may lack a proposed centerline. In that case the click selects a surface vertex, so check the depth of each mark from another angle.
 4. Choose **Confirm path** after inspecting the whole cord path. An incomplete, branched or mismatched path prevents confirmation. Any new path edit requires another confirmation.
 
-Review one closed loop or a tube with two open rims or flat end caps. Both ends must meet the same Clasp or Pendant, including inside a hollow bore. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
+Review one closed loop or a tube with two open rims or flat end caps. Both ends must meet the same Clasp or Pendant, including inside a hollow bore. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards its drafts and counterpart links.
 
 ## Choose the fitting surface
 
