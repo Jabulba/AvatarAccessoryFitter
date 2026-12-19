@@ -7,7 +7,7 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     /// <summary>World-space fitted cord. Triangles index Vertices, with SourceIndices
     /// mapping those vertices back to the original renderer mesh.</summary>
-    public sealed class CordFitPreview
+    public sealed partial class CordFitPreview
     {
         public IReadOnlyList<Vector3> Path { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
@@ -47,15 +47,16 @@ namespace Jabulba.AvatarAccessoryFitter
             return inspectedSection;
         }
 
-        internal CordFitPreview(Vector3[] path, CordSections sections, Vector3[] marks, FittingSurfacePreview surface,
-            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, bool pendant)
+        internal CordFitPreview(NecklaceFitter fitter, Vector3[] path, CordSections sections, Vector3[] marks, FittingSurfacePreview surface,
+            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm)
         {
             fittingSurface = surface;
             radii = sections.Radii;
             RequestedClearanceMm = clearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
-            var fitted = new CordDrape(marks, surface, pendant).Project(path, sections.Radii, RequestedClearanceMm * .001f);
+            var fitted = new CordDrape(marks, surface, fitter.HasPendant).Project(path, sections.Radii, RequestedClearanceMm * .001f);
+            fitter.FitClasp(this, path, fitted, surface);
             Path = System.Array.AsReadOnly(fitted);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
@@ -66,6 +67,7 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitter
     {
         Hash128 fitSignature;
+        internal bool HasPendant => pieces.Any(p => p.Role == PieceRole.Pendant);
         CordFitPreview automaticFit;
 
         internal const bool LockHorizontalPosition = true;
@@ -96,8 +98,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var transform = cord.transform.localToWorldMatrix;
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
-            bool pendant = pieces.Any(p => p.Role == PieceRole.Pendant);
-            signature.Append(pendant ? 1 : 0);
+            signature.Append(HasPendant ? 1 : 0);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);
@@ -112,8 +113,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var centers = geometry.SectionCentersByVertex.Length > 0
                 ? geometry.SectionCentersByVertex : CordTrace.ManualSectionCenters(tube, path);
             var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers));
-            automaticFit = new CordFitPreview(sourcePath, sections, World(landmarks), surface,
-                System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles), requestedClearanceMm, pendant);
+            automaticFit = new CordFitPreview(this, sourcePath, sections, World(landmarks), surface,
+                System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles), requestedClearanceMm);
             fitSignature = signature;
             return automaticFit;
         }
