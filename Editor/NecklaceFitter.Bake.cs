@@ -15,12 +15,11 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var selected = For(cord);
                 if (selected || histories.Count != 1) return selected;
-                // With a deleted cord mesh, discovery may only see the pendant.
-                // Recover the unambiguous record without switching to another cord.
-                var entry = histories.Single();
-                if (cord && (pieces.Any(p => p.Role == PieceRole.Cord) || !entry.Key || SharedMesh(entry.Key)))
-                    return null;
-                return entry.Value;
+                // Discovery can suggest a larger, previously ignored strand or
+                // just the pendant if a fitted mesh has since been deleted.
+                // Only an unambiguous record for this root can replace a guess.
+                var saved = histories.Values.Single();
+                return !confirmed && saved && saved.rootId == Id(necklace) ? saved : null;
             }
         }
         public CordSetup OriginalSetup => SelectedHistory?.original;

@@ -595,9 +595,16 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             }
 
-            ChooseCord(first, second);
-            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             ChooseCord(second, first);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(root);
+            Assert.That(Fitter.FitVersions.Count, Is.EqualTo(1));
+            Assert.That(window.SwitchToFit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.CordRenderer.gameObject, Is.SameAs(second));
+            Assert.That(Fitter.Pieces.Single(p => p.Renderer.gameObject == first).Role, Is.EqualTo(PieceRole.Ignore));
+            ChooseCord(first, second);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             Object.DestroyImmediate(window);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
