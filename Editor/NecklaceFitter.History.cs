@@ -61,11 +61,7 @@ namespace Jabulba.AvatarAccessoryFitter
             bool Reparented(Transform node, string parentId) => parentId != null && ParentId(node) != parentId;
             if (Reparented(root.transform, setup.RootParentId) || Reparented(renderer.transform, setup.CordParentId))
                 return Reject("Return the necklace and cord to their saved parents before restoring their local positions.");
-            // Earlier versions may have used parts that no longer exist.
-            // A refit can recover the other choices and flag missing roles
-            // from the chosen version once the original cord is restored.
-            var parts = saved.RigidParts(setup)
-                .Where(item => action != SetupAction.Refit || item.part?.Transform).ToArray();
+            var parts = saved.RigidParts(setup, action == SetupAction.Switch ? version : null).ToArray();
             foreach (var (label, part) in parts)
             {
                 if (part == null || !part.Transform || !part.Transform.IsChildOf(root.transform))

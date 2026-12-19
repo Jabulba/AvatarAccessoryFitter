@@ -274,12 +274,24 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal CordSetup original;
         [SerializeField] internal List<FitVersion> versions = new();
 
-        internal IEnumerable<(string label, Placement part)> RigidParts(CordSetup setup)
+        internal IEnumerable<(string label, Placement part)> RigidParts(CordSetup setup, FitVersion destination = null)
         {
+            // Backfilled poses let old versions reset parts added later.
+            // Only roles used by the requested fit require a surviving part.
             var seen = new HashSet<string>();
+            if (destination != null)
+                foreach (var (label, part) in destination.Setup.ActiveParts())
+                {
+                    var role = part == destination.Setup.Clasp ? PieceRole.Clasp : PieceRole.Pendant;
+                    if (destination.Roles.Contains(role) && seen.Add(part.TransformId))
+                        yield return (label, part);
+                }
             foreach (var (label, part) in versions.SelectMany(v => v.Setup.ActiveParts()))
-                if (seen.Add(part.TransformId))
-                    yield return (label, setup.PlacementFor(part.TransformId));
+            {
+                if (!seen.Add(part.TransformId)) continue;
+                var placement = setup.PlacementFor(part.TransformId);
+                if (placement?.Transform) yield return (label, placement);
+            }
         }
 
         internal Mesh SourceFor(Mesh assigned) =>

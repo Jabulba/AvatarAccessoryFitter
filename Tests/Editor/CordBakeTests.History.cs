@@ -103,6 +103,35 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(revision, Is.Not.Null, Fitter.LastBakeError);
             Assert.That(revision.DrapeWidthMm, Is.EqualTo(8));
             Assert.That(revision.Roles, Has.None.EqualTo(PieceRole.Pendant));
+
+            Reopen(first);
+            var filter = Fitter.Necklace.GetComponent<MeshFilter>();
+            var versions = Fitter.FitVersions;
+            Assert.That(window.SwitchToFit(versions[1]), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("Pendant"));
+            foreach (var fit in new[] { versions[0], versions[2] })
+            {
+                Assert.That(window.SwitchToFit(fit), Is.True, Fitter.HistoryProblem);
+                Assert.That(filter.sharedMesh, Is.EqualTo(fit.Mesh));
+            }
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(filter.sharedMesh, Is.EqualTo(source));
+            Undo.PerformUndo();
+            Assert.That(filter.sharedMesh, Is.EqualTo(versions[2].Mesh));
+        }
+
+        void Reopen(GameObject root)
+        {
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var rootId = GlobalObjectId.GetGlobalObjectIdSlow(root);
+            var path = scene.path;
+            Object.DestroyImmediate(window);
+            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            EditorSceneManager.CloseScene(scene, true);
+            foreach (var history in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(history));
+            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select((GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(rootId));
         }
 
         [TestCase(96)]
@@ -132,16 +161,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             bone.localPosition = .008f * Vector3.up;
-            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
-            var rootId = GlobalObjectId.GetGlobalObjectIdSlow(cord.gameObject);
-            var path = scene.path;
-            Object.DestroyImmediate(window);
-            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            EditorSceneManager.CloseScene(scene, true);
-            foreach (var history in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(history));
-            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
-            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            window.Select((GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(rootId));
+            Reopen(cord.gameObject);
             Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
             Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
             CheckPosition(Fitter.Landmark(CordLandmark.Front).Value, new Vector3(0, .008f, .08f));
