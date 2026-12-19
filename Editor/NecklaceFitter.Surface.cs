@@ -27,14 +27,14 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void AddFittingSurface(GameObject source)
         {
-            if (!IsSceneSurface(source) || surfaceChoices.Exists(choice => choice.Source == source)) return;
+            if (!CanChooseFittingSurface(source)) return;
             RecordSurfaceEdit("Add fitting surface");
             surfaceChoices.Add(new SurfaceChoice(source));
         }
 
         public void ReplaceFittingSurface(int index, GameObject source)
         {
-            if (!IsSceneSurface(source) || surfaceChoices.Exists(choice => choice.Source == source)) return;
+            if (!CanChooseFittingSurface(source)) return;
             RecordSurfaceEdit("Replace fitting surface");
             surfaceChoices[index] = new SurfaceChoice(source);
         }
@@ -45,7 +45,8 @@ namespace Jabulba.AvatarAccessoryFitter
             surfaceChoices.RemoveAt(index);
         }
 
-        static bool IsSceneSurface(GameObject source) => source && source.scene.IsValid();
+        bool CanChooseFittingSurface(GameObject source) =>
+            source && source.scene.IsValid() && !surfaceChoices.Exists(choice => choice.Source == source);
 
         void RecordSurfaceEdit(string label)
         {

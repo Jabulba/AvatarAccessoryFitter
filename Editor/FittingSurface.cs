@@ -41,13 +41,13 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         public IReadOnlyList<FittingSurfaceTriangle> Triangles { get; }
         public IReadOnlyList<FittingSurfaceSelection> Selections { get; }
-        public bool CanFit { get; }
+        public bool HasUsableSurface { get; }
 
         internal FittingSurfacePreview(List<FittingSurfaceTriangle> triangles, List<FittingSurfaceSelection> selections)
         {
             Triangles = triangles.AsReadOnly();
             Selections = selections.AsReadOnly();
-            CanFit = triangles.Count != 0 && !selections.Exists(selection => selection.Problem != null);
+            HasUsableSurface = triangles.Count != 0 && !selections.Exists(selection => selection.Problem != null);
         }
     }
 
@@ -84,26 +84,38 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int submesh = 0; submesh < mesh.subMeshCount; submesh++)
             {
                 var descriptor = mesh.GetSubMesh(submesh);
-                if (descriptor.topology != MeshTopology.Triangles) continue;
+                int faceSize = descriptor.topology switch
+                {
+                    MeshTopology.Triangles => 3,
+                    MeshTopology.Quads => 4,
+                    _ => 0
+                };
+                if (faceSize == 0) continue;
                 using var indices = new NativeArray<int>(descriptor.indexCount, Allocator.Temp);
                 mesh.GetIndices(indices, submesh);
-                for (int i = 0; i + 2 < indices.Length; i += 3)
+                for (int i = 0; i + faceSize <= indices.Length; i += faceSize)
                 {
-                    int a = indices[i];
-                    int b = indices[i + 1];
-                    int c = indices[i + 2];
-                    if ((uint)a >= (uint)vertices.Length || (uint)b >= (uint)vertices.Length ||
-                        (uint)c >= (uint)vertices.Length) continue;
-                    var first = posed[a];
-                    // Mirroring reverses winding. Keep the triangle facing the source exterior.
-                    var second = posed[mirrored ? c : b];
-                    var third = posed[mirrored ? b : c];
-                    var cross = Vector3.Cross(second - first, third - first);
-                    float area = cross.magnitude;
-                    if (area > 0 && float.IsFinite(area))
-                        triangles.Add(new FittingSurfaceTriangle(first, second, third, cross / area));
+                    AppendTriangle(posed, indices[i], indices[i + 1], indices[i + 2], mirrored, triangles);
+                    // Unity's quad conversion splits along the first-to-third vertex diagonal.
+                    if (faceSize == 4)
+                        AppendTriangle(posed, indices[i], indices[i + 2], indices[i + 3], mirrored, triangles);
                 }
             }
+        }
+
+        static void AppendTriangle(NativeSlice<Vector3> vertices, int a, int b, int c, bool mirrored,
+            List<FittingSurfaceTriangle> triangles)
+        {
+            if ((uint)a >= (uint)vertices.Length || (uint)b >= (uint)vertices.Length ||
+                (uint)c >= (uint)vertices.Length) return;
+            var first = vertices[a];
+            // Mirroring reverses winding. Keep the triangle facing the source exterior.
+            var second = vertices[mirrored ? c : b];
+            var third = vertices[mirrored ? b : c];
+            var normal = Vector3.Cross(second - first, third - first);
+            float normalLength = normal.magnitude;
+            if (normalLength > 0 && float.IsFinite(normalLength))
+                triangles.Add(new FittingSurfaceTriangle(first, second, third, normal / normalLength));
         }
     }
 }
