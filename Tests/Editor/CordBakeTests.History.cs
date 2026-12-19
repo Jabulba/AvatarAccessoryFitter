@@ -21,6 +21,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         bool keepSceneForRestart;
 
         [Test]
+        public void StartingAnotherRefitDistinguishesRestoredSlidersFromLaterHandEdits()
+        {
+            BakeBothVersions("PC");
+            var cord = Fitter.Necklace.GetComponentInChildren<SkinnedMeshRenderer>();
+            var one = Fitter.FitVersions[0];
+            var two = Fitter.FitVersions[1];
+            Assert.That(window.Refit(two), Is.True, Fitter.HistoryProblem);
+            Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(75));
+            Assert.That(window.Refit(one), Is.True, Fitter.HistoryProblem);
+            Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(65));
+            Assert.That(window.Refit(two), Is.True, Fitter.HistoryProblem);
+            cord.SetBlendShapeWeight(0, 65);
+            Assert.That(window.Refit(one), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("adjustment"));
+        }
+
+        [Test]
         public void RefitRestoresTheFailedCorrectionButLeavesApprovalWithItsVersion()
         {
             Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);

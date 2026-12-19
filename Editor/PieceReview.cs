@@ -200,6 +200,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void DiscoverPieces()
         {
             FindSavedSources();
+            refitBaseline = null;
             ReadSignatures(out sourceSignature, out poseSignature);
             frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
             horizontalUnlocked = false;

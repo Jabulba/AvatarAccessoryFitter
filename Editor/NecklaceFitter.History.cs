@@ -22,6 +22,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
         enum SetupAction { Switch, Restore, Refit }
 
+        // An unbaked revision uses the original mesh with different sliders.
+        // Record the actual scene state, including any Unity bounds overrides.
+        [SerializeReference] CordSetup refitBaseline;
+
         bool ChangeFit(FitVersion version, SetupAction action, bool overwriteEdits)
         {
             HistoryProblem = null;
@@ -59,7 +63,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var targets = new HashSet<Component> { owner, root.transform, renderer.transform };
             foreach (var item in parts) targets.Add(item.part.Transform);
             var assigned = SharedMesh(renderer);
-            var current = !assigned ? null : assigned == saved.original.Mesh ? saved.original :
+            var current = !assigned ? null : assigned == saved.original.Mesh ? refitBaseline ?? saved.original :
                 saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
             var conflicts = new List<string>();
             if (current == null) conflicts.Add(assigned ? "cord mesh" : "cord (missing mesh, placement cannot be verified)");
@@ -154,6 +158,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 DiscoverPieces();
                 if (version != null) LoadChoices(version);
                 Undo.FlushUndoRecordObjects();
+                if (operation == SetupAction.Refit)
+                    refitBaseline = new CordSetup(necklace, renderer, owner, external: parts.Select(part => part.Transform));
                 Undo.CollapseUndoOperations(group);
             }
             catch
