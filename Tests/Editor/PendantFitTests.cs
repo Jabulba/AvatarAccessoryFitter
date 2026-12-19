@@ -229,6 +229,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             foreach (float angle in new[] { -12f, 0f, 12f })
             {
                 var rotation = Quaternion.AngleAxis(angle, Vector3.forward);
+                CheckThreading(fit, Matrix4x4.Rotate(Quaternion.Inverse(rotation)) * target.inverse);
                 for (int i = 0; i < fit.Pendant.SourceIndices.Count; i++)
                 {
                     var point = rotation * local[fit.Pendant.SourceIndices[i]];
@@ -239,6 +240,30 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.PreviewAutomaticFit().Vertices, Is.EqualTo(fixedCord));
             Assert.That(pendant.localToWorldMatrix, Is.EqualTo(pivot));
             if (asset) Assert.That(EditorJsonUtility.ToJson(driver), Is.EqualTo(settings));
+        }
+
+        static void CheckThreading(CordFitPreview fit, Matrix4x4 toLoop)
+        {
+            // In the shipped meshes the loop is under 1.6 mm wide along
+            // the cord and the inner wall clears a 2.65 mm radius. Slice
+            // the actual triangles at its center and both sides during swing.
+            var cord = fit.Vertices.Select(toLoop.MultiplyPoint3x4).ToArray();
+            foreach (float x in new[] { -.0008f, 0f, .0008f })
+            {
+                int crossings = 0;
+                for (int face = 0; face < fit.Triangles.Count; face += 3)
+                for (int i = 0; i < 3; i++)
+                {
+                    var a = cord[fit.Triangles[face + i]];
+                    var b = cord[fit.Triangles[face + (i + 1) % 3]];
+                    if ((a.x < x) == (b.x < x)) continue;
+                    var cut = Vector3.Lerp(a, b, (x - a.x) / (b.x - a.x));
+                    if (cut.sqrMagnitude > .01f * .01f) continue;
+                    crossings++;
+                    Assert.That(new Vector2(cut.y, cut.z).magnitude, Is.LessThan(.00265f));
+                }
+                Assert.That(crossings, Is.Positive, "Cord must pass through the hanging loop.");
+            }
         }
     }
 }
