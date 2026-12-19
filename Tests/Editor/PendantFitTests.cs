@@ -1,5 +1,6 @@
 using System.Linq;
 using NUnit.Framework;
+using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
 
@@ -79,6 +80,40 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(loaded[index].x, Is.EqualTo(plain[index].x).Within(.0001f));
                 Assert.That(loaded[index].y, Is.GreaterThan(plain[index].y + .005f));
             }
+        }
+
+        [Test]
+        public void AStaticPendantAndEveryIslandFollowTheAttachmentWithoutChangingTheSource()
+        {
+            var rest = pendant.localToWorldMatrix;
+            var mesh = pendant.GetComponent<MeshFilter>().sharedMesh;
+            using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
+            using var source = new NativeArray<Vector3>(mesh.vertexCount, Allocator.Temp);
+            data[0].GetVertices(source);
+            var world = source.ToArray().Select(pendant.TransformPoint).ToArray();
+            var front = fitter.Landmark(CordLandmark.Front).Value;
+            // A flat chest where the rearmost pendant point needs 10 mm
+            // of forward travel to meet a 1 mm request.
+            float z = world.Min(p => p.z) + .009f;
+            surface.vertices = new[]
+            {
+                new Vector3(-.2f, -.2f, z), new Vector3(.2f, -.2f, z),
+                new Vector3(.2f, .2f, z), new Vector3(-.2f, .2f, z)
+            };
+            fitter.SetFrontDrop(20);
+            var fit = fitter.PreviewAutomaticFit();
+            var expected = new Vector3(0, -.020f, .010f);
+            Assert.That(Vector3.Distance(fit.Path[0], front + expected), Is.LessThan(.0001f));
+            Assert.That(fit.Pendant.SourceIndices, Is.EquivalentTo(Enumerable.Range(0, world.Length)));
+            for (int i = 0; i < world.Length; i++)
+            {
+                var original = world[fit.Pendant.SourceIndices[i]];
+                Assert.That(Vector3.Distance(fit.Pendant.Vertices[i], original + expected), Is.LessThan(.0001f));
+            }
+            Assert.That(fit.Pendant.Clearance.MeasuredMm, Is.InRange(1, 1.01));
+            Assert.That(fit.Pendant.Clearance.Passes, Is.True);
+            Assert.That(pendant.localToWorldMatrix, Is.EqualTo(rest));
+            Assert.That(pendant.GetComponents<MonoBehaviour>(), Is.Empty);
         }
     }
 }

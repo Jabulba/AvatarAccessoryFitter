@@ -55,8 +55,16 @@ namespace Jabulba.AvatarAccessoryFitter
             RequestedClearanceMm = clearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
-            var fitted = new CordDrape(marks, surface, fitter.HasPendant).Project(path, sections.Radii, RequestedClearanceMm * .001f);
+            var front = marks[(int)CordLandmark.Front];
+            var pendant = fitter.PendantAt(front, surface);
+            var fitted = new CordDrape(marks, surface, pendant, fitter.FrontDropMm)
+                .Project(path, sections.Radii, RequestedClearanceMm * .001f);
             fitter.FitClasp(this, path, fitted, surface);
+            if (pendant != null)
+            {
+                int index = Enumerable.Range(0, path.Length).OrderBy(i => (path[i] - front).sqrMagnitude).First();
+                Pendant = pendant.At(fitted[index]);
+            }
             Path = System.Array.AsReadOnly(fitted);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
@@ -67,7 +75,6 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitter
     {
         Hash128 fitSignature;
-        internal bool HasPendant => pieces.Any(p => p.Role == PieceRole.Pendant);
         CordFitPreview automaticFit;
 
         internal const bool LockHorizontalPosition = true;
@@ -98,7 +105,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var transform = cord.transform.localToWorldMatrix;
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
-            signature.Append(HasPendant ? 1 : 0);
+            AppendPendantSignature(ref signature);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);

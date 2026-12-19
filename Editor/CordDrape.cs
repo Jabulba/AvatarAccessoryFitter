@@ -11,16 +11,18 @@ namespace Jabulba.AvatarAccessoryFitter
         const int Samples = 32;
         readonly Vector3 center, right, forward;
         readonly float reach;
-        readonly bool pendant;
+        readonly PendantPlacement pendant;
+        readonly float drop;
         readonly Vector3[] marks;
         readonly FittingSurfacePreview surface;
 
         Vector3 Mark(CordLandmark landmark) => marks[(int)landmark];
 
-        internal CordDrape(Vector3[] marks, FittingSurfacePreview surface, bool pendant = false)
+        internal CordDrape(Vector3[] marks, FittingSurfacePreview surface, PendantPlacement pendant, float frontDropMm)
         {
             this.marks = marks;
             this.pendant = pendant;
+            drop = frontDropMm * .001f;
             this.surface = surface;
             var width = Vector3.ProjectOnPlane(Mark(RightShoulder) - Mark(LeftShoulder), Vector3.up);
             center = (Mark(RightShoulder) + Mark(LeftShoulder)) * .5f;
@@ -115,8 +117,10 @@ namespace Jabulba.AvatarAccessoryFitter
             int Along(CordLandmark mark) => (Index(mark) - Index(Front) + path.Length) % path.Length;
             int winding = Along(RightShoulder) < Along(LeftShoulder) ? 1 : -1;
             float Offset(CordLandmark mark) => radii[Index(mark)] + clearance;
-            var chest = Support(Mark(Front), forward, Offset(Front));
-            var front = chest ?? Mark(Front);
+            var requested = Mark(Front) - Vector3.up * drop;
+            var chest = Support(requested, forward, Offset(Front));
+            var front = chest ?? requested;
+            if (pendant != null) front = pendant.Clear(front, forward);
             var neck = BackSupport(Offset(Back));
             var back = neck ?? Mark(Back);
             float sourceDepth = Vector3.Dot(Mark(Front) - Mark(Back), forward);
@@ -166,7 +170,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     // the shoulder crest. The support can lift either side.
                     // Ease the loaded spans into a V with a rounded base
                     // through the hanging loop and a level shoulder crest.
-                    float rise = pendant && start == Index(Front)
+                    float rise = pendant != null && start == Index(Front)
                         ? (Mathf.Sqrt(s * s + .01f) - .1f) / (Mathf.Sqrt(1.01f) - .1f)
                         : s * s;
                     var point = mid + right * (s * Vector3.Dot(right, delta))
