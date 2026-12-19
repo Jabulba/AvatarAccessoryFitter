@@ -693,6 +693,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 SceneManager.MoveGameObjectToScene(support, unsaved);
                 Assert.That(Bake(), Is.Null);
                 Assert.That(Fitter.BakeProblem, Does.Contain("Save").And.Contain("scene"));
+                ExpectNoOverride();
                 Assert.That(Fitter.OriginalSetup, Is.Null);
                 Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
             }

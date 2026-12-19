@@ -212,8 +212,13 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 if (review.Failures.Count == 0) return null;
                 LastBakeError = null;
+                // Different surface IDs or inheritance choices can produce
+                // identical geometry. Consent covers the saved choices too.
+                var choices = JsonUtility.ToJson(CaptureChoices());
+                var assigned = SharedMesh(cord);
                 if (!confirm(review)) return null;
-                if (review != ReviewBake())
+                if (review != ReviewBake() || assigned != SharedMesh(cord) ||
+                    choices != JsonUtility.ToJson(CaptureChoices()))
                 {
                     LastBakeError = "The fit changed during review. Check the current result before baking.";
                     return null;

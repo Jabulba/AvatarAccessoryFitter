@@ -16,6 +16,33 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(prompted, Is.False);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ApprovalIsLimitedToTheReviewedChoicesEvenWhenGeometryIsIdentical(bool replace)
+        {
+            var other = Object.Instantiate(support);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
+            var result = window.BakeAnyway(_ =>
+            {
+                if (replace) Fitter.ReplaceFittingSurface(0, other);
+                else Fitter.SetClaspClearance(Fitter.RequestedClearanceMm);
+                return true;
+            });
+            if (result != null) generatedIds.Add(result.MeshGuid);
+            Assert.That(result, Is.Null);
+            Assert.That(Fitter.PathConfirmed, Is.True);
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
+            if (replace)
+            {
+                Object.DestroyImmediate(other);
+                Assert.That(Bake(), Is.Null);
+                ExpectNoOverride();
+            }
+        }
+
         [Test]
         public void ConfirmationCannotAuthorizeAnEditedOrIncompletePath()
         {
@@ -154,6 +181,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void BakeAnywayRequiresANewDecisionForEveryFailingFit()
         {
+            Assert.That(window.ConfirmCounterpart(second), Is.True);
             int prompts = 0;
             foreach (var chosen in new[] { first, second })
             {

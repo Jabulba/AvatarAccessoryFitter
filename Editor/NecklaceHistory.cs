@@ -302,10 +302,16 @@ namespace Jabulba.AvatarAccessoryFitter
             PendantRoot(preview), preview.SwingPivot, ClaspRoot(preview), PlacementCandidates(),
             preview.Pendant?.Renderer.transform);
 
-        FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview) => new()
+        FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview)
         {
-            meshGuid = meshGuid,
-            setup = CaptureSetup(owner, preview),
+            var result = CaptureChoices();
+            result.meshGuid = meshGuid;
+            result.setup = CaptureSetup(owner, preview);
+            return result;
+        }
+
+        FitVersion CaptureChoices() => new()
+        {
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,
             overridePendantClearance = overridePendantClearance,
