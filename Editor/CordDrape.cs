@@ -14,6 +14,7 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly PendantPlacement pendant;
         readonly float drop, shift;
         internal Vector3 Right => right;
+        internal Vector3 Forward => forward;
         readonly Vector3[] marks;
         readonly FittingSurfacePreview surface;
 

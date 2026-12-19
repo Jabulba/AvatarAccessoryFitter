@@ -131,6 +131,34 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ReparentingAnIgnoredGroupUnderSwingInvalidatesAPreviouslyConfirmedFit()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/Mobile/Jabulba.fbx");
+            if (!asset) Assert.Ignore("Install the split Gankyil Mobile fixture.");
+            var chosen = (GameObject)PrefabUtility.InstantiatePrefab(SwingPrefab(asset, "Mobile", false));
+            var swing = chosen.GetComponentInChildren<MeshFilter>().transform;
+            var group = new GameObject("DetailGroup").transform;
+            group.SetParent(swing.parent, false);
+            var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            detail.name = "Ignore";
+            detail.transform.SetParent(group, false);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(chosen);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(12);
+            Assert.That(Fitter.BakeProblem, Is.Null);
+            group.SetParent(swing, true);
+            var before = detail.transform.localToWorldMatrix;
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.PathProblem, Does.Contain("Ignore").And.Contain("Separate"));
+            Assert.That(detail.transform.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            group.SetParent(swing.parent, true);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+        }
+
+        [Test]
         public void AHiddenDetailBesideTheSwingStaysFixedWhenThePivotFollowsTheDrop()
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");

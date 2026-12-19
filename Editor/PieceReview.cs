@@ -143,7 +143,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 source.Append(mesh.GetInstanceID());
                 var shape = CordTrace.Signature(mesh);
                 source.Append(ref shape);
-                pose.Append(renderer.transform.parent ? renderer.transform.parent.GetInstanceID() : 0);
+                // A renderer-less group may move beneath a swing pivot
+                // without changing renderer order or any immediate parent.
+                for (var node = renderer.transform; node && node != necklace.transform; node = node.parent)
+                    pose.Append(node.GetInstanceID());
+                pose.Append(0);
                 if (renderer is not SkinnedMeshRenderer skinned) continue;
                 pose.Append(CordSkin.InfluenceLimit(skinned));
                 for (int i = 0; i < mesh.blendShapeCount; ++i)

@@ -6,9 +6,16 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public enum LiftSpan { Local, Narrow, Spread }
 
+    internal struct DrapeCorrections
+    {
+        internal float WidthMm, RightMm, LeftMm;
+        internal LiftSpan RightSpan, LeftSpan;
+    }
+
     public sealed partial class CordFitPreview
     {
-        internal int WidthHandleSection { get; private set; } = -1;
+        int widthHandleSection = -1;
+        public Vector3? WidthHandle => widthHandleSection < 0 ? null : Path[widthHandleSection];
 
         // Follow the two real front spans by arc length. Taper to zero at
         // each shoulder and at the attachment (both rims of an open front).
@@ -27,15 +34,18 @@ namespace Jabulba.AvatarAccessoryFitter
                 int end = first;
                 while (end < n - 1 && At(end) != right && At(end) != left)
                 {
-                    if (OpenCord && Mathf.Abs(At(end + 1) - At(end)) > 1) break;
-                    length[end + 1] = length[end] + Vector3.Distance(Path[At(end)], Path[At(end + 1)]);
+                    // The two rims of an off-center clasp share the same
+                    // displacement. Only real tubing contributes arc length.
+                    bool gap = OpenCord && Mathf.Abs(At(end + 1) - At(end)) > 1;
+                    length[end + 1] = length[end] + (gap ? 0 : Vector3.Distance(Path[At(end)], Path[At(end + 1)]));
                     end++;
                 }
                 if (end <= first + 1 || length[end] <= 0) continue;
                 int middle = first + 1;
                 while (middle + 1 < end && length[middle] + length[middle + 1] < length[end]) middle++;
+                if (length[middle] <= 0 || length[middle] >= length[end]) continue;
                 bool isRight = At(end) == right;
-                if (isRight) WidthHandleSection = At(middle);
+                if (isRight) widthHandleSection = At(middle);
                 for (int i = first + 1; i < end; i++)
                 {
                     float weight = i < middle ? Mathf.InverseLerp(0, length[middle], length[i])
@@ -63,7 +73,16 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] float rightShoulderLiftMm, leftShoulderLiftMm;
         [SerializeField] LiftSpan rightShoulderSpan, leftShoulderSpan;
         CordFitPreview editedFit, editedBaseline;
-        (float width, float right, float left, LiftSpan rightSpan, LiftSpan leftSpan) editedCorrections;
+        DrapeCorrections editedCorrections;
+
+        internal DrapeCorrections Corrections => new()
+        {
+            WidthMm = drapeWidthMm,
+            RightMm = rightShoulderLiftMm,
+            LeftMm = leftShoulderLiftMm,
+            RightSpan = rightShoulderSpan,
+            LeftSpan = leftShoulderSpan
+        };
 
         public LiftSpan ShoulderSpan(CordLandmark shoulder) => SpanFor(shoulder);
 
@@ -118,17 +137,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public CordFitPreview PreviewEditedFit() => PreviewEditedFit(PreviewAutomaticFit());
 
-        internal CordFitPreview ApplyCorrections(CordFitPreview baseline, float widthMm) =>
-            widthMm == 0 && rightShoulderLiftMm == 0 && leftShoulderLiftMm == 0 ? baseline :
-            baseline.WithCorrections(this, widthMm, rightShoulderLiftMm, leftShoulderLiftMm, rightShoulderSpan, leftShoulderSpan);
-
         internal CordFitPreview PreviewEditedFit(CordFitPreview baseline)
         {
             if (baseline == null) return null;
-            var corrections = (drapeWidthMm, rightShoulderLiftMm, leftShoulderLiftMm, rightShoulderSpan, leftShoulderSpan);
-            if (editedBaseline == baseline && editedCorrections == corrections) return editedFit;
+            var corrections = Corrections;
+            if (editedBaseline == baseline && editedCorrections.Equals(corrections)) return editedFit;
 
-            editedFit = ApplyCorrections(baseline, drapeWidthMm);
+            editedFit = baseline.WithCorrections(this, corrections);
             editedBaseline = baseline;
             editedCorrections = corrections;
             return editedFit;

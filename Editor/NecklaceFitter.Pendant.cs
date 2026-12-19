@@ -57,15 +57,16 @@ namespace Jabulba.AvatarAccessoryFitter
         public void SetFrontDrop(float millimeters)
         {
             if (!float.IsFinite(millimeters) || millimeters == frontDropMm) return;
-            SetFrontPlacement(millimeters, horizontalShiftMm);
+            SetFrontPlacement(millimeters, horizontalShiftMm, LockHorizontalPosition);
         }
 
-        internal void SetFrontPlacement(float dropMm, float shiftMm)
+        internal void SetFrontPlacement(float dropMm, float shiftMm, bool locked)
         {
             Undo.IncrementCurrentGroup();
             Undo.RegisterCompleteObjectUndo(this, "Set front placement");
             frontDropMm = dropMm;
             horizontalShiftMm = shiftMm;
+            horizontalUnlocked = !locked;
         }
 
         // The cord is traced on its original mesh even when a version is

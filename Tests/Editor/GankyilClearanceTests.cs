@@ -96,7 +96,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var path = workflow.CordPath;
                 int center = Enumerable.Range(0, path.Count).OrderBy(i => (path[i] - mark).sqrMagnitude).First();
                 int neighbor = (center + 1) % path.Count;
-                var automatic = workflow.PreviewAutomaticFit();
+                workflow.SetDrapeWidth(8);
+                var automatic = workflow.PreviewEditedFit();
                 window.CommitShoulderLift(shoulder, 9);
                 workflow.SetLiftSpan(shoulder, LiftSpan.Narrow);
                 window.SelectAutomaticFitSection(neighbor);
@@ -107,6 +108,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
                 window.SetFitComparisonVisible(true);
                 var proposed = window.PreviewCorrection(shoulder);
+                Assert.That(proposed.Path.Select(v => v.x), Is.EqualTo(automatic.Path.Select(v => v.x)));
                 Assert.That(proposed.Pendant.Vertices, Is.EqualTo(current.Pendant.Vertices));
                 Assert.That(proposed.Clasp.Vertices, Is.EqualTo(current.Clasp.Vertices));
                 Assert.That(proposed.Path[center], Is.EqualTo(current.Path[center]));
@@ -359,7 +361,16 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(accepted.Pendant.Vertices, Is.EqualTo(proposal.Pendant.Vertices));
                 Assert.That(accepted.Clasp.Vertices, Is.EqualTo(proposal.Clasp.Vertices));
                 Assert.That(accepted.Clearance.Passes && accepted.Clasp.Clearance.Passes && accepted.Pendant.Clearance.Passes, Is.True);
-                Assert.That(accepted.Clasp.Clearance.RequestedMm, Is.EqualTo(2));
+                void CheckShelf(IReadOnlyList<Vector3> outside, ClearanceReading reading, float request)
+                {
+                    double minimum = ((double)outside.Min(v => v.y) - fittingSurface.transform.TransformPoint(surface.vertices[0]).y) * 1000;
+                    Assert.That(minimum, Is.GreaterThanOrEqualTo(request));
+                    Assert.That(reading.RequestedMm, Is.EqualTo(request));
+                    Assert.That(reading.MeasuredMm, Is.EqualTo(minimum).Within(.0001));
+                }
+                CheckShelf(accepted.Vertices, accepted.Clearance, -.5f);
+                CheckShelf(accepted.Clasp.Vertices, accepted.Clasp.Clearance, 2);
+                CheckShelf(accepted.Pendant.Vertices, accepted.Pendant.Clearance, 1);
                 Assert.That(accepted.SwingPivot, Is.SameAs(pivot));
                 var shift = accepted.Front - before.Front;
                 Assert.That(Vector3.Distance(accepted.SwingPivotToWorld.Value.MultiplyPoint3x4(Vector3.zero),
@@ -400,6 +411,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var shifts = wider.Path.Zip(automatic.Path, (b, a) => b.x - a.x).ToArray();
                 Assert.That(shifts.Max(), Is.EqualTo(.008f).Within(.00001));
                 Assert.That(shifts.Min(), Is.EqualTo(-.008f).Within(.00001));
+                for (int i = ringCount / 4; i <= ringCount * 3 / 4; i++)
+                    Assert.That(wider.Path[i], Is.EqualTo(automatic.Path[i]));
                 Assert.That(wider.Pendant.Vertices, Is.EqualTo(automatic.Pendant.Vertices));
                 Assert.That(wider.Clasp.Vertices, Is.EqualTo(automatic.Clasp.Vertices));
                 Assert.That(workflow.DrapeWidthMm, Is.EqualTo(8));

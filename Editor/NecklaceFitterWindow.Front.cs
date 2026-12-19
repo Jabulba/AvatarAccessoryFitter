@@ -11,7 +11,9 @@ namespace Jabulba.AvatarAccessoryFitter
         CordFitPreview placementSource;
         public CordFitPreview RequestedPlacement => CurrentRequest?.Fit;
         public CordFitPreview ProposedPlacement => CurrentRequest == null ? null : proposedFront?.Fit;
-        public string PlacementExplanation => CurrentRequest?.Problem;
+        public string PlacementExplanation => CurrentRequest == null ? null : requestedFront.Problem +
+            (RequiresUnlock ? " No nearby drop cleared the locked position. Accepting unlocks horizontal position." : "");
+        bool RequiresUnlock => proposedFront != null && requestedFront.Fit.LockHorizontalPosition && !proposedFront.Fit.LockHorizontalPosition;
 
         FrontPlacement CurrentRequest
         {
@@ -50,7 +52,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void AcceptPlacement()
         {
             if (CurrentRequest != null && proposedFront != null)
-                fitter.SetFrontPlacement(proposedFront.DropMm, proposedFront.ShiftMm);
+                fitter.SetFrontPlacement(proposedFront.DropMm, proposedFront.ShiftMm, proposedFront.Fit.LockHorizontalPosition);
             DeclinePlacement();
         }
 
@@ -60,7 +62,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 $"Drop {placement.DropMm:0.###} mm · Lateral shift {placement.Fit.HorizontalShiftMm:+0.###;-0.###;0} mm";
             EditorGUILayout.LabelField("Requested placement", EditorStyles.boldLabel);
             EditorGUILayout.LabelField(Description(requestedFront));
-            EditorGUILayout.HelpBox(requestedFront.Problem, MessageType.Warning);
+            EditorGUILayout.HelpBox(PlacementExplanation, MessageType.Warning);
             if (proposedFront == null)
                 EditorGUILayout.HelpBox("No clear placement found nearby. Try another drop or adjust the fitting surface.", MessageType.Info);
             else
@@ -78,11 +80,11 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             using var row = new EditorGUILayout.HorizontalScope();
             if (GUILayout.Button("Keep previous placement")) DeclinePlacement();
-            if (proposedFront != null && GUILayout.Button("Accept placement")) AcceptPlacement();
+            if (proposedFront != null && GUILayout.Button(RequiresUnlock ? "Unlock and accept placement" : "Accept placement")) AcceptPlacement();
         }
 
         FrontHandle? draggingFront;
-        CordFitPreview dragPreview;
+        public CordFitPreview FrontDragPreview { get; private set; }
         Vector3 handleOrigin;
         float dragStartMm, dragTargetMm;
 
@@ -104,7 +106,9 @@ namespace Jabulba.AvatarAccessoryFitter
             dragTargetMm = dragStartMm + Mathf.Round(displacementMm * 10) * .1f;
             var baseline = fitter.PreviewAutomaticFit();
             if (baseline == null || !float.IsFinite(dragTargetMm)) return;
-            dragPreview = draggingFront == FrontHandle.Width ? fitter.ApplyCorrections(baseline, dragTargetMm) :
+            var edits = fitter.Corrections;
+            edits.WidthMm = dragTargetMm;
+            FrontDragPreview = draggingFront == FrontHandle.Width ? baseline.WithCorrections(fitter, edits) :
                 new FrontPlacement(fitter, baseline, draggingFront == FrontHandle.Drop ? dragTargetMm : fitter.FrontDropMm,
                     draggingFront == FrontHandle.Horizontal ? dragTargetMm : fitter.HorizontalShiftMm).Fit;
             Refresh();
@@ -116,7 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (draggingFront == FrontHandle.Horizontal) fitter.SetHorizontalShift(dragTargetMm);
             if (draggingFront == FrontHandle.Width) fitter.SetDrapeWidth(dragTargetMm);
             draggingFront = null;
-            dragPreview = null;
+            FrontDragPreview = null;
             Refresh();
         }
 
@@ -124,7 +128,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             using var draw = new Handles.DrawingScope(new Color(.2f, .93f, .88f));
             Slider(FrontHandle.Drop, fit.Front, Vector3.down);
-            if (fit.WidthHandleSection >= 0) Slider(FrontHandle.Width, fit.Path[fit.WidthHandleSection], fit.Right);
+            if (fit.WidthHandle is Vector3 grip) Slider(FrontHandle.Width, grip, fit.Right);
             if (!fit.LockHorizontalPosition) Slider(FrontHandle.Horizontal, fit.Front, fit.Right);
         }
 
