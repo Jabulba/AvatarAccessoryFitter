@@ -141,9 +141,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void SecondBakeUndoesAsOneChangeAndBothVersionsRetainTheirOwnChoicesAfterReopening()
         {
+            Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            window.CommitShoulderLift(CordLandmark.LeftShoulder, 30);
+            Assert.That(Fitter.PreviewEditedFit().Clearance.Passes, Is.True);
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.BakeProblem, Does.Contain("doubles back"));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+
             Fitter.SetCordClearance(2);
             Fitter.SetFrontDrop(12.5f);
-            window.CommitShoulderLift(CordLandmark.LeftShoulder, .3f);
+            window.CommitShoulderLift(CordLandmark.LeftShoulder, 8);
+            Assert.That(Fitter.PreviewEditedFit().PathFindings.Any(f => f.Kind == CordPathIssue.Kink), Is.True);
             var filter = first.GetComponent<MeshFilter>();
             var initialScale = first.transform.localScale;
             var one = Bake();
@@ -154,6 +162,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.SetCordClearance(3);
             Fitter.SetFrontDrop(-2.5f);
             window.CommitShoulderLift(CordLandmark.RightShoulder, 1.3f);
+            Fitter.SetLiftSpan(CordLandmark.RightShoulder, LiftSpan.Spread);
             var edited = Fitter.PreviewEditedFit();
             var two = Bake();
             Assert.That(two, Is.Not.Null, Fitter.LastBakeError);
@@ -195,7 +204,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.FitVersions.Select(v => v.Mesh), Is.EqualTo(new[] { firstMesh, secondMesh }));
             Assert.That(Fitter.FitVersions.Select(v => v.RequestedClearanceMm), Is.EqualTo(new[] { 2, 3 }));
             Assert.That(Fitter.FitVersions.Select(v => v.FrontDropMm), Is.EqualTo(new[] { 12.5f, -2.5f }));
-            Assert.That(Fitter.FitVersions.Select(v => v.LeftShoulderLiftMm), Is.EqualTo(new[] { .3f, .3f }));
+            Assert.That(Fitter.FitVersions.Select(v => v.LeftShoulderLiftMm), Is.EqualTo(new[] { 8f, 8f }));
+            Assert.That(Fitter.FitVersions.Select(v => v.LeftShoulderSpan), Is.EqualTo(new[] { LiftSpan.Narrow, LiftSpan.Narrow }));
+            Assert.That(Fitter.FitVersions.Select(v => v.RightShoulderSpan), Is.EqualTo(new[] { LiftSpan.Local, LiftSpan.Spread }));
             Assert.That(Fitter.FitVersions.Select(v => v.RightShoulderLiftMm), Is.EqualTo(new[] { 0f, 1.3f }));
             Assert.That(Fitter.FitVersions[0].SurfaceObjects.Single().name, Is.EqualTo("Shirt"));
             Assert.That(Fitter.FitVersions[1].Roles, Is.EqualTo(new[] { PieceRole.Cord }));

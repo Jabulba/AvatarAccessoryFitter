@@ -40,6 +40,120 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void SpreadSurvivesDraggingAcrossZeroUntilResetAndStopsAtTheAvailableSpan()
+        {
+            var shoulder = CordLandmark.RightShoulder;
+            var fitter = window.Workflow;
+            window.CommitShoulderLift(shoulder, 10);
+            var local = fitter.PreviewEditedFit();
+            window.PreviewCorrection(shoulder);
+            window.AcceptCorrection();
+            window.BeginShoulderDrag(shoulder);
+            window.UpdateShoulderDrag(-10);
+            window.UpdateShoulderDrag(-10.1f);
+            window.EndShoulderDrag();
+            Assert.That(fitter.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Spread));
+            window.ResetShoulderLift(shoulder);
+            window.CommitShoulderLift(shoulder, 10);
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(local.Vertices));
+
+            necklace.transform.localScale = Vector3.one * .1f;
+            Assert.That(window.PreviewCorrection(shoulder), Is.Null);
+            Assert.That(window.CorrectionProblem, Does.Contain("limit"));
+            window.AcceptCorrection();
+            Assert.That(fitter.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Local));
+        }
+
+        [Test]
+        public void NonIncidentFacesAcrossTheSameRingCanPierce()
+        {
+            Object.DestroyImmediate(tube);
+            necklace.GetComponent<MeshFilter>().sharedMesh = tube = CordPathTests.PlainLoop(120, 8, .002f);
+            necklace.transform.localScale = new Vector3(1, 1, .5f);
+            var fitter = window.Workflow;
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var side = CordLandmark.RightShoulder;
+            fitter.SetLiftSpan(side, LiftSpan.Narrow);
+            window.CommitShoulderLift(side, 30);
+            var fit = fitter.PreviewEditedFit();
+            Assert.That(fit.PathFindings.Any(f => f.Kind == CordPathIssue.SelfIntersection && fit.Path[f.Section].x > .07f), Is.True);
+        }
+
+        [Test]
+        public void ChangedPoseClosesTheSpreadPreviewAndCannotApplyAnUnseenCorrection()
+        {
+            var shoulder = CordLandmark.LeftShoulder;
+            window.CommitShoulderLift(shoulder, 9);
+            window.Workflow.SetLiftSpan(shoulder, LiftSpan.Narrow);
+            window.SetFitComparisonVisible(true);
+            var proposal = window.PreviewCorrection(shoulder);
+            Assert.That(window.VisibleCorrection, Is.SameAs(proposal));
+            Assert.That(window.FitComparisonVisible, Is.False);
+            necklace.transform.position = Vector3.up * .01f;
+            window.AcceptCorrection();
+            Assert.That(window.VisibleCorrection, Is.Null);
+            Assert.That(window.Workflow.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Narrow));
+            Assert.That(window.FitComparisonVisible, Is.True);
+        }
+
+        [TestCase(87, false)]
+        [TestCase(89.5f, true)]
+        public void AProjectedCrossingOnlyFailsWhereTheCordFacesIntersect(float tilt, bool intersects)
+        {
+            // Viewed along X these two shoulders coincide. With a radius of
+            // 1.08 mm each, the faces overlap at 1.40 mm but miss at 8.37 mm.
+            necklace.transform.rotation = Quaternion.Euler(0, 0, tilt);
+            var fitter = window.Workflow;
+            var right = CordLandmark.RightShoulder;
+            var left = CordLandmark.LeftShoulder;
+            var baseline = fitter.PreviewAutomaticFit();
+            int a = Nearest(baseline, fitter.Landmark(right).Value);
+            int b = Nearest(baseline, fitter.Landmark(left).Value);
+            window.CommitShoulderLift(right, (baseline.Path[b].y - baseline.Path[a].y) * 1000);
+            var fit = fitter.PreviewEditedFit();
+            var separation = fit.Path[a] - fit.Path[b];
+            Assert.That(Vector3.ProjectOnPlane(separation, Vector3.right).magnitude, Is.LessThan(.00001f));
+            Assert.That(separation.x * 1000, Is.EqualTo(intersects ? 1.4 : 8.37).Within(.01));
+            var hits = fit.PathFindings.Where(f => f.Kind == CordPathIssue.SelfIntersection).ToArray();
+            Assert.That(hits.Length > 0, Is.EqualTo(intersects));
+            Assert.That(hits.All(f => f.IsFailure), Is.True);
+        }
+
+        [Test]
+        public void FoldBackIsAFailureWithoutAnIntersection()
+        {
+            var fitter = window.Workflow;
+            window.CommitShoulderLift(CordLandmark.LeftShoulder, 30);
+            fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            var folded = fitter.PreviewEditedFit();
+            Assert.That(folded.Clearance.Passes, Is.True);
+            Assert.That(folded.PathFindings.Any(f => f.Kind == CordPathIssue.Reversal &&
+                f.IsFailure && folded.Path[f.Section].x < -.07f), Is.True);
+            Assert.That(folded.PathFindings.Select(f => f.Kind), Has.No.Member(CordPathIssue.SelfIntersection));
+        }
+
+        [Test]
+        public void SmoothFreeSpanIsClearButASharpNewBendIsAdvisoryEvenWithExtraGap()
+        {
+            var fitter = window.Workflow;
+            var baseline = fitter.PreviewEditedFit();
+            Assert.That(baseline.Clearance.Passes, Is.True);
+            Assert.That(baseline.PathFindings, Is.Empty);
+
+            window.CommitShoulderLift(CordLandmark.RightShoulder, 35);
+            var edited = fitter.PreviewEditedFit();
+            Assert.That(edited.Clearance.Passes, Is.True);
+            Assert.That(edited.PathFindings, Is.Not.Empty);
+            foreach (var finding in edited.PathFindings)
+            {
+                Assert.That(finding.Kind, Is.EqualTo(CordPathIssue.Kink));
+                Assert.That(finding.IsFailure, Is.False);
+                Assert.That(finding.Explanation, Does.Contain("bend"));
+                Assert.That(edited.Path[finding.Section].x, Is.GreaterThan(.06f));
+            }
+        }
+
+        [Test]
         public void ReplacingTheCordStartsAReviewWithoutOldLifts()
         {
             var fitter = window.Workflow;

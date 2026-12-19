@@ -48,6 +48,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!preview.Clearance.Passes) return "Cord clearance: " + preview.Clearance.Label;
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
+            foreach (var finding in preview.PathFindings)
+                if (finding.IsFailure)
+                    return $"Cord section {finding.Section + 1} · {finding.Explanation}. Correct the path before baking.";
             if (!AssetDatabase.Contains(SourceMesh(cord)))
                 return "Save the original cord mesh as an asset before baking.";
             if (!HasSceneId(necklace) || !HasSceneId(cord) || pieces.Any(p => !HasSceneId(p.Renderer)) ||

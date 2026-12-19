@@ -79,6 +79,73 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void PreviewSpreadsASharpLiftWithoutLosingHeightOrReplacingTheCurrentFit()
+        {
+            SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1),
+                new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1));
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                window.Select(necklace);
+                var workflow = window.Workflow;
+                workflow.AddFittingSurface(fittingSurface);
+                Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
+                window.SetAutomaticFitVisible(true);
+                const CordLandmark shoulder = CordLandmark.RightShoulder;
+                var mark = workflow.Landmark(shoulder).Value;
+                var path = workflow.CordPath;
+                int center = Enumerable.Range(0, path.Count).OrderBy(i => (path[i] - mark).sqrMagnitude).First();
+                int neighbor = (center + 1) % path.Count;
+                var automatic = workflow.PreviewAutomaticFit();
+                window.CommitShoulderLift(shoulder, 9);
+                workflow.SetLiftSpan(shoulder, LiftSpan.Narrow);
+                window.SelectAutomaticFitSection(neighbor);
+                var current = workflow.PreviewEditedFit();
+                Assert.That(current.Clearance.Passes, Is.True);
+                Assert.That(HasKink(current), Is.True);
+                var gap = window.VisibleSceneClearance.Value.MeasuredMm;
+
+                window.SetFitComparisonVisible(true);
+                var proposed = window.PreviewCorrection(shoulder);
+                Assert.That(proposed.Pendant.Vertices, Is.EqualTo(current.Pendant.Vertices));
+                Assert.That(proposed.Clasp.Vertices, Is.EqualTo(current.Clasp.Vertices));
+                Assert.That(proposed.Path[center], Is.EqualTo(current.Path[center]));
+                Assert.That(proposed.Path[center].y, Is.EqualTo(automatic.Path[center].y + .009f).Within(.00001));
+                Assert.That(proposed.Path[neighbor].y, Is.GreaterThan(current.Path[neighbor].y + .001f));
+                Assert.That(proposed.PathFindings.Where(f => proposed.Path[f.Section] != automatic.Path[f.Section]), Is.Empty);
+                Assert.That(proposed.PathFindings.Where(f => f.IsFailure), Is.Empty);
+                Assert.That(proposed.Clearance.Passes, Is.True);
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
+                window.SelectCorrectionSection(neighbor);
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm,
+                    Is.EqualTo(proposed.SectionClearance(neighbor).MeasuredMm).And.GreaterThan(gap + 1));
+                window.CancelCorrection();
+                Assert.That(window.VisibleCorrection, Is.Null);
+                Assert.That(window.FitComparisonVisible, Is.True);
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+
+                window.PreviewCorrection(shoulder);
+                window.AcceptCorrection();
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(proposed.Vertices));
+                Assert.That(HasKink(workflow.PreviewEditedFit()), Is.False);
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.GreaterThan(gap + 1));
+                Undo.PerformUndo();
+                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
+                Assert.That(HasKink(workflow.PreviewEditedFit()), Is.True);
+                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
+                window.StepShoulderLift(shoulder, 1);
+                Assert.That(workflow.ShoulderLiftMm(shoulder), Is.EqualTo(9.1f).Within(.00001));
+                AssertOriginalSetup();
+
+                bool HasKink(CordFitPreview fit) =>
+                    fit.PathFindings.Any(f => f.Kind == CordPathIssue.Kink && f.Section == center);
+            }
+            finally { Object.DestroyImmediate(window); }
+        }
+
+        [Test]
         public void AdjustedBarrelFollowsTheBackOfTheTubeWithoutChangingShape()
         {
             var back = fitter.Landmark(CordLandmark.Back).Value;

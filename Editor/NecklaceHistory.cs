@@ -113,6 +113,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal float requestedClearanceMm;
         [SerializeField] internal float frontDropMm;
         [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
+        [SerializeField] internal LiftSpan rightShoulderSpan, leftShoulderSpan;
         [SerializeField] internal double measuredClearanceMm;
         [SerializeField] internal bool manual;
         [SerializeField] internal Vector3[] landmarks, guides;
@@ -125,6 +126,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public CordSetup Setup => setup;
         public float RequestedClearanceMm => requestedClearanceMm;
         public float FrontDropMm => frontDropMm;
+        public LiftSpan RightShoulderSpan => rightShoulderSpan;
+        public LiftSpan LeftShoulderSpan => leftShoulderSpan;
         public float RightShoulderLiftMm => rightShoulderLiftMm;
         public float LeftShoulderLiftMm => leftShoulderLiftMm;
         public double MeasuredClearanceMm => measuredClearanceMm;
@@ -176,6 +179,8 @@ namespace Jabulba.AvatarAccessoryFitter
             setup = new CordSetup(necklace, cord, owner),
             requestedClearanceMm = requestedClearanceMm,
             frontDropMm = frontDropMm,
+            rightShoulderSpan = rightShoulderSpan,
+            leftShoulderSpan = leftShoulderSpan,
             rightShoulderLiftMm = rightShoulderLiftMm,
             leftShoulderLiftMm = leftShoulderLiftMm,
             manual = manual,

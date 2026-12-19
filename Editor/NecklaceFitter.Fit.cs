@@ -11,6 +11,11 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         public bool OpenCord { get; }
         public IReadOnlyList<Vector3> Path { get; }
+        public IReadOnlyList<CordPathFinding> PathFindings => pathFindings ??= CordPathReview.Check(sections, this);
+        IReadOnlyList<CordPathFinding> pathFindings;
+        internal float BendDegrees(int section) =>
+            CordPathReview.Bend(Path, section, OpenCord ? CordPathReview.OpenReach(sections.SourcePath, Path, section)
+                : CordPathReview.Reach(sections.SourcePath, Path));
         internal IReadOnlyList<Quaternion> VertexTurns { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> SourceIndices { get; }
@@ -55,7 +60,8 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         internal CordFitPreview(NecklaceFitter fitter, Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
-            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, PendantPlacement pendant, CordFitPreview baseline = null)
+            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, PendantPlacement pendant,
+            float[] rightWeights = null, float[] leftWeights = null)
         {
             fittingSurface = surface;
             this.sections = sections;
@@ -71,8 +77,8 @@ namespace Jabulba.AvatarAccessoryFitter
             SwingPivot = pendant?.SwingPivot;
             if (SwingPivot) SwingPivotToWorld = Pendant.Displacement * SwingPivot.localToWorldMatrix;
             Path = System.Array.AsReadOnly(fitted);
-            rightShoulderWeights = baseline?.rightShoulderWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
-            leftShoulderWeights = baseline?.leftShoulderWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
+            rightShoulderWeights = rightWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
+            leftShoulderWeights = leftWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted, out var turns,
                 fitter.EndsAtPendant ? Quaternion.identity : OpenCord ? Clasp?.Displacement.rotation : null));
             VertexTurns = turns;
@@ -113,16 +119,18 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal int LandmarkSection(CordLandmark landmark) => landmarkSections[(int)landmark];
 
-        internal CordFitPreview WithShoulderLifts(NecklaceFitter fitter, float rightMm, float leftMm)
+        internal CordFitPreview WithShoulderLifts(NecklaceFitter fitter, float rightMm, float leftMm, LiftSpan rightSpan, LiftSpan leftSpan)
         {
+            var right = ShoulderWeights(CordLandmark.RightShoulder, rightSpan);
+            var left = ShoulderWeights(CordLandmark.LeftShoulder, leftSpan);
             var fitted = Path.ToArray();
             for (int i = 0; i < fitted.Length; i++)
-                fitted[i].y += (rightMm * rightShoulderWeights[i] + leftMm * leftShoulderWeights[i]) * .001f;
+                fitted[i].y += (rightMm * right[i] + leftMm * left[i]) * .001f;
             return new CordFitPreview(fitter, fitted, sections, landmarkSections, fittingSurface, SourceIndices, Triangles,
-                RequestedClearanceMm, pendant, this);
+                RequestedClearanceMm, pendant, right, left);
         }
 
-        float[] ShoulderWeights(CordLandmark shoulder)
+        float[] ShoulderWeights(CordLandmark shoulder, LiftSpan span = LiftSpan.Local)
         {
             var weights = new float[Path.Count];
             int center = LandmarkSection(shoulder);
@@ -134,6 +142,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 OpenCord && (index == 0 || index == Path.Count - 1);
             if (Anchor(center)) return weights;
             weights[center] = 1;
+            if (span == LiftSpan.Narrow) return weights;
             for (int step = -1; step <= 1; step += 2)
             {
                 int Next(int index) => (index + step + Path.Count) % Path.Count;
@@ -147,7 +156,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     available += Vector3.Distance(Path[end], Path[next]);
                     end = next;
                 }
-                float radius = Mathf.Min(.04f, available);
+                float radius = Mathf.Min(span == LiftSpan.Spread ? .08f : .04f, available);
                 float plateau = Mathf.Min(Vector3.Distance(Path[center], Path[Next(center)]), radius * .5f);
                 int current = center;
                 float distance = 0;

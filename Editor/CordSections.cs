@@ -12,11 +12,13 @@ namespace Jabulba.AvatarAccessoryFitter
             index == 0 ? startRim : index == path.Length - 1 ? endRim : null;
 
         readonly Vector3[] path;
+        internal readonly Vector3[] SourceVertices;
         internal Vector3[] SourcePath => path;
         readonly Vector3[] tangents;
         readonly (int a, int b, float t)[] positions;
         readonly Vector3[] offsets;
         internal readonly float[] Radii;
+        internal int SectionOf(int vertex) => positions[vertex].t > .5f ? positions[vertex].b : positions[vertex].a;
 
         internal static Vector3 Tangent(Vector3[] curve, int i, bool open = false)
         {
@@ -30,6 +32,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal CordSections(Vector3[] path, Vector3[] vertices, Vector3[] sectionCenters, CordGeometry geometry)
         {
             this.path = path;
+            SourceVertices = vertices;
             open = geometry.OpenTube;
             startRim = geometry.StartRim;
             endRim = geometry.EndRim;

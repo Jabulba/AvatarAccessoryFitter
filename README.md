@@ -60,6 +60,18 @@ The Scene view marks the minimum on the cord. White **+** or **=** means a gap o
 
 Use **Inspect section** to move the circle around the cord and measure the outside in that cross-section. The magnifier shows the fitted cord edge, the captured fitting surface where it crosses the cut in green and the requested offset in dashed blue. When the closest surface point lies outside the cut, the reading still gives the measured three-dimensional distance. **Show minimum** moves the circle and magnifier to the overall tightest point, including points between sections. Check open hems and overlapping layers in the Scene view. Distance signs follow the selected meshes’ outward winding, and an open edge has no enclosed volume beyond its rim.
 
+### Review the fitted cord path
+
+Check the path even when the signed clearance passes. The Scene view highlights changed spans in blue. Choose a section under **Cord path review** to inspect its magnified gap.
+
+- A red **X** marks a self-intersection where separate sections pierce each other in 3D. A crossing from one viewing angle can be harmless.
+- A red **!** marks a reversal where the cord doubles back, even if the sections stay apart. Both red findings block ordinary Bake.
+- An amber **~** marks a new sharp bend. This advisory leaves the silhouette decision to you. Extra room over a hollow is fine.
+
+For a concentrated edit, enter a shoulder lift and choose **Narrow**. Try **9 mm** on the split Gankyil. **Preview correction** places the proposed wider lift beside the current fit in the same pose. Switch between **Current gap** and **Proposed gap** in the magnifier. If the lift is already at the span limit, try reducing its height. Check the bend, height and clearance before choosing **Accept correction** or **Cancel**. Undo restores the previous span. Reset clears the lift and restores its default local span. **Compare** still compares the automatic fit with your edits.
+
+The bend check samples the same distance along the fitted and original strands, normally 16 mm on each side. Samples stop at real ends. Its trial threshold is 40° with at least 30° added. A turn of 125° over the sampled distance or between consecutive segments suggests a reversal. Inspect unusual folds and near-contact in the Scene view. These thresholds are provisional.
+
 ### Preview a pendant
 
 On a closed cord the fitter looks for a front section surrounded by the pendant. Check that the **Front** mark passes through the hanging loop and move the mark if needed. If the pendant joins two ends, their midpoint is the attachment. The preview starts at the original height, with a soft V for a hanging pendant and a rounded U for a plain cord. Enter a positive **Front drop (mm)** to lower it or a negative value to raise it. The attachment moves forward when the pendant needs room. Check the threading and silhouette from the front and side.
