@@ -15,6 +15,32 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
     public sealed partial class CordBakeTests
     {
         [Test]
+        public void ChangingThePhysBoneRootCannotMoveAnIgnoredSibling()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Jabulba Gankyil Split Pro/Jabulba Necklace.prefab");
+            if (!asset) Assert.Ignore("Install the shipped split PC prefab and the VRChat SDK.");
+            var selected = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            var swing = selected.transform.Find("Pendant/Swing");
+            var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            detail.name = "Ignore";
+            detail.transform.SetParent(swing.parent, false);
+            var before = detail.transform.position;
+            var driver = swing.GetComponents<MonoBehaviour>().Single(b => b && b.GetType().Name == "VRCPhysBone");
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(selected);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(12);
+            using var serialized = new SerializedObject(driver);
+            serialized.FindProperty("rootTransform").objectReferenceValue = swing.parent;
+            serialized.ApplyModifiedProperties();
+            Assert.That(Fitter.PathProblem, Does.Contain("Ignore"));
+            ExpectNoOverride();
+            Assert.That(Bake(), Is.Null);
+            Assert.That(detail.transform.position, Is.EqualTo(before));
+        }
+
+        [Test]
         public void GankyilBuildCopyKeepsTheExistingSwingWithoutRuntimeFittingComponents()
         {
             var expected = new Dictionary<string, Vector3[]>();

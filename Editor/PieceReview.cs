@@ -72,8 +72,11 @@ namespace Jabulba.AvatarAccessoryFitter
             SuggestMarks();
         }
 
+        [SerializeField] Transform validatedPivot;
+
         void ValidateRoles()
         {
+            validatedPivot = FindSwingPivot();
             foreach (var group in pieces.GroupBy(p => p.Role))
             {
                 string issue = group.Key switch
@@ -103,7 +106,7 @@ namespace Jabulba.AvatarAccessoryFitter
                          (p.Role == PieceRole.Pendant || p.Role == PieceRole.Clasp)).GroupBy(p => p.Role))
             {
                 var rigid = group.First();
-                var pivot = rigid.Role == PieceRole.Pendant ? FindSwingPivot() : null;
+                var pivot = rigid.Role == PieceRole.Pendant ? validatedPivot : null;
                 var node = pivot ? pivot : rigid.Renderer.transform;
                 foreach (var other in pieces.Where(p => p.Role != rigid.Role && p.Renderer.transform.IsChildOf(node)))
                 {
@@ -169,7 +172,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 DiscoverPieces();
                 return;
             }
-            if (pose == poseSignature) return;
+            if (pose == poseSignature)
+            {
+                // A PhysBone can change its driven subtree without any
+                // transform, mesh or skinning input changing.
+                if (tracedPiece >= 0 && validatedPivot != FindSwingPivot()) ValidateRoles();
+                return;
+            }
             poseSignature = pose;
             foreach (var group in pieces.GroupBy(p => p.Renderer))
             {
