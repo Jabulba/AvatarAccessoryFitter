@@ -62,9 +62,17 @@ Use **Inspect section** to move the circle around the cord and measure the outsi
 
 ### Preview a pendant
 
-Check that the **Front** mark passes through the hanging loop. If the pendant joins two ends, their midpoint is the attachment. The preview starts at the original height, with a soft V for a hanging pendant and a rounded U for a plain cord. Enter a positive **Front drop (mm)** to lower it or a negative value to raise it. The attachment moves forward when the pendant needs room. Check the threading and silhouette from the front and side.
+On a closed cord the fitter looks for a front section surrounded by the pendant. Check that the **Front** mark passes through the hanging loop and move the mark if needed. If the pendant joins two ends, their midpoint is the attachment. The preview starts at the original height, with a soft V for a hanging pendant and a rounded U for a plain cord. Enter a positive **Front drop (mm)** to lower it or a negative value to raise it. The attachment moves forward when the pendant needs room. Check the threading and silhouette from the front and side.
 
-The pendant, loop and pivot move together from their original pose. A violet circle marks the fitted Gankyil Swing pivot. The preview measures the whole pendant at rest and leaves the existing swing settings alone. **Override pendant clearance** sets an independent minimum. Turn it off to inherit the current cord value, including permitted overlap. A red shortfall can remain when moving forward fails to clear a surface.
+The pendant, loop and pivot move together from their original pose. A violet circle marks the fitted Gankyil Swing pivot. The preview measures the whole pendant at rest and leaves the existing swing settings alone. **Override pendant clearance** sets an independent minimum. Turn it off to inherit the current cord value, including permitted overlap. The preview checks up to a shoulder span ahead of the requested position. If the search finds no passing position, it keeps the requested placement and shows the shortfall in red.
+
+## Bake a plain cord
+
+Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check the cord clearance and choose **Bake**. The fitter checks the assigned shape against the preview and measures clearance again without rounding. This step currently supports a plain cord, including a skinned cord with active blend shapes.
+
+Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the assignment in one step. Both actions keep the generated files and version settings.
+
+Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It stores each cord’s original mesh reference, adjustments, existing overrides and fitting choices per version. Subsequent bakes start from the original geometry. A linked counterpart has its own history.
 
 ## Editor tests
 

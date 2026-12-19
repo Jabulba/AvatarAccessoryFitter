@@ -9,7 +9,7 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitter
     {
         [Serializable]
-        sealed class SurfacePieceChoice
+        internal sealed class SurfacePieceChoice
         {
             [SerializeField] Hash128 signature;
             [SerializeField] Mesh sourceMesh;

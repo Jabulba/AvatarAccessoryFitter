@@ -32,7 +32,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static (GameObject Root, Renderer Cord) Find(GameObject root, Renderer cord)
         {
             if (!root || !cord) return default;
-            var mesh = NecklaceFitter.SharedMesh(cord);
+            var mesh = AuthoredMesh(cord);
             if (!mesh) return default;
             var (path, platform) = VariantPath(mesh);
             if (platform == Platform.Unspecified) return default;
@@ -42,7 +42,7 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var renderer in stage.FindComponentsOfType<Renderer>())
             {
                 if (renderer == cord) continue;
-                var otherMesh = NecklaceFitter.SharedMesh(renderer);
+                var otherMesh = AuthoredMesh(renderer);
                 if (!otherMesh || otherMesh.name != mesh.name) continue;
                 var (otherPath, otherPlatform) = VariantPath(otherMesh);
                 if (otherPlatform == Platform.Unspecified || otherPath != path) continue;
@@ -52,6 +52,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 match = (candidate, renderer);
             }
             return match;
+        }
+
+        static Mesh AuthoredMesh(Renderer renderer)
+        {
+            var assigned = NecklaceFitter.SharedMesh(renderer);
+            if (!assigned || VariantPath(assigned).platform != Platform.Unspecified) return assigned;
+            return NecklaceHistory.For(renderer)?.SourceFor(assigned) ?? assigned;
         }
 
         static GameObject CorrespondingRoot(Transform root, Transform source, Transform candidate)
