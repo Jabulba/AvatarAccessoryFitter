@@ -7,10 +7,51 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public enum ClaspPathChoice { Join, Split }
 
+    public sealed class CordPathPreview
+    {
+        public IReadOnlyList<Vector3> Points { get; }
+        public bool Closed { get; }
+        readonly int breakBefore;
+
+        internal static readonly CordPathPreview Empty = new(Array.Empty<Vector3>(), false);
+
+        internal CordPathPreview(Vector3[] points, bool closed, int breakBefore = -1)
+        {
+            Points = points;
+            Closed = closed;
+            this.breakBefore = breakBefore;
+        }
+
+        public IEnumerable<(Vector3 start, Vector3 end)> Segments
+        {
+            get
+            {
+                for (int i = 1; i < Points.Count; i++)
+                    if (i != breakBefore) yield return (Points[i - 1], Points[i]);
+                if (Closed && Points.Count > 1) yield return (Points[^1], Points[0]);
+            }
+        }
+
+        public IEnumerable<Vector3> Endpoints
+        {
+            get
+            {
+                if (Closed || Points.Count < 2) yield break;
+                yield return Points[0];
+                if (breakBefore > 0)
+                {
+                    yield return Points[breakBefore - 1];
+                    yield return Points[breakBefore];
+                }
+                yield return Points[^1];
+            }
+        }
+    }
+
     public sealed partial class NecklaceFitter
     {
         [SerializeField] ClaspPathChoice claspPath;
-        [SerializeField] int inspectedBarrel = -1;
+        [SerializeField] int roleCorrectionBarrel = -1;
 
         public ClaspPathChoice ClaspPath
         {
@@ -25,27 +66,74 @@ namespace Jabulba.AvatarAccessoryFitter
             claspPath = choice;
         }
 
-        public IReadOnlyList<Vector3> PreviewClaspPath(ClaspPathChoice choice)
+        public CordPathPreview PreviewClaspPath(ClaspPathChoice choice)
         {
             RefreshCord();
-            if (!cord) return Array.Empty<Vector3>();
-            var points = path.Select(cord.transform.TransformPoint).ToArray();
-            var barrel = InspectionBarrel;
-            if (choice == ClaspPathChoice.Split && geometry.ClosedTube && barrel != null && points.Length > 2)
-                return SplitAtBarrel(points, barrel);
-            return points;
+            var barrel = InspectionBarrel();
+            return BuildClaspPath(WorldPath(), choice, barrel, ConnectsCordEnds(barrel));
         }
 
-        internal NecklacePiece InspectionTube => tracedPiece < 0 ? null : pieces[tracedPiece];
+        internal CordPathPreview SceneCordPath(bool showClaspPath)
+        {
+            RefreshCord();
+            var barrel = InspectionBarrel();
+            if (barrel != null && !showClaspPath) return CordPathPreview.Empty;
+            return BuildClaspPath(WorldPath(), claspPath, barrel, ConnectsCordEnds(barrel));
+        }
 
-        internal NecklacePiece InspectionBarrel => inspectedBarrel < 0 ? null : pieces[inspectedBarrel];
+        Vector3[] WorldPath() => cord ? path.Select(cord.transform.TransformPoint).ToArray() : Array.Empty<Vector3>();
 
-        static Vector3[] SplitAtBarrel(Vector3[] points, NecklacePiece barrel)
+        NecklacePiece InspectionTube => tracedPiece < 0 ? null : pieces[tracedPiece];
+
+        NecklacePiece InspectionBarrel()
+        {
+            int clasp = pieces.FindIndex(piece => piece.Role == PieceRole.Clasp && piece != InspectionTube);
+            if (clasp >= 0) return pieces[clasp];
+            return roleCorrectionBarrel >= 0 && roleCorrectionBarrel != tracedPiece &&
+                pieces[roleCorrectionBarrel].Role == PieceRole.Cord ? pieces[roleCorrectionBarrel] : null;
+        }
+
+        ClaspPathChoice SuggestedClaspPath()
+        {
+            var barrel = InspectionBarrel();
+            return geometry.OpenTube && (barrel == null || ConnectsCordEnds(barrel))
+                ? ClaspPathChoice.Split : ClaspPathChoice.Join;
+        }
+
+        bool ConnectsCordEnds(NecklacePiece piece)
+        {
+            if (!geometry.OpenTube || piece == null) return false;
+            var matrix = piece.Renderer.transform.worldToLocalMatrix * cord.transform.localToWorldMatrix;
+            return piece.Connects(matrix.MultiplyPoint3x4(geometry.Start), matrix.MultiplyPoint3x4(geometry.End));
+        }
+
+        internal (NecklacePiece tube, NecklacePiece barrel, ClaspPathChoice choice,
+            CordPathPreview join, CordPathPreview split) InspectClasp()
+        {
+            RefreshCord();
+            var tube = InspectionTube;
+            var barrel = InspectionBarrel();
+            if (tube == null || barrel == null) return (tube, null, claspPath, CordPathPreview.Empty, CordPathPreview.Empty);
+            var points = WorldPath();
+            bool endsAtClasp = ConnectsCordEnds(barrel);
+            return (tube, barrel, claspPath, BuildClaspPath(points, ClaspPathChoice.Join, barrel, endsAtClasp),
+                BuildClaspPath(points, ClaspPathChoice.Split, barrel, endsAtClasp));
+        }
+
+        CordPathPreview BuildClaspPath(Vector3[] points, ClaspPathChoice choice, NecklacePiece barrel, bool endsAtClasp)
+        {
+            bool closed = !geometry.OpenTube;
+            if (choice == ClaspPathChoice.Join) return new CordPathPreview(points, closed || endsAtClasp);
+            if (barrel == null || endsAtClasp || points.Length < 3) return new CordPathPreview(points, closed);
+            return SplitAtBarrel(points, barrel, closed);
+        }
+
+        static CordPathPreview SplitAtBarrel(Vector3[] points, NecklacePiece barrel, bool closed)
         {
             var center = barrel.Renderer.transform.TransformPoint(barrel.Bounds.center);
             int nearest = 0;
             float distance = float.PositiveInfinity;
-            for (int i = 0; i < points.Length; i++)
+            for (int i = 0; i < points.Length - (closed ? 0 : 1); i++)
             {
                 var a = points[i];
                 var span = points[(i + 1) % points.Length] - a;
@@ -69,6 +157,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 end = default;
                 for (int i = 0; i < points.Length; i++)
                 {
+                    if (!closed && (outside + direction < 0 || outside + direction >= points.Length)) break;
                     int next = (outside + direction + points.Length) % points.Length;
                     float a = Along(points[outside]), b = Along(points[next]);
                     if (direction * (b - limit) >= 0 && direction * (a - limit) < 0)
@@ -82,7 +171,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 return false;
             }
             if (!FindEnd(-1, left, (nearest + 1) % points.Length, out int last, out var end) ||
-                !FindEnd(1, right, nearest, out int first, out var start)) return Array.Empty<Vector3>();
+                !FindEnd(1, right, nearest, out int first, out var start)) return CordPathPreview.Empty;
+
+            if (!closed)
+            {
+                var before = points.Take(last + 1).Where(p => p != end).Append(end).ToArray();
+                var after = points.Skip(first).Where(p => p != start).Prepend(start);
+                return new CordPathPreview(before.Concat(after).ToArray(), false, before.Length);
+            }
 
             var split = new List<Vector3> { start };
             for (int i = first; ; i = (i + 1) % points.Length)
@@ -91,7 +187,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (i == last) break;
             }
             split.Add(end);
-            return split.ToArray();
+            return new CordPathPreview(split.ToArray(), false);
         }
     }
 }

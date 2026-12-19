@@ -238,37 +238,157 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void JoinThroughTheClaspKeepsPhysicalEndsAtTheSeparatePendant()
+        {
+            mesh.triangles = mesh.triangles.Where((_, i) => i / 36 != 47 && i / 36 != 0).ToArray();
+            var barrel = AddFastener("Clasp", Vector3.back * .08f);
+            AddFastener("Pendant", Vector3.forward * .08f);
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.OpenCord, Is.True);
+            Assert.That(fitter.PreviewClaspPath(ClaspPathChoice.Join).Closed, Is.False);
+            var points = fitter.CordPath.Select(loop.transform.InverseTransformPoint).ToArray();
+            Assert.That(points[0].z, Is.EqualTo(.079316f).Within(.0001f));
+            Assert.That(points[^1].z, Is.EqualTo(.079316f).Within(.0001f));
+            Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, barrel.transform.position)), Is.LessThan(.0001f));
+
+            fitter.ChooseClaspPath(ClaspPathChoice.Split);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("continuous tube"));
+            var split = fitter.PreviewClaspPath(ClaspPathChoice.Split);
+            Assert.That(split.Endpoints.Count(), Is.EqualTo(4));
+            Assert.That(split.Segments.Any(segment => Vector3.Distance((segment.start + segment.end) * .5f,
+                barrel.transform.position) < .004f), Is.False);
+        }
+
+        GameObject AddFastener(string name, Vector3 position)
+        {
+            var fastener = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            fastener.name = name;
+            fastener.transform.SetParent(loop.transform, false);
+            fastener.transform.localPosition = position;
+            fastener.transform.localScale = new Vector3(.023f, .005f, .005f);
+            return fastener;
+        }
+
+        [Test]
         public void AFalseJoinAcrossTheClaspGapCanBeReplacedWithAnUndoableSplit()
         {
             mesh.triangles = mesh.triangles.Where((_, i) => i / 36 != 23 && i / 36 != 24).ToArray();
-            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            barrel.name = "Clasp";
-            barrel.transform.SetParent(loop.transform, false);
-            barrel.transform.localPosition = Vector3.back * .08f;
-            barrel.transform.localScale = new Vector3(.023f, .005f, .005f);
+            var barrel = AddFastener("Clasp", Vector3.back * .08f);
             var vertices = mesh.vertices;
             var triangles = mesh.triangles;
-            fitter.SelectNecklace(loop);
-
-            fitter.ChooseClaspPath(ClaspPathChoice.Join);
-            Assert.That(fitter.ConfirmPath(), Is.False);
-            Assert.That(fitter.PathProblem, Does.Contain("gap"));
-            fitter.ChooseClaspPath(ClaspPathChoice.Split);
-            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
-            var ends = fitter.CordPath;
             var expected = new[] { new Vector3(-.010442f, 0, -.079316f), new Vector3(.010442f, 0, -.079316f) };
-            foreach (var point in expected.Select(loop.transform.TransformPoint))
-                Assert.That(Mathf.Min(Vector3.Distance(point, ends[0]), Vector3.Distance(point, ends[^1])),
-                    Is.LessThan(.0001f));
 
-            Undo.PerformUndo();
-            Assert.That(fitter.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
-            Assert.That(fitter.ConfirmPath(), Is.False);
-            Undo.PerformRedo();
-            Assert.That(fitter.ClaspPath, Is.EqualTo(ClaspPathChoice.Split));
-            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
-            Assert.That(mesh.vertices, Is.EqualTo(vertices));
-            Assert.That(mesh.triangles, Is.EqualTo(triangles));
+            WithClaspWindow(window =>
+            {
+                var review = window.Workflow;
+                var transforms = new[] { loop.transform.localToWorldMatrix, barrel.transform.localToWorldMatrix };
+                int selected = review.SelectedPiece;
+                void CheckEndpoints(CordPathPreview preview)
+                {
+                    Assert.That(preview.Endpoints.Count(), Is.EqualTo(2));
+                    foreach (var point in expected.Select(loop.transform.TransformPoint))
+                        Assert.That(preview.Endpoints.Min(end => Vector3.Distance(point, end)), Is.LessThan(.0001f));
+                }
+
+                review.ChooseClaspPath(ClaspPathChoice.Join);
+                Assert.That(review.ConfirmPath(), Is.False);
+                Assert.That(review.PathProblem, Does.Contain("gap"));
+                Assert.That(window.InspectClasp().Join.Closed, Is.True);
+                review.ChooseClaspPath(ClaspPathChoice.Split);
+                Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+                foreach (ClaspVisibility visibility in new[] { ClaspVisibility.Solid, ClaspVisibility.XRay })
+                foreach (bool showPath in new[] { false, true })
+                foreach (bool explode in new[] { false, true })
+                {
+                    window.SetClaspView(visibility, showPath, explode);
+                    var preview = window.InspectClasp();
+                    Assert.That(preview.Choice, Is.EqualTo(ClaspPathChoice.Split));
+                    Assert.That(preview.Path.Endpoints.Count(), Is.EqualTo(showPath ? 2 : 0));
+                    CheckEndpoints(preview.Split);
+                    Assert.That(preview.Barrel.Role, Is.EqualTo(PieceRole.Clasp));
+                    Assert.That(preview.Tube.Role, Is.EqualTo(PieceRole.Cord));
+                    Assert.That(review.SelectedPiece, Is.EqualTo(selected));
+                    Assert.That(new[] { loop.transform.localToWorldMatrix, barrel.transform.localToWorldMatrix }, Is.EqualTo(transforms));
+                    Assert.That(mesh.vertices, Is.EqualTo(vertices));
+                    Assert.That(mesh.triangles, Is.EqualTo(triangles));
+                }
+
+                Undo.PerformUndo();
+                Assert.That(review.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
+                Assert.That(review.ConfirmPath(), Is.False);
+                Undo.PerformRedo();
+                Assert.That(review.ClaspPath, Is.EqualTo(ClaspPathChoice.Split));
+                Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+                CheckEndpoints(window.InspectClasp().Split);
+            });
+        }
+
+        [Test]
+        public void IgnoringClaspsInspectsAnyRemainingClaspAndRestoresTheScenePathWhenNoneRemain()
+        {
+            var first = AddFastener("Clasp", Vector3.back * .08f);
+            var second = AddFastener("Clasp", Vector3.forward * .08f);
+            WithClaspWindow(window =>
+            {
+                var review = window.Workflow;
+                var pieces = review.Pieces.ToList();
+                review.SelectPiece(pieces.FindIndex(p => p.Renderer.gameObject == second));
+                review.AssignRole(PieceRole.Ignore);
+                review.AssignRole(PieceRole.Clasp);
+                review.AssignRole(PieceRole.Ignore);
+                window.SetClaspView(ClaspVisibility.XRay, false, true);
+                Assert.That(window.InspectClasp().Barrel.Renderer.gameObject, Is.SameAs(first));
+                Assert.That(window.VisibleSceneCordPath.Points, Is.Empty);
+                review.SelectPiece(pieces.FindIndex(p => p.Renderer.gameObject == first));
+                review.AssignRole(PieceRole.Ignore);
+                Assert.That(window.InspectClasp().Barrel, Is.Null);
+                Assert.That(window.InspectClasp().BarrelOffset, Is.EqualTo(Vector3.zero));
+                Assert.That(window.VisibleSceneCordPath.Points, Is.EqualTo(review.CordPath));
+                Assert.That(window.VisibleSceneCordPath.Closed, Is.True);
+            });
+        }
+
+        [Test]
+        public void MakingTheFormerClaspTheNewCordRestoresItsScenePath()
+        {
+            var second = Object.Instantiate(loop, loop.transform);
+            second.transform.localPosition = Vector3.up * .01f;
+            second.transform.localScale = Vector3.one * .9f;
+            WithClaspWindow(window =>
+            {
+                var review = window.Workflow;
+                var pieces = review.Pieces.ToList();
+                int first = pieces.FindIndex(p => p.Renderer.gameObject == loop);
+                review.SelectPiece(pieces.FindIndex(p => p.Renderer.gameObject == second));
+                review.AssignRole(PieceRole.Clasp);
+                window.SetClaspView(ClaspVisibility.XRay, false, true);
+                Assert.That(window.VisibleSceneCordPath.Points, Is.Empty);
+                review.AssignRole(PieceRole.Cord);
+                review.SelectPiece(first);
+                review.AssignRole(PieceRole.Ignore);
+                Assert.That(window.InspectClasp().Barrel, Is.Null);
+                Assert.That(window.VisibleSceneCordPath.Points, Is.EqualTo(review.CordPath));
+                Assert.That(window.VisibleSceneCordPath.Closed, Is.True);
+                Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+            });
+        }
+
+        void WithClaspWindow(System.Action<NecklaceFitterWindow> exercise)
+        {
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            try
+            {
+                window.Workflow.SelectNecklace(loop);
+                exercise(window);
+            }
+            finally
+            {
+                Undo.ClearUndo(window.Workflow);
+                Object.DestroyImmediate(window);
+            }
         }
 
         [TestCase(PieceRole.Clasp)]

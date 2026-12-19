@@ -137,18 +137,10 @@ namespace Jabulba.AvatarAccessoryFitter
             if (Event.current.type == EventType.Repaint)
             {
                 using var drawing = new Handles.DrawingScope(fitter.PathProblem == null ? Color.yellow : Color.red);
-                if (fitter.InspectionBarrel == null || showClaspPath)
-                {
-                    var path = fitter.CordPath;
-                    if (path.Count > 1)
-                    {
-                        bool split = fitter.ClaspPath == ClaspPathChoice.Split;
-                        Handles.DrawAAPolyLine(3, split ? path.ToArray() : path.Append(path[0]).ToArray());
-                        if (split)
-                            foreach (var end in new[] { path[0], path[^1] })
-                                Handles.DotHandleCap(0, end, Quaternion.identity, HandleUtility.GetHandleSize(end) * .035f, EventType.Repaint);
-                    }
-                }
+                var path = VisibleSceneCordPath;
+                foreach (var segment in path.Segments) Handles.DrawAAPolyLine(3, segment.start, segment.end);
+                foreach (var end in path.Endpoints)
+                    Handles.DotHandleCap(0, end, Quaternion.identity, HandleUtility.GetHandleSize(end) * .035f, EventType.Repaint);
                 foreach (CordLandmark landmark in Enum.GetValues(typeof(CordLandmark)))
                     if (fitter.Landmark(landmark) is Vector3 point)
                         Handles.Label(point, ObjectNames.NicifyVariableName(landmark.ToString()));
