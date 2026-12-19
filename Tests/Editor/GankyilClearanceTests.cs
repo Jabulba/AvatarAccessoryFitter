@@ -107,6 +107,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
                 window.SetFitComparisonVisible(true);
                 var proposed = window.PreviewCorrection(shoulder);
+                Assert.That(proposed.Pendant.Vertices, Is.EqualTo(current.Pendant.Vertices));
+                Assert.That(proposed.Clasp.Vertices, Is.EqualTo(current.Clasp.Vertices));
                 Assert.That(proposed.Path[center], Is.EqualTo(current.Path[center]));
                 Assert.That(proposed.Path[center].y, Is.EqualTo(automatic.Path[center].y + .009f).Within(.00001));
                 Assert.That(proposed.Path[neighbor].y, Is.GreaterThan(current.Path[neighbor].y + .001f));

@@ -14,7 +14,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<CordPathFinding> PathFindings => pathFindings ??= CordPathReview.Check(sections, this);
         IReadOnlyList<CordPathFinding> pathFindings;
         internal float BendDegrees(int section) =>
-            CordPathReview.Bend(Path, section, CordPathReview.Reach(sections.SourcePath, Path));
+            CordPathReview.Bend(Path, section, OpenCord ? CordPathReview.OpenReach(sections.SourcePath, Path, section)
+                : CordPathReview.Reach(sections.SourcePath, Path));
         internal IReadOnlyList<Quaternion> VertexTurns { get; }
         public IReadOnlyList<Vector3> Vertices { get; }
         public IReadOnlyList<int> SourceIndices { get; }

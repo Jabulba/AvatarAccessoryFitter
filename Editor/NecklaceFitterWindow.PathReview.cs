@@ -136,7 +136,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             Handles.color = new Color(.28f, .66f, 1f);
             var path = fit.Path;
-            for (int i = 0; i < path.Count; i++)
+            for (int i = 0; i < path.Count - (fit.OpenCord ? 1 : 0); i++)
             {
                 int next = (i + 1) % path.Count;
                 if (path[i] != reference.Path[i] || path[next] != reference.Path[next])
@@ -150,7 +150,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 var point = path[i];
                 var color = finding.IsFailure ? new Color(1, .22f, .18f) : new Color(1, .71f, .12f);
                 Handles.color = color;
-                Handles.DrawAAPolyLine(5, path[(i + path.Count - 1) % path.Count], point, path[(i + 1) % path.Count]);
+                if (!fit.OpenCord || i > 0)
+                    Handles.DrawAAPolyLine(5, path[(i + path.Count - 1) % path.Count], point);
+                if (!fit.OpenCord || i + 1 < path.Count)
+                    Handles.DrawAAPolyLine(5, point, path[(i + 1) % path.Count]);
                 float size = HandleUtility.GetHandleSize(point);
                 Handles.DrawSolidDisc(point, camera.transform.forward, size * .05f);
                 var label = point + camera.transform.up * (size * (.28f + .23f * (row++ % 4)));

@@ -611,6 +611,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var fit = fitter.PreviewAutomaticFit();
             Assert.That(fit.Path.Count, Is.EqualTo(path.Count));
+            Assert.That(fit.PathFindings.Where(f => f.Kind != CordPathIssue.SelfIntersection &&
+                (f.Section == 0 || f.Section == path.Count - 1)), Is.Empty, "A rim has no outgoing bend across the gap.");
             Assert.That(fit.Path.All(p => float.IsFinite(p.magnitude) && p.magnitude > .001f), Is.True);
             Assert.That(Vector3.Distance(fit.Path[0], fit.Path[^1]),
                 Is.EqualTo(Vector3.Distance(path[0], path[^1])).Within(.0001f));
@@ -788,6 +790,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(path[12].y, Is.InRange(.01f, .045f));
             Assert.That(path[84].y, Is.InRange(.005f, .028f));
             AssertBridge(path, .008f, .025f);
+            Assert.That(fitter.PreviewAutomaticFit().PathFindings.Where(f =>
+                path[f.Section].x > 0 && path[f.Section].z > .008f && path[f.Section].z < .025f), Is.Empty);
         }
 
         static void AssertBridge(IReadOnlyList<Vector3> path, float backLip, float frontLip)
