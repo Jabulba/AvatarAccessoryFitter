@@ -11,12 +11,13 @@ using UnityEngine.SceneManagement;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
+#if AAF_VRCHAT_PLATFORM_OVERRIDES
     public sealed partial class CordBakeTests
     {
         [Test]
         public void GankyilBuildCopyKeepsTheExistingSwingWithoutRuntimeFittingComponents()
         {
-            var expected = new Dictionary<string, string[]>();
+            var expected = new Dictionary<string, Vector3[]>();
             foreach (var model in new[] { "PC", "Mobile" })
             {
                 var package = model == "PC" ? "Pro" : "Mobile";
@@ -24,23 +25,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     $"Assets/Jabulba Gankyil Split {package}/Jabulba Necklace.prefab");
                 if (!asset) Assert.Ignore("Install both shipped split prefabs and the VRChat SDK.");
                 var selected = (GameObject)PrefabUtility.InstantiatePrefab(asset);
-                selected.name = "Avatar " + model;
+                var avatar = MountOnAvatar(selected, model);
                 var cord = AdjustGankyil(selected, model, "All");
                 var swing = selected.transform.Find("Pendant/Swing");
-                Assert.That(swing.GetComponents<MonoBehaviour>().Any(b => b && b.GetType().Name == "VRCPhysBone"), Is.True);
-                var hierarchy = GankyilBuildCopy.Components(selected);
-                PrefabUtility.RecordPrefabInstancePropertyModifications(selected);
+                var pivot = swing.position;
+                var driver = swing.GetComponents<MonoBehaviour>().Single(b => b && b.GetType().Name == "VRCPhysBone");
+                var settings = EditorJsonUtility.ToJson(driver);
+                var hierarchy = GankyilBuildCopy.Hierarchy(scene);
                 Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
                 window.Select(selected);
                 Fitter.AddFittingSurface(support);
                 Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
                 Fitter.SetFrontDrop(15);
                 Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
-                Assert.That(GankyilBuildCopy.Components(selected), Is.EqualTo(hierarchy));
+                Assert.That(GankyilBuildCopy.Hierarchy(scene), Is.EqualTo(hierarchy));
+                Assert.That(EditorJsonUtility.ToJson(driver), Is.EqualTo(settings));
+                Assert.That(Vector3.Distance(swing.position, pivot - Vector3.up * .015f), Is.LessThan(.00005f));
                 Assert.That(cord.sharedMesh, Is.EqualTo(Fitter.FitVersions.Single().Mesh));
-                expected.Add(selected.name, GankyilBuildCopy.Snapshot(selected));
+                expected.Add(avatar.name, WorldPose(cord).Append(swing.position).ToArray());
             }
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var saved = GankyilBuildCopy.Hierarchy(scene);
             Assert.That(AssetDatabase.GetDependencies(scene.path).Any(p => p.StartsWith("Assets/AvatarAccessoryFitter/Editor/")),
                 Is.False);
             var output = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
@@ -51,49 +56,82 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var manifest = BuildPipeline.BuildAssetBundles(output.FullName, new[] { build },
                     BuildAssetBundleOptions.UncompressedAssetBundle, EditorUserBuildSettings.activeBuildTarget);
                 Assert.That(manifest, Is.Not.Null);
-                Assert.That(GankyilBuildCopy.Result, Is.EqualTo(expected));
+                Assert.That(GankyilBuildCopy.Result, Is.EqualTo(saved));
+                foreach (var pair in expected)
+                {
+                    var positions = GankyilBuildCopy.BuiltPose[pair.Key];
+                    Assert.That(positions.Length, Is.EqualTo(pair.Value.Length));
+                    for (int i = 0; i < positions.Length; ++i)
+                        Assert.That(Vector3.Distance(positions[i], pair.Value[i]), Is.LessThan(.00005f));
+                }
             }
             finally
             {
                 GankyilBuildCopy.CapturePath = null;
                 GankyilBuildCopy.Result = null;
+                GankyilBuildCopy.BuiltPose.Clear();
                 output.Delete(true);
             }
         }
+
+        static GameObject MountOnAvatar(GameObject selected, string model)
+        {
+            var path = model == "PC" ? "Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V510_HD.fbx"
+                : "Assets/Dragon/Meshes/FBX/Quest Nardoragon.fbx";
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (!source) Assert.Ignore("Install the two stock avatar rig fixtures.");
+            var avatar = Object.Instantiate(source);
+            avatar.name = model;
+            var animator = avatar.GetComponent<Animator>();
+            var chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+            Assert.That(chest, Is.Not.Null);
+            // The rig and geometry matter here. Avoid packaging avatar textures.
+            foreach (var renderer in avatar.GetComponentsInChildren<Renderer>(true))
+                renderer.sharedMaterials = new Material[renderer.sharedMaterials.Length];
+            selected.transform.position = chest.position;
+            selected.transform.SetParent(chest, true);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(selected.transform);
+            return avatar;
+        }
     }
 
-    // Observe Unity's actual scene build copy before serialization. No scene
-    // callback work is needed during ordinary project builds.
+#endif
+
+    // Observe Unity's actual scene build copy before serialization.
     public sealed class GankyilBuildCopy : IProcessSceneWithReport
     {
         internal static string CapturePath;
-        internal static Dictionary<string, string[]> Result;
+        internal static string[] Result;
+        internal static readonly Dictionary<string, Vector3[]> BuiltPose = new();
 
         public int callbackOrder => int.MaxValue;
 
         public void OnProcessScene(Scene scene, BuildReport report)
         {
             if (CapturePath == null || scene.path != CapturePath) return;
-            Result = scene.GetRootGameObjects().Where(root => root.name.StartsWith("Avatar "))
-                .ToDictionary(root => root.name, Snapshot);
+            Result = Hierarchy(scene);
+            foreach (var root in scene.GetRootGameObjects())
+            foreach (var swing in root.GetComponentsInChildren<Transform>(true).Where(t => t.name == "Swing"))
+            {
+                var cord = swing.parent.parent.Find("Necklace").GetComponent<SkinnedMeshRenderer>();
+                BuiltPose[root.name] = CordBakeTests.WorldPose(cord).Append(swing.position).ToArray();
+            }
         }
+
+        internal static string[] Hierarchy(Scene scene) =>
+            scene.GetRootGameObjects().SelectMany(Components).OrderBy(label => label).ToArray();
 
         internal static string[] Components(GameObject root) => root.GetComponentsInChildren<Component>(true)
-            .Select(component => component ? component.name + "/" + component.GetType().FullName : "Missing").ToArray();
-
-        internal static string[] Snapshot(GameObject root)
-        {
-            var cord = root.GetComponentInChildren<SkinnedMeshRenderer>();
-            var pivot = root.transform.Find("Pendant/Swing");
-            var driver = pivot.GetComponents<MonoBehaviour>().Single(b => b && b.GetType().Name == "VRCPhysBone");
-            using var serialized = new SerializedObject(driver);
-            return Components(root).Concat(new[]
+            .Select(component =>
             {
-                AssetDatabase.GetAssetPath(cord.sharedMesh), pivot.position.ToString("F6"),
-                serialized.FindProperty("maxAngleX").floatValue.ToString(),
-                serialized.FindProperty("limitRotation").vector3Value.ToString("F6"),
-                (serialized.FindProperty("rootTransform").objectReferenceValue == pivot).ToString()
+                if (!component) return "Missing";
+                string label = root.name + "/" + AnimationUtility.CalculateTransformPath(component.transform, root.transform)
+                    + "/" + component.GetType().FullName;
+                if (component.GetType().Name != "VRCPhysBone") return label;
+                using var driver = new SerializedObject(component);
+                return label + "/" + driver.FindProperty("maxAngleX").floatValue
+                    + "/" + driver.FindProperty("limitRotation").vector3Value.ToString("F6")
+                    + "/" + (driver.FindProperty("rootTransform").objectReferenceValue == component.transform);
             }).ToArray();
-        }
     }
 }
