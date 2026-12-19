@@ -23,7 +23,12 @@ namespace Jabulba.AvatarAccessoryFitter
             Refresh();
         }
 
-        public CordPathPreview VisibleSceneCordPath => fitter.SceneCordPath(showClaspPath);
+        public CordPathPreview VisibleSceneCordPath => showAutomaticFit
+            ? FittedScenePath(fitter.PreviewAutomaticFit()) : fitter.SceneCordPath(showClaspPath);
+
+        CordPathPreview FittedScenePath(CordFitPreview fit) =>
+            fit == null || fit.Clasp != null && !showClaspPath ? CordPathPreview.Empty
+                : new CordPathPreview(fit.Path, !fit.OpenCord);
 
         public ClaspPreview InspectClasp()
         {

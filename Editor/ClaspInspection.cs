@@ -15,7 +15,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal static readonly CordPathPreview Empty = new(Array.Empty<Vector3>(), false);
 
-        internal CordPathPreview(Vector3[] points, bool closed, int breakBefore = -1)
+        internal CordPathPreview(IReadOnlyList<Vector3> points, bool closed, int breakBefore = -1)
         {
             Points = points;
             Closed = closed;

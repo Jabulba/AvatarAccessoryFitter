@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -40,6 +41,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(surface);
             Object.DestroyImmediate(tube);
             Object.DestroyImmediate(seam);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheScenePathTracesTheFittedCordUnderTheClasp(bool split)
+        {
+            if (split) tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
+            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            barrel.name = "Clasp";
+            barrel.transform.SetParent(loop.transform, false);
+            barrel.transform.localPosition = Vector3.back * .08f;
+            barrel.transform.localScale = new Vector3(.024f, .005f, .005f);
+            seam.vertices = new[]
+            {
+                new Vector3(-.2f, -.1f, -.09f), new Vector3(0, .1f, -.09f), new Vector3(.2f, -.1f, -.09f)
+            };
+            var review = window.Workflow;
+            Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+            var original = review.CordPath;
+            window.SetAutomaticFitVisible(true);
+            var fit = review.PreviewAutomaticFit();
+            Assert.That(fit.Path.Min(p => p.z), Is.LessThan(-.09f));
+            Assert.That(window.VisibleSceneCordPath.Points, Is.EqualTo(fit.Path));
+            Assert.That(window.VisibleSceneCordPath.Endpoints.Count(), Is.EqualTo(split ? 2 : 0));
+            Assert.That(window.VisibleSceneCordPath.Segments.Count(), Is.EqualTo(fit.Path.Count - (split ? 1 : 0)));
+            window.SetClaspView(ClaspVisibility.XRay, false, false);
+            Assert.That(window.VisibleSceneCordPath.Points, Is.Empty);
+            window.SetClaspView(ClaspVisibility.Solid, true, false);
+            window.SetAutomaticFitVisible(false);
+            Assert.That(window.VisibleSceneCordPath.Points, Is.EqualTo(original));
         }
 
         [Test]
