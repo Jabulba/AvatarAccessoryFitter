@@ -364,7 +364,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 else
                 {
-                    record.original = original.WithMissingPlacements(before);
+                    record.original = original.WithMissingPlacements(before, original: true);
                     for (int i = 0; i < prior.Length; i++)
                         record.versions[i].setup = prior[i].WithMissingPlacements(before);
                     EditorUtility.SetDirty(record);

@@ -9,6 +9,35 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 {
     public sealed partial class CordBakeTests
     {
+        [Test]
+        public void AStaticPendantDoesNotRequireThePivotOfALaterReplacement()
+        {
+            var original = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            original.SetParent(first.transform, false);
+            original.name = "Pendant";
+            original.position = Fitter.Landmark(CordLandmark.Front).Value;
+            original.localScale = Vector3.one * .006f;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var saved = Bake();
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            original.name = "Ignore";
+            var replacement = new GameObject("Pendant").transform;
+            replacement.SetParent(first.transform, false);
+            replacement.position = original.position;
+            var swing = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            swing.SetParent(replacement, false);
+            swing.name = "Swing";
+            swing.localScale = original.localScale;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Object.DestroyImmediate(replacement.gameObject);
+            Assert.That(window.SwitchToFit(saved), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.Pieces.Single(p => p.Role == PieceRole.Pendant).Renderer.transform, Is.SameAs(original));
+            Assert.That(Fitter.PreviewEditedFit().SwingPivot, Is.Null);
+        }
+
         [TestCase(72)]
         [TestCase(112)]
         public void AReimportedSkinnedCordWithNewTopologyNeedsFreshReviewButKeepsHistory(int rings)

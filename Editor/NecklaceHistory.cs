@@ -130,7 +130,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // Histories from plain-cord bakes may predate a renderer, or have
         // no placement records at all. Preserve its pose before its first
         // rigid bake, without replacing any previously captured choices.
-        internal CordSetup WithMissingPlacements(CordSetup before)
+        internal CordSetup WithMissingPlacements(CordSetup before, bool original = false)
         {
             var missing = before.ActiveParts().Select(item => item.part)
                 .Where(p => PlacementFor(p.TransformId) == null).ToArray();
@@ -140,7 +140,7 @@ namespace Jabulba.AvatarAccessoryFitter
             void Include(ref Placement field, Placement part)
             {
                 if (part == null || !missing.Contains(part)) return;
-                if (field == null) field = part;
+                if (original && field == null) field = part;
                 else extra.Add(part);
             }
             Include(ref copy.pendant, before.pendant);
