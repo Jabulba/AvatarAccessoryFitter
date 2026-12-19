@@ -232,5 +232,26 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(reordered.Selections[0].Pieces[1].Included, Is.False);
             Assert.That(reordered.Triangles, Has.Count.EqualTo(1));
         }
+
+        [Test]
+        public void ATemporarilyUnusableShirtIdentifiesEachChoiceAndRecoversWithThePose()
+        {
+            var shirt = Surface("Shirt", Chest, Collar);
+            Fitter.AddFittingSurface(shirt);
+            Fitter.AddFittingSurface(Surface("Body", Skin));
+            Fitter.SetSurfacePieceIncluded(0, 1, false);
+            shirt.transform.localScale = new Vector3(1, 1, 0);
+            var blocked = Fitter.CaptureFittingSurface();
+            Assert.That(blocked.HasUsableSurface, Is.False);
+            Assert.That(blocked.Selections[0].Problem, Does.Contain("scale"));
+            Assert.That(blocked.Selections[0].Unresolved.Single(), Does.Contain("Exclude").And.Contain("unusable"));
+            Assert.That(blocked.Triangles, Has.Count.EqualTo(1));
+
+            shirt.transform.localScale = Vector3.one;
+            var recovered = Fitter.CaptureFittingSurface();
+            Assert.That(recovered.HasUsableSurface, Is.True);
+            Assert.That(recovered.Selections[0].Pieces[1].Included, Is.False);
+            Assert.That(recovered.Triangles, Has.Count.EqualTo(2));
+        }
     }
 }

@@ -24,11 +24,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 duplicates = pieces.Count(piece => piece.Signature == signature);
             }
 
-            internal string Resolve(List<FittingSurfacePiece> pieces, int choiceIndex, bool included)
+            internal string Resolve(List<FittingSurfacePiece> pieces, int choiceIndex, bool included, bool unusable)
             {
                 var matches = pieces.FindAll(piece => piece.Signature == signature);
                 string label = (included ? "Include" : "Exclude") + $" piece {index + 1}";
-                if (matches.Count == 0) return label + " is missing.";
+                if (matches.Count == 0) return label + (unusable ? " is unusable." : " is missing.");
                 var match = matches[0];
                 if (matches.Count > 1 || duplicates > 1)
                 {
@@ -73,7 +73,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var indices = new List<int>();
                 for (int i = 0; i < overrides.Count; i++)
                 {
-                    string failure = overrides[i].Resolve(pieces, i, !includeByDefault);
+                    string failure = overrides[i].Resolve(pieces, i, !includeByDefault, source && problem != null);
                     if (failure == null) continue;
                     unresolved.Add(failure);
                     indices.Add(i);
