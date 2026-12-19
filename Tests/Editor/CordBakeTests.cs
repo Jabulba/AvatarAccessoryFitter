@@ -162,6 +162,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Bake(), Is.Null);
             Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
             Assert.That(Fitter.FitVersions, Is.Empty);
+            var accepted = window.BakeAnyway(review => review.Failures.Any(m => m.Contains("nonuniform")));
+            Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(accepted.MeshGuid);
+            Assert.That(accepted.Failures, Has.Some.Contains("Clasp").And.Some.Contains("shape"));
+            var actual = clasp.GetComponent<MeshFilter>().sharedMesh.vertices;
+            Assert.That(fit.Clasp.SourceIndices.Select((index, i) => Vector3.Distance(
+                clasp.transform.TransformPoint(actual[index]), fit.Clasp.Vertices[i])).Max(), Is.GreaterThan(.0001f));
+            Undo.PerformUndo();
+            Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
         }
 
         [Test]
@@ -824,15 +833,20 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 3.7f);
             var before = AssetDatabase.GetAllAssetPaths();
-            Assert.That(Fitter.BakeProblem, Is.Null);
+            Assert.That(Fitter.BakeProblem, Does.Contain("thickness"));
             Assert.That(Bake(), Is.Null);
-            Assert.That(Fitter.LastBakeError, Does.Contain("position and thickness"));
+            Assert.That(Fitter.LastBakeError, Does.Contain("thickness"));
             Assert.That(owner.sharedMesh, Is.EqualTo(source));
             Assert.That(new SerializedObject(owner).FindProperty("m_Mesh").prefabOverride, Is.False);
             Assert.That(Fitter.FitVersions, Is.Empty);
             Assert.That(AssetDatabase.GetAllAssetPaths().Except(before).Where(path => path.EndsWith(".asset")), Is.Empty);
             Undo.PerformUndo();
             Assert.That(Fitter.ShoulderLiftMm(CordLandmark.LeftShoulder), Is.Zero);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 3.7f);
+            var version = window.BakeAnyway(review => review.Failures.Any(f => f.Contains("thickness")));
+            Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(version.MeshGuid);
+            Assert.That(version.Failures, Has.Some.Contains("thickness"));
         }
 
         [Test]

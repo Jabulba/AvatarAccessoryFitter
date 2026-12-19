@@ -8,6 +8,44 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 {
     public sealed partial class CordBakeTests
     {
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void ADetachedSwingAndShortRigidClearancesNeedExplicitAcceptance(string model)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!asset) Assert.Ignore($"Install the split Gankyil {model} fixture.");
+            var chosen = (GameObject)PrefabUtility.InstantiatePrefab(SwingPrefab(asset, model, false));
+            var cord = AdjustGankyil(chosen, model, "All");
+            var swing = chosen.GetComponentInChildren<MeshFilter>().transform;
+            swing.parent.position += Vector3.down * .025f;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(chosen);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(12);
+            Fitter.SetClaspClearance(750);
+            Fitter.SetPendantClearance(750);
+            var before = swing.position;
+            var sourceMesh = cord.sharedMesh;
+            var review = Fitter.ReviewBake();
+            Assert.That(review.HardStop, Is.Null);
+            Assert.That(review.Failures, Has.Some.Contains("attachment"));
+            Assert.That(review.Failures, Has.Some.Contains("swing").And.Some.Contains("pivot"));
+            Assert.That(review.Failures, Has.Some.Contains("Clasp clearance"));
+            Assert.That(review.Failures, Has.Some.Contains("Pendant clearance"));
+            Assert.That(Bake(), Is.Null);
+            Assert.That(window.BakeAnyway(_ => false), Is.Null);
+            Assert.That(swing.position, Is.EqualTo(before));
+            Assert.That(cord.sharedMesh, Is.EqualTo(sourceMesh));
+            var saved = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(saved.MeshGuid);
+            Assert.That(saved.Failures, Is.EqualTo(review.Failures));
+            Assert.That(Vector3.Distance(swing.position, before - Vector3.up * .012f), Is.LessThan(.0001f));
+            Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(sourceMesh));
+            Assert.That(Bake(), Is.Null);
+        }
+
         [Test]
         public void ClippingAndAReversalStayFailedOnJustTheAcceptedVersionAfterReimport()
         {

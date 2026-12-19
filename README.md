@@ -92,6 +92,10 @@ The pendant, loop and pivot move together from their original pose. A violet cir
 
 Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check each part’s clearance, the barrel alignment and the cord through the hanging loop. Choose **Bake** to save the fit. The fitter checks the assigned shape against the preview and measures clearance again without rounding.
 
+If checks fail, review each affected part and the suggested correction. **Go Back** keeps your edits. To keep the result despite the listed consequences, choose **Bake Anyway** and confirm. The failures stay visible under **Retained fits**. Each failing bake needs its own confirmation, even on the same necklace. A new kink alone allows ordinary **Bake**.
+
+Both actions require a valid, confirmed path, piece roles and a usable fitting surface. If the fitter cannot generate a usable mesh or preserve the original setup, fix the reported problem before baking.
+
 On the split Gankyil, **Width**, **Depth** and **Rise** remain editable at their current values. The barrel follows the cord while the pendant and existing swing pivot move together. Check the fit again if you change a slider after baking.
 
 Each bake creates a separate mesh under `Assets/AvatarAccessoryFitter` and assigns it only to the selected instance. Save the scene to keep the assignment. Use Undo or Redo to change the mesh, placements and affected prefab overrides in one step. Both actions keep the generated files and version settings.

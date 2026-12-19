@@ -79,21 +79,72 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var issue = ValidateBake(out preview);
             if (issue != null) return new BakeReview { HardStop = issue };
-            return ReviewFit(preview);
+            if (preview != reviewedFit)
+            {
+                lastReview = ReviewFit(preview);
+                reviewedFit = preview;
+            }
+            return lastReview;
         }
+
+        // Reuse measured output failures while this exact pose, geometry
+        // and set of corrections remain current. Never retain consent.
+        CordFitPreview reviewedFit;
+        BakeReview lastReview;
 
         internal BakeReview ReviewFit(CordFitPreview preview)
         {
             var review = new BakeReview();
+            // The editable mesh stores points in single-precision local
+            // coordinates. A large local origin can move or flatten a ring.
+            if (cord is MeshRenderer)
+            {
+                var node = cord.transform;
+                var world = preview.Vertices.Select(point => node.TransformPoint(node.InverseTransformPoint(point))).ToArray();
+                CheckCordShape(preview, world, review);
+            }
+            if (ClaspPlacementProblem(preview) is string placement) review.Fail(placement);
             review.CheckClearance("Cord", preview.Clearance);
             if (preview.Clasp != null) review.CheckClearance("Clasp", preview.Clasp.Clearance);
-            if (preview.Pendant != null) review.CheckClearance("Pendant", preview.Pendant.Clearance);
+            if (preview.Pendant != null)
+            {
+                review.CheckClearance("Pendant", preview.Pendant.Clearance);
+                CheckAttachment(preview, preview.Pendant.RendererToWorld, preview.SwingPivotToWorld, review);
+            }
             foreach (var finding in preview.PathFindings)
                 if (finding.IsFailure)
                     review.Fail($"Cord section {finding.Section + 1} · {finding.Explanation}. The loop may fold or overlap. Reduce the lift or adjust drape width.");
                 else
                     review.Advise($"Cord section {finding.Section + 1} · {finding.Explanation}. Check the silhouette or spread the lift.");
             return review;
+        }
+
+        // The selected front should still pass through the hanging loop or
+        // connect directly to the pendant. An offset pivot is legitimate.
+        void CheckAttachment(CordFitPreview fit, Matrix4x4 ornament, Matrix4x4? swing, BakeReview review)
+        {
+            var assembly = pieces.Where(piece => piece.Role == PieceRole.Pendant).ToArray();
+            var center = ornament.inverse.MultiplyPoint3x4(fit.Front);
+            var axis = ornament.inverse.MultiplyVector(fit.Right).normalized;
+            bool attached = EndsAtPendant || assembly.Any(piece => piece.Bounds.Contains(center) &&
+                (piece.ThroughEye(center, axis, assembly) || CordTrace.Inside(center, piece.Vertices, piece.Triangles)));
+            // A solid connector can touch the cord without enclosing its center.
+            for (int i = 0; !attached && i < fit.Pendant.Triangles.Count; i += 3)
+            {
+                Vector3 Corner(int j) => fit.Pendant.Vertices[fit.Pendant.Triangles[i + j]];
+                var triangle = new ClearanceSurface.Triangle(Corner(0), Corner(1), Corner(2));
+                attached = Vector3.Distance(fit.Front, triangle.Closest(fit.Front).World) <= .0001f;
+            }
+            string Where(Vector3 point) => (point * 1000).ToString("F3") + " mm";
+            string location = $"Pendant at {Where(ornament.MultiplyPoint3x4(Vector3.zero))}";
+            if (!attached)
+                review.Fail($"{location} misses the attachment at {Where(fit.Front)}. The pendant may hang detached. Align the loop with the cord or move the front mark.");
+            if (swing is not Matrix4x4 pivot) return;
+            var position = pivot.MultiplyPoint3x4(Vector3.zero);
+            var intended = fit.SwingPivotToWorld.Value;
+            if (!attached || Vector3.Distance(position, intended.MultiplyPoint3x4(Vector3.zero)) > .0001f ||
+                Vector3.Angle(pivot.MultiplyVector(Vector3.forward), intended.MultiplyVector(Vector3.forward)) > .01f)
+                review.Fail($"{location} · swing pivot at {Where(position)}. Swing may separate from the cord or rotate off axis. Check the pivot offset, parent scale and hanging loop.");
         }
 
         public string LastBakeError { get; private set; }
@@ -104,7 +155,6 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before baking.";
             preview = PreviewEditedFit();
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before baking.";
-            if (ClaspPlacementProblem(preview) is string placement) return placement;
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
             if (!AssetDatabase.Contains(SourceMesh(cord)))
@@ -210,20 +260,55 @@ namespace Jabulba.AvatarAccessoryFitter
             mesh.RecalculateBounds();
         }
 
+        void CheckCordShape(CordFitPreview preview, Vector3[] world, BakeReview review)
+        {
+            const float limit = .0001f;
+            if (world.Any(point => !float.IsFinite(point.sqrMagnitude)))
+            {
+                review.HardStop = "Cannot generate a usable cord mesh. Check scale, bone weights and fitting pose.";
+                return;
+            }
+            float motion = 0;
+            for (int i = 0; i < world.Length; i++)
+                motion = Mathf.Max(motion, Vector3.Distance(world[i], preview.Vertices[i]));
+            if (motion > limit)
+                review.Fail($"Cord placement changes by {motion * 1000:0.###} mm. The cord can miss its supports. Check the origin, scale and skinning.");
+
+            // A displacement under half the tolerance at each endpoint
+            // guarantees that the distance between them stays in budget.
+            if (motion <= limit * .5f) return;
+            var centers = geometry.SectionCentersByVertex;
+            if (centers.Length == 0) centers = CordTrace.ManualSectionCenters(pieces[tracedPiece], path);
+            float change = 0;
+            foreach (var ring in Enumerable.Range(0, centers.Length).GroupBy(i => centers[i]))
+            {
+                var indices = ring.ToArray();
+                for (int a = 0; a < indices.Length; ++a)
+                for (int b = 0; b < a; ++b)
+                {
+                    int i = indices[a], j = indices[b];
+                    float before = Vector3.Distance(preview.Vertices[i], preview.Vertices[j]);
+                    change = Mathf.Max(change, Mathf.Abs(before - Vector3.Distance(world[i], world[j])));
+                }
+            }
+            if (change > limit)
+                review.Fail($"Cord thickness changes by {change * 1000:0.###} mm. Sections may flatten or bulge. Check the origin, scale and skinning.");
+        }
+
         ClearanceReading CheckAssignment(CordFitPreview preview, Vector3[] pose, BakeReview review)
         {
             var world = preview.SourceIndices.Select(i => cord.transform.TransformPoint(pose[i])).ToArray();
-            // Half the thickness budget at each endpoint bounds the change
-            // in distance between any two points on a cross-section.
-            for (int i = 0; i < world.Length; ++i)
-                if (!(Vector3.Distance(world[i], preview.Vertices[i]) <= .00005f))
-                    throw new InvalidOperationException("Cannot preserve cord position and thickness. Check the scale and skinning.");
+            CheckCordShape(preview, world, review);
+            if (review.HardStop != null) throw new InvalidOperationException(review.HardStop);
             var surface = CaptureFittingSurface().ClearanceIndex;
             var reading = surface.Measure(world, preview.Triangles,
                 preview.RequestedClearanceMm, out _);
             review.CheckClearance("Cord", reading);
             CheckPart("Clasp", preview.Clasp);
             CheckPart("Pendant", preview.Pendant);
+            if (preview.Pendant != null && preview.Pendant.Renderer != cord)
+                CheckAttachment(preview, preview.Pendant.Renderer.transform.localToWorldMatrix,
+                    preview.SwingPivot ? preview.SwingPivot.localToWorldMatrix : null, review);
             return reading;
 
             void CheckPart(string name, RigidFitPreview part)
@@ -233,9 +318,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 var local = renderer == cord ? pose : renderer is SkinnedMeshRenderer skinned
                     ? NecklacePiece.CapturePose(skinned) : SharedMesh(renderer).vertices;
                 var points = part.SourceIndices.Select(i => renderer.transform.TransformPoint(local[i])).ToArray();
+                if (points.Any(point => !float.IsFinite(point.sqrMagnitude)))
+                    throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
                 for (int i = 0; i < points.Length; ++i)
-                    if (!(Vector3.Distance(points[i], part.Vertices[i]) <= .00005f))
-                        throw new InvalidOperationException($"Cannot preserve {name} placement. Check the parent scale and skinning.");
+                {
+                    if (Vector3.Distance(points[i], part.Vertices[i]) <= .0001f) continue;
+                    review.Fail(name == "Clasp" && ClaspPlacementProblem(preview) is string placement ? placement :
+                        $"{name} placement or shape differs from the preview. The connection may shift or distort. Check parent scale and skinning.");
+                    break;
+                }
                 var gap = surface.Measure(points, part.Triangles, part.Clearance.RequestedMm, out _);
                 review.CheckClearance(name, gap);
             }
@@ -275,7 +366,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 * Matrix4x4.TRS(pose.position, pose.rotation, node.localScale);
             var vertices = InspectionBarrel().Vertices;
             for (int i = 0; i < vertices.Count; ++i)
-                if (!(Vector3.Distance(matrix.MultiplyPoint3x4(vertices[i]), preview.Clasp.Vertices[i]) <= .00005f))
+                if (!(Vector3.Distance(matrix.MultiplyPoint3x4(vertices[i]), preview.Clasp.Vertices[i]) <= .0001f))
                     return "Clasp would change shape under nonuniform scale. Use a uniformly scaled parent or join the clasp to the cord mesh as a separate island.";
             return null;
         }
