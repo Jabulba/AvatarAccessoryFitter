@@ -57,12 +57,7 @@ namespace Jabulba.AvatarAccessoryFitter
             SourceIndices = sourceIndices;
             Triangles = triangles;
             OpenCord = fitter.OpenCord;
-            if (OpenCord)
-            {
-                int back = (int)CordLandmark.Back;
-                if (marks[back] == path[0] || marks[back] == path[^1])
-                    marks[back] = (path[0] + path[^1]) * .5f;
-            }
+            if (OpenCord) fitter.PrepareOpenMarks(path, marks);
             var front = marks[(int)CordLandmark.Front];
             var pendant = fitter.PendantAt(front, surface);
             var fitted = new CordDrape(marks, surface, pendant, fitter.FrontDropMm)
@@ -74,7 +69,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 Pendant = pendant.At(fitted[index]);
             }
             Path = System.Array.AsReadOnly(fitted);
-            Vertices = System.Array.AsReadOnly(sections.Bend(fitted, OpenCord ? Clasp?.Displacement.rotation : null));
+            Vertices = System.Array.AsReadOnly(sections.Bend(fitted,
+                fitter.EndsAtPendant ? Quaternion.identity : OpenCord ? Clasp?.Displacement.rotation : null));
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
             FaceClearances = System.Array.AsReadOnly(readings);
         }
