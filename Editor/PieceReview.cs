@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    public sealed partial class NecklaceFitter
+    {
+        [SerializeField] List<NecklacePiece> pieces = new();
+        [SerializeField] int selectedPiece = -1;
+        [SerializeField] int tracedPiece = -1;
+
+        public IReadOnlyList<NecklacePiece> Pieces
+        {
+            get { RefreshCord(); return pieces; }
+        }
+        public int SelectedPiece => selectedPiece;
+
+        public void SelectPiece(int index)
+        {
+            if (index < 0 || index >= Pieces.Count) throw new ArgumentOutOfRangeException(nameof(index));
+            selectedPiece = index;
+        }
+
+        public bool SelectPiece(Ray ray)
+        {
+            int nearest = PickPiece(ray);
+            if (nearest < 0) return false;
+            selectedPiece = nearest;
+            return true;
+        }
+
+        internal int PickPiece(Ray ray)
+        {
+            RefreshCord();
+            float best = float.PositiveInfinity;
+            int nearest = -1;
+            for (int i = 0; i < pieces.Count; i++)
+            {
+                float distance = pieces[i].Distance(ray);
+                if (distance >= best) continue;
+                best = distance;
+                nearest = i;
+            }
+            return nearest;
+        }
+
+        public void AssignRole(PieceRole role)
+        {
+            RefreshCord();
+            if (selectedPiece < 0 || pieces[selectedPiece].Role == role) return;
+            BeginEdit("Assign " + role);
+            pieces[selectedPiece].Role = role;
+            int single = pieces.FindIndex(p => p.Role == PieceRole.Cord);
+            if (single >= 0 && single != tracedPiece && single == pieces.FindLastIndex(p => p.Role == PieceRole.Cord))
+                TracePiece(single);
+            ValidateRoles();
+        }
+
+        void TracePiece(int index)
+        {
+            tracedPiece = index;
+            var tube = pieces[index];
+            cord = tube.Renderer;
+            geometry = CordTrace.Analyze(SharedMesh(cord), tube);
+            ResetMarks();
+            SuggestMarks();
+        }
+
+        void ValidateRoles()
+        {
+            foreach (var group in pieces.GroupBy(p => p.Role))
+            {
+                string issue = group.Key switch
+                {
+                    PieceRole.Unknown => "Unknown piece. Choose its role or Ignore unrelated details.",
+                    PieceRole.Cord when group.Count() > 1 =>
+                        "Choose a single Cord. Change the barrel to Clasp or Ignore extra strands.",
+                    PieceRole.Clasp when group.Count() > 1 =>
+                        "Keep at most one Clasp. Change or Ignore the other piece.",
+                    PieceRole.Pendant when group.Select(p => p.Renderer).Distinct().Count() > 1 =>
+                        $"Keep at most one {group.Key}. Change or Ignore the other piece.",
+                    _ => null
+                };
+                foreach (var piece in group) piece.Problem = issue;
+            }
+            if (!geometry.Tube && pieces[tracedPiece].Role == PieceRole.Cord)
+                pieces[tracedPiece].Problem = "Select one unbranched cord. Separate a welded clasp or branch in a mesh editor.";
+            foreach (var rigid in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
+            {
+                if (rigid.Problem != null) continue;
+                if (rigid.IsSlender && CordTrace.Analyze(SharedMesh(rigid.Renderer), rigid).Tube)
+                    rigid.Problem = $"This strand cannot be the {rigid.Role}. Ignore the extra strand.";
+            }
+            if (!pieces.Any(p => p.Role == PieceRole.Cord))
+                pieces[tracedPiece].Problem = "Assign Cord to one unbranched tube.";
+        }
+
+        public bool OpenCord => geometry.OpenTube;
+
+        string RoleProblem()
+        {
+            var issue = pieces.Select(p => p.Problem).FirstOrDefault(message => message != null);
+            if (issue != null || !geometry.OpenTube) return issue;
+            foreach (var piece in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
+            {
+                var matrix = piece.Renderer.transform.worldToLocalMatrix * cord.transform.localToWorldMatrix;
+                if (piece.Connects(matrix.MultiplyPoint3x4(geometry.Start),
+                    matrix.MultiplyPoint3x4(geometry.End))) return null;
+            }
+            return "Both cord ends must meet at one Clasp or Pendant. Assign or reposition the connecting piece.";
+        }
+
+        [SerializeField] Hash128 sourceSignature, poseSignature;
+
+        void ReadSignatures(out Hash128 source, out Hash128 pose)
+        {
+            source = pose = default;
+            if (!necklace) return;
+            foreach (var renderer in necklace.GetComponentsInChildren<Renderer>(true))
+            {
+                var mesh = SharedMesh(renderer);
+                if (!mesh) continue;
+                source.Append(renderer.GetInstanceID());
+                source.Append(mesh.GetInstanceID());
+                var shape = CordTrace.Signature(mesh);
+                source.Append(ref shape);
+                if (renderer is not SkinnedMeshRenderer skinned) continue;
+                for (int i = 0; i < mesh.blendShapeCount; ++i)
+                    pose.Append(skinned.GetBlendShapeWeight(i));
+                foreach (var bone in skinned.bones)
+                {
+                    if (!bone) continue;
+                    var matrix = renderer.transform.worldToLocalMatrix * bone.localToWorldMatrix;
+                    pose.Append(ref matrix);
+                }
+            }
+        }
+
+        void RefreshCord()
+        {
+            ReadSignatures(out var source, out var pose);
+            if (source != sourceSignature)
+            {
+                DiscoverPieces();
+                return;
+            }
+            if (pose == poseSignature) return;
+            poseSignature = pose;
+            foreach (var group in pieces.GroupBy(p => p.Renderer))
+            {
+                if (group.Key is not SkinnedMeshRenderer skinned) continue;
+                var positions = NecklacePiece.CapturePose(skinned);
+                foreach (var piece in group) piece.ApplyPose(positions);
+            }
+            if (tracedPiece < 0) return;
+            geometry = CordTrace.Analyze(SharedMesh(cord), pieces[tracedPiece]);
+            confirmed = false;
+            if (!manual && geometry.Sections.Length > 0) SuggestMarks();
+            else if (manual) UpdatePath();
+            else ResetMarks();
+            ValidateRoles();
+        }
+
+        void DiscoverPieces()
+        {
+            ReadSignatures(out sourceSignature, out poseSignature);
+            pieces.Clear();
+            tracedPiece = selectedPiece = -1;
+            cord = null;
+            geometry = new CordGeometry();
+            ResetMarks();
+            if (!necklace) return;
+            pieces = necklace.GetComponentsInChildren<Renderer>(true)
+                .Where(r => SharedMesh(r))
+                .SelectMany(r => NecklacePiece.Capture(r, SharedMesh(r)))
+                .OrderByDescending(p => p.Size)
+                .ToList();
+            if (pieces.Count == 0) return;
+            int first = pieces.FindIndex(p => p.Role == PieceRole.Unknown);
+            TracePiece(first < 0 ? 0 : first);
+            for (int i = tracedPiece + 1; i < pieces.Count && !geometry.Tube; i++)
+            {
+                var other = pieces[i];
+                if (other.Role == PieceRole.Unknown && CordTrace.Analyze(SharedMesh(other.Renderer), other).Tube)
+                    TracePiece(i);
+            }
+            selectedPiece = tracedPiece;
+            var tube = pieces[tracedPiece];
+            if (first >= 0) tube.Role = PieceRole.Cord;
+            foreach (var piece in pieces.Where(p => p.Role == PieceRole.Unknown))
+            {
+                if (piece.Renderer == cord && piece.Bounds.size.magnitude < tube.Bounds.size.magnitude / 4 &&
+                    geometry.Sections.Any(piece.Bounds.Contains))
+                    piece.Role = PieceRole.Clasp;
+            }
+            ValidateRoles();
+        }
+    }
+}
