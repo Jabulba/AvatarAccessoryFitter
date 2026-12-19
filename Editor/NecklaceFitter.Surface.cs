@@ -66,6 +66,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 overrides = new List<SurfacePieceChoice>(choice.overrides);
             }
 
+            internal SurfaceChoice(SavedSurface saved)
+            {
+                source = NecklaceHistory.Resolve<GameObject>(saved.id);
+                label = saved.label;
+                includeByDefault = saved.includeByDefault;
+                overrides = saved.overrides.ToList();
+            }
+
             internal void Replace(GameObject replacement)
             {
                 source = replacement;

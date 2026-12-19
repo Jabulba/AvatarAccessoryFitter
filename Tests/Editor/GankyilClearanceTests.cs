@@ -638,22 +638,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         void AssertRingProfiles(CordFitPreview fit)
         {
-            var edges = SourceEdges();
-            var faces = SourceCordFaces(edges);
-            Assert.That(faces.Length, Is.EqualTo(ringCount * sides * 2));
-            var cordIndices = faces.SelectMany(face => new[] { face.a, face.b, face.c }).Distinct().ToArray();
-            var sourcePositions = cordIndices.ToLookup(i => sourceVertices[i]);
-
-            // In the adjusted fixtures, ring edges are under 4 mm while
-            // edges between rings are longer than 4 mm. Connectivity therefore
-            // identifies each polygon directly from the source triangles.
-            var rings = ConnectedSets(sourcePositions.Select(group => group.Key), p =>
-                edges[p].Where(q => Vector3.Distance(p, q) < .004f)).ToArray();
-            Assert.That(rings.Length, Is.EqualTo(ringCount));
-            Assert.That(rings.Select(ring => ring.Count), Has.All.EqualTo(sides));
-            var ringIndices = rings.Select(ring => ring.SelectMany(p => sourcePositions[p]).ToArray()).ToArray();
-            Assert.That(ringIndices.SelectMany(indices => indices), Is.EquivalentTo(cordIndices));
-
+            var ringIndices = SourceRings(sourceVertices, sourceTriangles, ringCount, sides);
+            var cordIndices = ringIndices.SelectMany(r => r).ToArray();
             Assert.That(fit.SourceIndices, Is.EquivalentTo(cordIndices));
 
             var fitted = BySourceIndex(fit);
@@ -701,7 +687,30 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             return indices.ToArray();
         }
 
-        Dictionary<Vector3, HashSet<Vector3>> SourceEdges()
+        internal static int[][] SourceRings(Vector3[] sourceVertices, int[] sourceTriangles, int ringCount, int sides)
+        {
+            var edges = SourceEdges(sourceVertices, sourceTriangles);
+            var faces = SourceCordFaces(edges, sourceVertices, sourceTriangles, ringCount * sides);
+            Assert.That(faces.Length, Is.EqualTo(ringCount * sides * 2));
+            var cordIndices = faces.SelectMany(face => new[] { face.a, face.b, face.c }).Distinct().ToArray();
+            var sourcePositions = cordIndices.ToLookup(i => sourceVertices[i]);
+
+            // In the adjusted fixtures, ring edges are under 4 mm while
+            // edges between rings are longer than 4 mm. Connectivity therefore
+            // identifies each polygon directly from the source triangles.
+            var rings = ConnectedSets(sourcePositions.Select(group => group.Key), p =>
+                edges[p].Where(q => Vector3.Distance(p, q) < .004f)).ToArray();
+            Assert.That(rings.Length, Is.EqualTo(ringCount));
+            Assert.That(rings.Select(ring => ring.Count), Has.All.EqualTo(sides));
+            var ringIndices = rings.Select(ring => ring.SelectMany(p => sourcePositions[p]).ToArray()).ToArray();
+            Assert.That(ringIndices.SelectMany(indices => indices), Is.EquivalentTo(cordIndices));
+
+            return ringIndices;
+        }
+
+        Dictionary<Vector3, HashSet<Vector3>> SourceEdges() => SourceEdges(sourceVertices, sourceTriangles);
+
+        static Dictionary<Vector3, HashSet<Vector3>> SourceEdges(Vector3[] sourceVertices, int[] sourceTriangles)
         {
             var edges = sourceVertices.Distinct().ToDictionary(p => p, p => new HashSet<Vector3>());
             for (int i = 0; i < sourceTriangles.Length; i += 3)
@@ -715,9 +724,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             return edges;
         }
 
-        (int a, int b, int c)[] SourceCordFaces(Dictionary<Vector3, HashSet<Vector3>> edges)
+        (int a, int b, int c)[] SourceCordFaces(Dictionary<Vector3, HashSet<Vector3>> edges) =>
+            SourceCordFaces(edges, sourceVertices, sourceTriangles, ringCount * sides);
+
+        static (int a, int b, int c)[] SourceCordFaces(Dictionary<Vector3, HashSet<Vector3>> edges,
+            Vector3[] sourceVertices, int[] sourceTriangles, int positions)
         {
-            var tube = ConnectedSets(edges.Keys, p => edges[p]).Single(piece => piece.Count == ringCount * sides);
+            var tube = ConnectedSets(edges.Keys, p => edges[p]).Single(piece => piece.Count == positions);
             return Enumerable.Range(0, sourceTriangles.Length / 3)
                 .Select(i => (a: sourceTriangles[3 * i], b: sourceTriangles[3 * i + 1], c: sourceTriangles[3 * i + 2]))
                 .Where(face => tube.Contains(sourceVertices[face.a])).ToArray();
