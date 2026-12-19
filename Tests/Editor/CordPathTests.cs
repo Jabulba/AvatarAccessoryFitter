@@ -410,6 +410,95 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.PathProblem, Does.Contain("whole cord"));
         }
 
+        [TestCase(.005f)]
+        [TestCase(-.005f)]
+        public void AGuideBesideTheFrontKeepsItsDistinctPosition(float fraction)
+        {
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.CordPath;
+            var front = path[0];
+            var guide = Vector3.Lerp(front, fraction > 0 ? path[1] : path[^1], Mathf.Abs(fraction));
+            fitter.AddGuide(guide);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, front)), Is.LessThan(.000001f));
+            Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, guide)), Is.LessThan(.000001f));
+            AssertSingleCircuit();
+        }
+
+        [Test]
+        public void UnequalSampleSpacingOnEitherSideOfACornerKeepsTheCenteredPathValid()
+        {
+            // A 2 mm square tube with miters. One extra ring splits the long
+            // bottom edge into 10 and 70 mm spans without changing any walls.
+            var centers = new[]
+            {
+                new Vector3(-40, 0, -20), new Vector3(-30, 0, -20), new Vector3(40, 0, -20),
+                new Vector3(40, 0, 20), new Vector3(-40, 0, 20)
+            };
+            Object.DestroyImmediate(mesh);
+            mesh = PlainLoop(centers.Length, 4);
+            var vertices = mesh.vertices;
+            for (int ring = 0; ring < centers.Length; ring++)
+            {
+                Vector3 center = centers[ring];
+                var outward = new Vector3(ring == 1 ? 0 : Mathf.Sign(center.x), 0, Mathf.Sign(center.z));
+                vertices[ring * 4] = (center + outward + Vector3.up) * .001f;
+                vertices[ring * 4 + 1] = (center - outward + Vector3.up) * .001f;
+                vertices[ring * 4 + 2] = (center - outward - Vector3.up) * .001f;
+                vertices[ring * 4 + 3] = (center + outward - Vector3.up) * .001f;
+            }
+            mesh.vertices = vertices;
+            mesh.RecalculateBounds();
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh;
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.CordPath, Is.Not.Empty, fitter.PathProblem);
+            foreach (var center in centers)
+            {
+                var point = loop.transform.TransformPoint(center * .001f);
+                Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, point)), Is.LessThan(.0001f));
+            }
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        [Test]
+        public void ClosingSpanCannotLeaveAndReenterTheTubeBetweenCenteredSamples()
+        {
+            Object.DestroyImmediate(mesh);
+            mesh = PlainLoop(256);
+            var vertices = mesh.vertices;
+            // The final ring is halfway along the closing span. Lift and
+            // narrow it so the chord passes under the tube at that point.
+            var center = Quaternion.AngleAxis(-360f / 256, Vector3.up) * Vector3.forward * .08f;
+            for (int i = vertices.Length - 6; i < vertices.Length; ++i)
+                vertices[i] = center + .4f * (vertices[i] - center) + Vector3.up * .00065f;
+            mesh.vertices = vertices;
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh;
+            fitter.SelectNecklace(loop);
+            fitter.ClearPath();
+            MarkCircle(.08f);
+            var path = fitter.CordPath;
+            Assert.That(path[0].y, Is.EqualTo(loop.transform.position.y).Within(.00001f));
+            Assert.That(path[^1].y, Is.EqualTo(loop.transform.position.y).Within(.00001f));
+            Vector3 midpoint = loop.transform.InverseTransformPoint((path[0] + path[^1]) * .5f);
+            Assert.That(Vector3.Distance(midpoint, center), Is.LessThan(.0001f));
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("guide"));
+        }
+
+        [Test]
+        public void AGuideNearAnUnmarkedRingCannotReserveThatRingForLaterEdits()
+        {
+            fitter.SelectNecklace(loop);
+            var path = fitter.CordPath;
+            var guide = Vector3.Lerp(path[1], path[2], .005f);
+            fitter.AddGuide(guide);
+            fitter.AddGuide(path[1]);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, path[1])), Is.LessThan(.000001f));
+            Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, guide)), Is.LessThan(.000001f));
+        }
+
         static Mesh PlainLoop(int rings = 48, int sides = 6)
         {
             Vector3[] vertices = new Vector3[rings * sides];

@@ -192,6 +192,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             conflict = false;
             var offsets = new SortedDictionary<float, Vector3>();
+            var projections = new List<(Vector3 point, float position, int ring)>();
+            var nearby = new int[path.Length];
             float front = 0;
             Vector3 Sample(float t)
             {
@@ -199,25 +201,26 @@ namespace Jabulba.AvatarAccessoryFitter
                 return Vector3.Lerp(path[i % path.Length], path[(i + 1) % path.Length], t - i);
             }
 
-            // Keep fractional positions along each segment so a nearby guide
-            // does not displace the adjacent landmark or a preceding guide.
+            // Project all marks before snapping. A correction across a traced
+            // ring may project slightly along a neighboring edge. Only replace
+            // that ring if no other mark shares its neighborhood.
             foreach (Vector3 point in marks)
             {
                 Distance(point, path, out float position);
-                // A correction across a traced ring can project slightly up
-                // its neighboring edge. Replace that ring rather than adding
-                // a new sample right beside the misplaced one.
-                float snap = traced ? .01f : .0001f;
-                if (Mathf.Abs(position - Mathf.Round(position)) < snap) position = Mathf.Round(position);
-                if (position >= path.Length) position = 0;
+                int nearest = Mathf.RoundToInt(position);
+                int ring = nearest % path.Length;
+                float separation = Mathf.Abs(position - nearest);
+                if (separation < .0001f) position = ring; // Transform roundoff at a ring.
+                if (traced && separation < .01f) nearby[ring]++;
+                else ring = -1;
+                projections.Add((point, position, ring));
+            }
+            foreach (var (point, projection, ring) in projections)
+            {
+                float position = ring >= 0 && nearby[ring] == 1 ? ring : projection;
                 if (offsets.Count == 0) front = position;
                 if (position < front) position += path.Length;
-                if (offsets.ContainsKey(position))
-                {
-                    conflict = true;
-                    continue;
-                }
-                offsets.Add(position, point - Sample(position));
+                if (!offsets.TryAdd(position, point - Sample(position))) conflict = true;
             }
             // Interpolate across the seam too, starting at the actual front.
             offsets[front + path.Length] = offsets[front];
@@ -286,7 +289,12 @@ namespace Jabulba.AvatarAccessoryFitter
                 // Compare opposing wall distances on two axes perpendicular
                 // to the path. Use the original surface even for a traced path.
                 var previous = path[(i + path.Length - 1) % path.Length];
-                var tangent = (next - previous).normalized;
+                // Bisect the incident directions. Subdividing one span must
+                // not turn the section plane toward the longer span.
+                var incoming = point - previous;
+                var outgoing = next - point;
+                if (incoming.sqrMagnitude == 0 || outgoing.sqrMagnitude == 0) return repair;
+                var tangent = (incoming / incoming.magnitude + outgoing / outgoing.magnitude).normalized;
                 var across = Vector3.Cross(tangent, Mathf.Abs(tangent.y) < .9f ? Vector3.up : Vector3.forward).normalized;
                 if (!Centered(point, across, geometry, out float width) ||
                     !Centered(point, Vector3.Cross(tangent, across), geometry, out float height))
