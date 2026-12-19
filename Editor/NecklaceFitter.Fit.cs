@@ -30,7 +30,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         readonly FittingSurfacePreview fittingSurface;
         readonly CordSections sections;
-        readonly Vector3[] sourcePath, marks;
+        readonly int[] landmarkSections;
+        readonly float[] rightShoulderWeights, leftShoulderWeights;
         CordClearanceSection inspectedSection;
         int inspectedIndex = int.MinValue;
         ClearanceReading? rightShoulderClearance, leftShoulderClearance;
@@ -50,17 +51,18 @@ namespace Jabulba.AvatarAccessoryFitter
             return inspectedSection;
         }
 
-        internal CordFitPreview(Vector3[] sourcePath, Vector3[] fitted, CordSections sections, Vector3[] marks, FittingSurfacePreview surface,
-            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm)
+        internal CordFitPreview(Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
+            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, CordFitPreview baseline = null)
         {
             fittingSurface = surface;
             this.sections = sections;
-            this.sourcePath = sourcePath;
-            this.marks = marks;
+            this.landmarkSections = landmarkSections;
             RequestedClearanceMm = clearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
             Path = System.Array.AsReadOnly(fitted);
+            rightShoulderWeights = baseline?.rightShoulderWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
+            leftShoulderWeights = baseline?.leftShoulderWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted));
             Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
             ExposedTriangles = surface.ClearanceIndex.ExposedTriangles;
@@ -71,73 +73,81 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             ref var cached = ref (shoulder == CordLandmark.RightShoulder ? ref rightShoulderClearance : ref leftShoulderClearance);
             if (cached.HasValue) return cached;
-            int index = LandmarkSection(shoulder);
+            var weights = shoulder == CordLandmark.RightShoulder ? rightShoulderWeights : leftShoulderWeights;
             foreach (var reading in FaceClearances)
             {
                 if (cached.HasValue && reading.MeasuredMm >= cached.Value.MeasuredMm) continue;
-                if (NearestSection(reading.OutsidePoint) == index) cached = reading;
+                if (InLiftSpan(reading.OutsidePoint, weights)) cached = reading;
             }
             return cached;
         }
 
-        internal int LandmarkSection(CordLandmark landmark)
+        bool InLiftSpan(Vector3 point, float[] weights)
         {
-            var mark = marks[(int)landmark];
-            int nearest = 0;
-            for (int i = 1; i < sourcePath.Length; i++)
-                if ((mark - sourcePath[i]).sqrMagnitude < (mark - sourcePath[nearest]).sqrMagnitude)
-                    nearest = i;
-            return nearest;
+            float shortest = float.PositiveInfinity;
+            float weight = 0;
+            for (int i = 0; i < Path.Count; i++)
+            {
+                int next = (i + 1) % Path.Count;
+                var span = Path[next] - Path[i];
+                float t = span.sqrMagnitude == 0 ? 0 : Mathf.Clamp01(Vector3.Dot(point - Path[i], span) / span.sqrMagnitude);
+                float distance = (point - (Path[i] + span * t)).sqrMagnitude;
+                if (distance >= shortest) continue;
+                shortest = distance;
+                weight = Mathf.Lerp(weights[i], weights[next], t);
+            }
+            return weight > 0;
         }
+
+        internal int LandmarkSection(CordLandmark landmark) => landmarkSections[(int)landmark];
 
         internal CordFitPreview WithShoulderLifts(float rightMm, float leftMm)
         {
             var fitted = Path.ToArray();
-            Lift(CordLandmark.RightShoulder, rightMm);
-            Lift(CordLandmark.LeftShoulder, leftMm);
-            return new CordFitPreview(sourcePath, fitted, sections, marks, fittingSurface, SourceIndices, Triangles,
-                RequestedClearanceMm);
+            for (int i = 0; i < fitted.Length; i++)
+                fitted[i].y += (rightMm * rightShoulderWeights[i] + leftMm * leftShoulderWeights[i]) * .001f;
+            return new CordFitPreview(fitted, sections, landmarkSections, fittingSurface, SourceIndices, Triangles,
+                RequestedClearanceMm, this);
+        }
 
-            void Lift(CordLandmark shoulder, float mm)
+        float[] ShoulderWeights(CordLandmark shoulder)
+        {
+            var weights = new float[Path.Count];
+            int center = LandmarkSection(shoulder);
+            int front = LandmarkSection(CordLandmark.Front);
+            int back = LandmarkSection(CordLandmark.Back);
+            int opposite = LandmarkSection(shoulder == CordLandmark.RightShoulder
+                ? CordLandmark.LeftShoulder : CordLandmark.RightShoulder);
+            bool Anchor(int index) => index == front || index == back || index == opposite;
+            if (Anchor(center)) return weights;
+            weights[center] = 1;
+            for (int step = -1; step <= 1; step += 2)
             {
-                if (mm == 0) return;
-                int center = LandmarkSection(shoulder);
-                int front = LandmarkSection(CordLandmark.Front);
-                int back = LandmarkSection(CordLandmark.Back);
-                int opposite = LandmarkSection(shoulder == CordLandmark.RightShoulder
-                    ? CordLandmark.LeftShoulder : CordLandmark.RightShoulder);
-                if (center == front || center == back || center == opposite) return;
-                var lift = Vector3.up * (mm * .001f);
-                fitted[center] += lift;
-                for (int step = -1; step <= 1; step += 2)
+                int Next(int index) => (index + step + Path.Count) % Path.Count;
+                // Reserve rings beside each anchor to preserve its section
+                // orientation and any rigid junction.
+                int end = center;
+                float available = 0;
+                while (!Anchor(Next(end)))
                 {
-                    int Next(int index) => (index + step + Path.Count) % Path.Count;
-                    bool Anchor(int index) => index == front || index == back || index == opposite;
-                    // Reserve the rings beside each anchor as well, so its
-                    // section orientation and the rigid junction stay fixed.
-                    int end = center;
-                    float available = 0;
-                    while (!Anchor(Next(end)))
-                    {
-                        int next = Next(end);
-                        available += Vector3.Distance(Path[end], Path[next]);
-                        end = next;
-                    }
-                    float radius = Mathf.Min(.04f, available);
-                    float plateau = Mathf.Min(Vector3.Distance(Path[center], Path[Next(center)]), radius * .5f);
-                    int current = center;
-                    float distance = 0;
-                    while (current != end)
-                    {
-                        int next = Next(current);
-                        distance += Vector3.Distance(Path[current], Path[next]);
-                        if (distance >= radius) break;
-                        float weight = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(plateau, radius, distance));
-                        fitted[next] += lift * weight;
-                        current = next;
-                    }
+                    int next = Next(end);
+                    available += Vector3.Distance(Path[end], Path[next]);
+                    end = next;
+                }
+                float radius = Mathf.Min(.04f, available);
+                float plateau = Mathf.Min(Vector3.Distance(Path[center], Path[Next(center)]), radius * .5f);
+                int current = center;
+                float distance = 0;
+                while (current != end)
+                {
+                    int next = Next(current);
+                    distance += Vector3.Distance(Path[current], Path[next]);
+                    if (distance >= radius) break;
+                    weights[next] = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(plateau, radius, distance));
+                    current = next;
                 }
             }
+            return weights;
         }
     }
 
@@ -189,8 +199,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 ? geometry.SectionCentersByVertex : CordTrace.ManualSectionCenters(tube, path);
             var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers));
             var marks = World(landmarks);
-            var fitted = new CordDrape(marks, surface).Project(sourcePath, sections.Radii, requestedClearanceMm * .001f);
-            automaticFit = new CordFitPreview(sourcePath, fitted, sections, marks, surface,
+            var fitted = new CordDrape(marks, surface).Project(sourcePath, sections.Radii, requestedClearanceMm * .001f,
+                out var landmarkSections);
+            automaticFit = new CordFitPreview(fitted, sections, landmarkSections, surface,
                 System.Array.AsReadOnly(indices), System.Array.AsReadOnly(triangles), requestedClearanceMm);
             fitSignature = signature;
             return automaticFit;

@@ -13,6 +13,8 @@ namespace Jabulba.AvatarAccessoryFitter
         int selectedSection = -1;
         bool automaticOutlineVisible = true;
         bool fitComparisonVisible;
+        CordLandmark? draggingShoulder;
+        float shoulderDragStartMm, shoulderHandleStartY;
         bool shoulderDragUndoRecorded;
 
         public bool AutomaticOutlineVisible => automaticOutlineVisible;
@@ -39,6 +41,26 @@ namespace Jabulba.AvatarAccessoryFitter
         public void StepShoulderLift(CordLandmark shoulder, int steps) =>
             CommitShoulderLift(shoulder, fitter.ShoulderLiftMm(shoulder) + steps * .1f);
 
+        public void BeginShoulderDrag(CordLandmark shoulder)
+        {
+            shoulderDragStartMm = fitter.ShoulderLiftMm(shoulder);
+            draggingShoulder = shoulder;
+            shoulderDragUndoRecorded = false;
+        }
+
+        /// <summary>Apply a handle displacement in millimeters from the beginning of this drag.</summary>
+        public void UpdateShoulderDrag(float displacementMm)
+        {
+            if (draggingShoulder is not CordLandmark shoulder || !float.IsFinite(displacementMm)) return;
+            float lift = shoulderDragStartMm + Mathf.Round(displacementMm * 10) * .1f;
+            if (!float.IsFinite(lift) || lift == fitter.ShoulderLiftMm(shoulder)) return;
+            fitter.SetShoulderLift(shoulder, lift, !shoulderDragUndoRecorded);
+            shoulderDragUndoRecorded = true;
+            Refresh();
+        }
+
+        public void EndShoulderDrag() => draggingShoulder = null;
+
         public string SuggestedShoulderLift(CordLandmark shoulder) =>
             LiftActionLabel(fitter.PreviewEditedFit()?.ShoulderClearance(shoulder));
 
@@ -60,6 +82,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             displayedFit = visible && placement == Placement.None ? fitter.PreviewEditedFit() : null;
             showAutomaticFit = displayedFit != null;
+            if (!showAutomaticFit) EndShoulderDrag();
             selectedSection = -1;
             Refresh();
         }
@@ -200,7 +223,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 DrawFitGeometry(edited);
                 DrawFitReading(edited, camera.transform.forward);
             }
-            if (GUIUtility.hotControl == 0) shoulderDragUndoRecorded = false;
             DrawShoulderHandle(edited, CordLandmark.LeftShoulder);
             DrawShoulderHandle(edited, CordLandmark.RightShoulder);
         }
@@ -223,18 +245,19 @@ namespace Jabulba.AvatarAccessoryFitter
             bool selected = selectedSection == section;
             using var draw = new Handles.DrawingScope(selected ? Color.yellow : new Color(.35f, .7f, 1f));
             var size = HandleUtility.GetHandleSize(point);
+            int previousControl = GUIUtility.hotControl;
             EditorGUI.BeginChangeCheck();
             var moved = Handles.Slider(point, Vector3.up, size * .42f, Handles.ArrowHandleCap, 0);
-            if (EditorGUI.EndChangeCheck())
+            bool changed = EditorGUI.EndChangeCheck();
+            if (previousControl == 0 && GUIUtility.hotControl != 0)
             {
-                float lift = Mathf.Round((fitter.ShoulderLiftMm(shoulder) + (moved.y - point.y) * 1000) * 10) * .1f;
-                if (lift != fitter.ShoulderLiftMm(shoulder))
-                {
-                    fitter.SetShoulderLift(shoulder, lift, !shoulderDragUndoRecorded);
-                    shoulderDragUndoRecorded = true;
-                    SelectAutomaticFitSection(section);
-                }
+                shoulderHandleStartY = point.y;
+                BeginShoulderDrag(shoulder);
+                SelectAutomaticFitSection(section);
             }
+            if (changed && draggingShoulder == shoulder)
+                UpdateShoulderDrag((moved.y - shoulderHandleStartY) * 1000);
+            if (previousControl != 0 && GUIUtility.hotControl == 0) EndShoulderDrag();
             Handles.Label(point + Vector3.up * size * .45f, ObjectNames.NicifyVariableName(shoulder.ToString()));
         }
 
