@@ -54,14 +54,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 AssertPose(window, shirt, new Vector3(.04f, .18f, .04f), new Vector3(0, .3f, 0));
 
                 shoulder.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                AssertPose(window, shirt, new Vector3(.2f, 0, 0), new Vector3(0, .3f, 0));
+
                 shirt.SetBlendShapeWeight(0, 50);
                 AssertPose(window, shirt, new Vector3(.2f, 0, 0), new Vector3(0, .34f, .02f));
 
                 shoulder.SetLocalPositionAndRotation(new Vector3(.04f, -.02f, .04f), Quaternion.Euler(0, 0, 90));
-                AssertPose(window, shirt, new Vector3(.04f, .18f, .04f), new Vector3(0, .34f, .02f));
+                shirt.SetBlendShapeWeight(0, 75);
+                AssertPose(window, shirt, new Vector3(.04f, .18f, .04f), new Vector3(0, .36f, .03f));
                 Assert.That(shoulder.localPosition, Is.EqualTo(new Vector3(.04f, -.02f, .04f)));
                 Assert.That(Quaternion.Angle(shoulder.localRotation, Quaternion.Euler(0, 0, 90)), Is.LessThan(.01f));
-                Assert.That(shirt.GetBlendShapeWeight(0), Is.EqualTo(50));
+                Assert.That(shirt.GetBlendShapeWeight(0), Is.EqualTo(75));
                 Assert.That(shirt.sharedMesh, Is.SameAs(mesh));
                 Assert.That(mesh.isReadable, Is.False);
             }
