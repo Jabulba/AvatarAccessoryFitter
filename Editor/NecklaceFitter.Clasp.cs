@@ -22,8 +22,31 @@ namespace Jabulba.AvatarAccessoryFitter
             signature.Append(barrel.Triangles.ToArray());
         }
 
+        internal bool EndsAtPendant => OpenCord && !ConnectsCordEnds(InspectionBarrel());
+
+        internal void PrepareOpenMarks(Vector3[] path, Vector3[] marks)
+        {
+            var midpoint = (path[0] + path[^1]) * .5f;
+            int front = (int)CordLandmark.Front, back = (int)CordLandmark.Back;
+            if (EndsAtPendant)
+            {
+                // A pendant joins both ends at the front. When the source
+                // faces backwards the suggested front is opposite the gap.
+                if (marks[back] == path[0] || marks[back] == path[^1]) marks[back] = marks[front];
+                marks[front] = midpoint;
+            }
+            else if (marks[back] == path[0] || marks[back] == path[^1])
+                marks[back] = midpoint;
+        }
+
         internal void FitClasp(CordFitPreview preview, Vector3[] source, Vector3[] fitted, FittingSurfacePreview surface)
         {
+            if (EndsAtPendant)
+            {
+                var shift = ((fitted[0] - source[0]) + (fitted[^1] - source[^1])) * .5f;
+                fitted[0] = source[0] + shift;
+                fitted[^1] = source[^1] + shift;
+            }
             var barrel = InspectionBarrel();
             if (barrel == null) return;
             var pivot = barrel.Renderer.transform.TransformPoint(barrel.Bounds.center);

@@ -485,6 +485,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AContinuousBarrelKeepsTheEndsAtTheSeparatePendant()
+        {
+            tube.triangles = tube.triangles.Where((_, i) => i / 48 >= 2 && i / 48 < 94).ToArray();
+            foreach (string role in new[] { "Clasp", "Pendant" })
+            {
+                var connector = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                connector.name = role;
+                connector.transform.SetParent(loop.transform, false);
+                connector.transform.localPosition = Vector3.forward * (role == "Clasp" ? -.08f : .08f);
+                connector.transform.localScale = new Vector3(.024f, .005f, .005f);
+            }
+            fitter.SelectNecklace(loop);
+            fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var original = fitter.CordPath;
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.OpenCord, Is.True);
+            Assert.That(fit.Clasp, Is.Not.Null);
+            var shift = fit.Path[0] - original[0];
+            Assert.That(shift.z, Is.GreaterThan(.035f));
+            Assert.That(Mathf.Abs((fit.Path[0].x + fit.Path[^1].x) * .5f), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(fit.Path[^1], original[^1] + shift), Is.LessThan(.0001f));
+            Assert.That(fit.Path[fit.Path.Count / 2].z, Is.EqualTo(-.08f).Within(.0001f));
+        }
+
+        [Test]
         public void ASplitClaspCarriesEachRealRimWithItAndLeavesTheGapOpen()
         {
             var full = tube.triangles;
