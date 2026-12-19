@@ -72,6 +72,12 @@ For a concentrated edit, enter a shoulder lift and choose **Narrow**. Try **9 mm
 
 The bend check samples the same distance along the fitted and original strands, normally 16 mm on each side. Its trial threshold is 40° with at least 30° added. A turn of 125° over the sampled distance or between consecutive segments suggests a reversal. Inspect unusual folds and near-contact in the Scene view. These thresholds are provisional.
 
+### Preview a pendant
+
+On a closed cord the fitter looks for a front section surrounded by the pendant. Check that the **Front** mark passes through the hanging loop and move the mark if needed. If the pendant joins two ends, their midpoint is the attachment. The preview starts at the original height, with a soft V for a hanging pendant and a rounded U for a plain cord. Enter a positive **Front drop (mm)** to lower it or a negative value to raise it. The attachment moves forward when the pendant needs room. Check the threading and silhouette from the front and side.
+
+The pendant, loop and pivot move together from their original pose. A violet circle marks the fitted Gankyil Swing pivot. The preview measures the whole pendant at rest and leaves the existing swing settings alone. **Override pendant clearance** sets an independent minimum. Turn it off to inherit the current cord value, including permitted overlap. The preview checks up to a shoulder span ahead of the requested position. If the search finds no passing position, it keeps the requested placement and shows the shortfall in red.
+
 ## Bake a plain cord
 
 Save the scenes containing the necklace and its fitting surfaces. The original cord mesh must be a saved asset. In the preview, check the cord clearance and choose **Bake**. The fitter checks the assigned shape against the preview and measures clearance again without rounding. This step currently supports a plain cord, including a skinned cord with active blend shapes.
@@ -85,6 +91,8 @@ Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It store
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.
 
 The optional Gankyil tests use the split model imports at `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`. Check both shapes with Read/Write disabled. Select the barrel, assign Cord, then correct it to Clasp. Inspect the continuous tube under the barrel, the ornament and the bail. Undo and redo the correction and verify that the path stays put.
+
+To verify the stock swing with the VRChat SDK, also import the shipped Pro and Mobile split packages at their original paths in the test project. The pendant tests check the prefab PhysBone settings and the fitted geometry at rest and at both 12° limits. With just the FBX fixtures they exercise an equivalent pivot hierarchy without the SDK.
 
 For a manual repair check, try a loop with a 4 mm rise halfway between the front and right shoulder. Clear the path and mark the four level landmarks. The resulting proposal should miss the rise by 4 mm, appear red and prevent confirmation. Add a guide at the top of the rise. Inspect the corrected span and verify that Undo restores the flat proposal and Redo restores the rise. Check the back and the closing span as well.
 

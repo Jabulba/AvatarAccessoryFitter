@@ -142,6 +142,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void SecondBakeUndoesAsOneChangeAndBothVersionsRetainTheirOwnChoicesAfterReopening()
         {
             Fitter.SetCordClearance(2);
+            Fitter.SetFrontDrop(12.5f);
             window.CommitShoulderLift(CordLandmark.LeftShoulder, .3f);
             var filter = first.GetComponent<MeshFilter>();
             var initialScale = first.transform.localScale;
@@ -151,6 +152,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             first.transform.localScale = Vector3.one;
             PrefabUtility.RecordPrefabInstancePropertyModifications(first.transform);
             Fitter.SetCordClearance(3);
+            Fitter.SetFrontDrop(-2.5f);
             window.CommitShoulderLift(CordLandmark.RightShoulder, 1.3f);
             var edited = Fitter.PreviewEditedFit();
             var two = Bake();
@@ -192,6 +194,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.OriginalSetup.MeshOverride, Is.False);
             Assert.That(Fitter.FitVersions.Select(v => v.Mesh), Is.EqualTo(new[] { firstMesh, secondMesh }));
             Assert.That(Fitter.FitVersions.Select(v => v.RequestedClearanceMm), Is.EqualTo(new[] { 2, 3 }));
+            Assert.That(Fitter.FitVersions.Select(v => v.FrontDropMm), Is.EqualTo(new[] { 12.5f, -2.5f }));
             Assert.That(Fitter.FitVersions.Select(v => v.LeftShoulderLiftMm), Is.EqualTo(new[] { .3f, .3f }));
             Assert.That(Fitter.FitVersions.Select(v => v.RightShoulderLiftMm), Is.EqualTo(new[] { 0f, 1.3f }));
             Assert.That(Fitter.FitVersions[0].SurfaceObjects.Single().name, Is.EqualTo("Shirt"));

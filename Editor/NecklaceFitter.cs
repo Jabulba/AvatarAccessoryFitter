@@ -75,6 +75,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 landmarks[i] = sections[(front + sections.Length + direction * i * sections.Length / landmarks.Length) % sections.Length];
                 marked[i] = true;
             }
+            if (!geometry.OpenTube) landmarks[(int)CordLandmark.Front] = SuggestAttachment(sections);
             UpdatePath();
         }
 

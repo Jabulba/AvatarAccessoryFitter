@@ -111,6 +111,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
         [SerializeField] internal float requestedClearanceMm;
+        [SerializeField] internal float frontDropMm;
         [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
         [SerializeField] internal double measuredClearanceMm;
         [SerializeField] internal bool manual;
@@ -123,6 +124,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public string MeshGuid => meshGuid;
         public CordSetup Setup => setup;
         public float RequestedClearanceMm => requestedClearanceMm;
+        public float FrontDropMm => frontDropMm;
         public float RightShoulderLiftMm => rightShoulderLiftMm;
         public float LeftShoulderLiftMm => leftShoulderLiftMm;
         public double MeasuredClearanceMm => measuredClearanceMm;
@@ -173,6 +175,7 @@ namespace Jabulba.AvatarAccessoryFitter
             meshGuid = meshGuid,
             setup = new CordSetup(necklace, cord, owner),
             requestedClearanceMm = requestedClearanceMm,
+            frontDropMm = frontDropMm,
             rightShoulderLiftMm = rightShoulderLiftMm,
             leftShoulderLiftMm = leftShoulderLiftMm,
             manual = manual,
