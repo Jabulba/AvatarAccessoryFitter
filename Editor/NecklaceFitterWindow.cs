@@ -67,7 +67,7 @@ namespace Jabulba.AvatarAccessoryFitter
             correctionSource = correctionProposal = null;
             EndShoulderDrag();
             draggingFront = null;
-            dragPreview = null;
+            FrontDragPreview = null;
             DeclinePlacement();
             fitter = DraftFor(ResolveNecklace(root));
             displayedSurfaceChoices = null;

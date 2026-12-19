@@ -45,10 +45,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
             correctionShoulder = shoulder;
             correctionSource = fitter.PreviewEditedFit(baseline);
-            LiftSpan Proposed(CordLandmark side) => shoulder == side ? LiftSpan.Spread : fitter.ShoulderSpan(side);
-            correctionProposal = baseline.WithCorrections(fitter, fitter.DrapeWidthMm,
-                fitter.ShoulderLiftMm(CordLandmark.RightShoulder), fitter.ShoulderLiftMm(CordLandmark.LeftShoulder),
-                Proposed(CordLandmark.RightShoulder), Proposed(CordLandmark.LeftShoulder));
+            var edits = fitter.Corrections;
+            if (shoulder == CordLandmark.RightShoulder) edits.RightSpan = LiftSpan.Spread;
+            else edits.LeftSpan = LiftSpan.Spread;
+            correctionProposal = baseline.WithCorrections(fitter, edits);
             if (correctionProposal.Vertices.SequenceEqual(correctionSource.Vertices)) correctionProposal = null;
             Refresh();
             return correctionProposal;

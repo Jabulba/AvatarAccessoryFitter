@@ -91,7 +91,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!showAutomaticFit)
             {
                 draggingFront = null;
-                dragPreview = null;
+                FrontDragPreview = null;
                 DeclinePlacement();
                 EndShoulderDrag();
                 CancelCorrection();
@@ -221,7 +221,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var edited = fitter.PreviewEditedFit(baseline);
             bool choosing = requestedFront != null && placementSource == edited;
             var proposed = choosing ? proposedFront?.Fit : CorrectionFor(edited);
-            edited = choosing ? requestedFront.Fit : dragPreview ?? edited;
+            edited = choosing ? requestedFront.Fit : FrontDragPreview ?? edited;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint)
             {

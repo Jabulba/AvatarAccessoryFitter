@@ -52,7 +52,7 @@ Drag **Drop** at the attachment, or at the marked front of a plain cord. Positiv
 
 **Lock Horizontal Position** starts on, including for an off-center front. Turn it off to drag **Horizontal** along the shoulder axis. Check **Actual lateral shift** relative to the original front. Turn the lock on again to keep the new position.
 
-If a drop is blocked, compare the requested placement with the proposal beside it. The fitter checks each part’s minimum and the cord path. With the lock on it searches above and below the request. With the lock off it first tries a sideways shift to retain the requested drop. The search samples nearby placements within a shoulder span and includes the previous drop. A narrow opening between samples can be missed.
+If a drop is blocked, compare the requested placement with the proposal beside it. The fitter checks each part’s minimum and the cord path. With the lock on it searches above and below the request. If that fails, **Unlock and accept placement** offers a sideways move. With the lock off, a sideways shift can retain the requested drop. When necessary, the proposal can combine a sideways shift with a change in drop. The search samples nearby placements within a shoulder span, including gaps between surface features and the previous drop. It can miss openings in complex geometry.
 
 Choose **Keep previous placement** to cancel or **Accept placement** to use the proposal. The pendant, hanging loop and pivot move together. Undo restores the previous placement. If no nearby fit clears the checks, adjust the drop or the fitting surface and try again.
 
