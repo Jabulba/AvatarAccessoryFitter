@@ -26,6 +26,14 @@ Inspect the proposed roles before confirming. Pieces named Clasp or Ignore recei
 
 Review one closed loop or a tube with two open rims or flat end caps. Both ends must meet the same Clasp or Pendant, including inside a hollow bore. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
 
+## Choose the fitting surface
+
+Pose the avatar, select the skin and clothing mesh objects together in the Hierarchy or Scene view, then click **Add selected surface meshes**. The green wireframe shows the combined selection, including any hidden meshes you explicitly added. Closing the fitting window removes the preview. Mesh visibility stays unchanged.
+
+Expand **Pieces included** on the shirt. Use **Locate** to identify a piece in the Scene view. Uncheck the collar to expose the neck while keeping the shirt, and check it again to restore the outer layer. **Only** starts with just that piece. **Include whole mesh** resets that mesh’s piece choices.
+
+Drag a replacement object onto the shirt field. Piece choices follow matching geometry in the original mesh, independently of the current pose. A missing, ambiguous or unusable choice blocks fitting. Use **Repair with…** to identify its replacement or **Remove choice** to drop that one decision. Removing the mesh drops all its piece choices.
+
 ## Editor tests
 
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.
