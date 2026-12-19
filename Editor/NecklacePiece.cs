@@ -7,6 +7,8 @@ using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
+    public enum PieceRole { Unknown, Cord, Clasp, Pendant, Ignore }
+
     [Serializable]
     public sealed class NecklacePiece
     {
@@ -15,10 +17,35 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] int[] triangles;
         [SerializeField] int[] sourceIndices;
 
+        [SerializeField] PieceRole role;
+        [SerializeField] string problem;
+
+        public string Problem { get => string.IsNullOrEmpty(problem) ? null : problem; internal set => problem = value; }
+
+        public PieceRole Role { get => role; internal set => role = value; }
         public Renderer Renderer => renderer;
         public IReadOnlyList<Vector3> Vertices => vertices;
         public IReadOnlyList<int> Triangles => triangles;
         public IReadOnlyList<int> SourceIndices => sourceIndices;
+
+        public Color Color => role switch
+        {
+            PieceRole.Cord => Color.cyan,
+            PieceRole.Clasp => new Color(1, .55f, .12f),
+            PieceRole.Pendant => new Color(.84f, .47f, 1),
+            PieceRole.Ignore => Color.gray,
+            _ => Color.red
+        };
+
+        internal float Distance(Ray ray)
+        {
+            var local = renderer.transform.worldToLocalMatrix;
+            CordTrace.Hits(local.MultiplyPoint3x4(ray.origin), local.MultiplyVector(ray.direction),
+                vertices, triangles, out float distance, out _);
+            return distance;
+        }
+
+        internal float Size => renderer.transform.TransformVector(Bounds.size).magnitude;
 
         internal Bounds Bounds
         {
@@ -77,13 +104,18 @@ namespace Jabulba.AvatarAccessoryFitter
                 parent[Root(indices[i + 1])] = a;
                 parent[Root(indices[i + 2])] = a;
             }
-            foreach (var island in indices.GroupBy(Root))
+            // The hanging loop, ornament and gems move as one assembly.
+            bool pendant = renderer.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase) ||
+                (renderer.name.Equals("Swing", StringComparison.OrdinalIgnoreCase) &&
+                 renderer.transform.parent && renderer.transform.parent.name.Equals("Pendant", StringComparison.OrdinalIgnoreCase));
+            foreach (var island in indices.GroupBy(index => pendant ? 0 : Root(index)))
             {
                 int[] ids = island.Distinct().ToArray();
                 var local = ids.Select((id, i) => (id, i)).ToDictionary(pair => pair.id, pair => pair.i);
                 yield return new NecklacePiece
                 {
                     renderer = renderer,
+                    role = pendant ? PieceRole.Pendant : PieceRole.Unknown,
                     vertices = ids.Select(i => positions[i]).ToArray(),
                     triangles = island.Select(id => local[id]).ToArray(),
                     sourceIndices = ids

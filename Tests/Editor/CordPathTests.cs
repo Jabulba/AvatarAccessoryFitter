@@ -31,6 +31,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ChoosingASingleStrandTracesTheNewCordAndRejectsAnIncompatibleClasp()
+        {
+            var second = Object.Instantiate(loop, loop.transform);
+            second.transform.localPosition = Vector3.up * .01f;
+            second.transform.localScale = Vector3.one * .9f;
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            fitter.SelectPiece(1);
+            fitter.AssignRole(PieceRole.Cord);
+            Assert.That(fitter.PathProblem, Does.Contain("strand"));
+            fitter.SelectPiece(0);
+            fitter.AssignRole(PieceRole.Clasp);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.Pieces[0].Problem, Does.Contain("Clasp"));
+            fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.CordRenderer.gameObject, Is.SameAs(second));
+            Assert.That(fitter.CordPath[0].y, Is.EqualTo(second.transform.position.y).Within(.0001f));
+        }
+
+        [Test]
         public void APlainLoopAloneShowsItsCenterlineAndWaitsForConfirmation()
         {
             fitter.SelectNecklace(loop);

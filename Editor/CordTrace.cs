@@ -320,13 +320,18 @@ namespace Jabulba.AvatarAccessoryFitter
         static bool Hits(Vector3 origin, Vector3 direction, CordGeometry geometry,
             out float forward, out float backward)
         {
+            return Hits(origin, direction, geometry.Surface, geometry.Triangles, out forward, out backward);
+        }
+
+        internal static bool Hits(Vector3 origin, Vector3 direction, Vector3[] vertices, int[] indices,
+            out float forward, out float backward)
+        {
             forward = backward = float.PositiveInfinity;
-            int[] indices = geometry.Triangles;
             for (int i = 0; i < indices.Length; i += 3)
             {
-                var a = geometry.Surface[indices[i]];
-                var ab = geometry.Surface[indices[i + 1]] - a;
-                var ac = geometry.Surface[indices[i + 2]] - a;
+                var a = vertices[indices[i]];
+                var ab = vertices[indices[i + 1]] - a;
+                var ac = vertices[indices[i + 2]] - a;
                 var normal = Vector3.Cross(direction, ac);
                 float determinant = Vector3.Dot(ab, normal);
                 if (determinant == 0) continue;

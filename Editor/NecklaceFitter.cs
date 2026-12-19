@@ -39,6 +39,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 RefreshCord();
                 if (!cord || !geometry.Mesh) return "Select a necklace with one continuous tube.";
+                if (RoleProblem() is string issue) return issue;
                 if (!geometry.ClosedTube) return "Select one unbranched closed cord. Separate welded pieces in a mesh editor.";
                 return string.IsNullOrEmpty(problem) ? null : problem;
             }
@@ -61,27 +62,6 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.ClearUndo(this);
             necklace = root;
             DiscoverPieces();
-        }
-
-        void DiscoverPieces()
-        {
-            cord = null;
-            geometry = new CordGeometry();
-            ResetMarks();
-            if (!necklace) return;
-            var pieces = necklace.GetComponentsInChildren<Renderer>(true)
-                .Where(r => SharedMesh(r))
-                .SelectMany(r => NecklacePiece.Capture(r, SharedMesh(r)))
-                .OrderByDescending(p => p.Bounds.size.sqrMagnitude);
-            foreach (var piece in pieces)
-            {
-                var candidate = CordTrace.Analyze(SharedMesh(piece.Renderer), piece);
-                if (cord && !candidate.ClosedTube) continue;
-                cord = piece.Renderer;
-                geometry = candidate;
-                if (geometry.ClosedTube) break;
-            }
-            SuggestMarks();
         }
 
         void SuggestMarks()
