@@ -43,6 +43,149 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void InspectTheEdgeCrossingBetweenTwoRingsAndTheClearBackSpan()
+        {
+            support.triangles = new[] { 0, 1, 2 };
+            support.vertices = new[]
+            {
+                new Vector3(.002f, -.00204f, .07f), new Vector3(.002f, -.00204f, .09f),
+                new Vector3(.003f, -.003f, .08f)
+            };
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var preview = fitter.PreviewAutomaticFit();
+            Assert.That(preview.Clearance.MeasuredMm, Is.EqualTo(.96f).Within(.0001f));
+            Assert.That(preview.Clearance.OutsidePoint.x, Is.EqualTo(.002f).Within(.000001f));
+            Assert.That(preview.Clearance.SurfacePoint.z, Is.InRange(.079f, .081f));
+            Assert.That(preview.SectionClearance(0).Passes, Is.False);
+            var free = preview.SectionClearance(48);
+            Assert.That(free.MeasuredMm, Is.GreaterThan(100));
+            Assert.That(free.Passes, Is.True);
+        }
+
+        [Test]
+        public void AConcaveFoldCanBeClosestAlongItsSharedEdge()
+        {
+            // The bottom of the cord at (0, -1.08, 80) mm is directly
+            // under the crease. Its projections miss both finite facets.
+            support.vertices = new[]
+            {
+                new Vector3(-.00005f, -.00027f, .0799f), new Vector3(-.00005f, -.00028f, .08f),
+                new Vector3(-.00005f, -.00027f, .0801f), new Vector3(.00005f, -.00027f, .0799f),
+                new Vector3(.00005f, -.00028f, .08f), new Vector3(.00005f, -.00027f, .0801f)
+            };
+            support.triangles = new[] { 0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4 };
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Clearance.MeasuredMm, Is.InRange(-.81f, -.7999f));
+        }
+
+        [Test]
+        public void AClosedSeamBetweenRingsMeasuresDepthToItsNearestSide()
+        {
+            var seam = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            seam.transform.SetParent(loop.transform.parent, false);
+            try
+            {
+                seam.transform.position = new Vector3(.002f, -.00108f, .08f);
+                seam.transform.localScale = new Vector3(.002f, .004f, .004f);
+                fitter.AddFittingSurface(seam);
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+                var fit = fitter.PreviewAutomaticFit();
+                Assert.That(fit.Vertices.Any(p => seam.GetComponent<Renderer>().bounds.Contains(p)), Is.False);
+                // x = 2 mm is on the medial plane, 1 mm from either wall.
+                Assert.That(fit.Clearance.MeasuredMm, Is.EqualTo(-1).Within(.00001));
+                Assert.That(fit.Clearance.OutsidePoint.x, Is.EqualTo(.002f).Within(.0000001f));
+            }
+            finally { Object.DestroyImmediate(seam); }
+        }
+
+        [Test]
+        public void OverlapAtTheRequestedLimitIsAllowedUntilTheShirtRises()
+        {
+            fitter.AddFittingSurface(body);
+            fitter.SetCordClearance(-.5f);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            void SetSeam(float y)
+            {
+                support.vertices = new[]
+                {
+                    new Vector3(-.04f, y, .05f), new Vector3(-.04f, y, .09f),
+                    new Vector3(.04f, y, .09f), new Vector3(.04f, y, .05f)
+                };
+            }
+
+            SetSeam(-.01f);
+            float bottom = fitter.PreviewAutomaticFit().Vertices.Min(p => p.y);
+            SetSeam(bottom);
+            fitter.SetCordClearance(0);
+            var contact = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(contact.MeasuredMm, Is.Zero);
+            Assert.That(contact.Passes, Is.True);
+            fitter.SetCordClearance(-.5f);
+            SetSeam(bottom + .0005f);
+            var permitted = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(permitted.MeasuredMm, Is.EqualTo(-.5f));
+            Assert.That(permitted.Passes, Is.True);
+            Assert.That(permitted.Label, Does.Contain("-0.5 mm").And.Contain("Permitted overlap"));
+            Assert.That(permitted.Color.r, Is.GreaterThan(permitted.Color.g));
+            Assert.That(permitted.Color.g, Is.GreaterThan(.4f));
+            SetSeam(bottom + .0008f);
+            var clipping = fitter.PreviewAutomaticFit().Clearance;
+            Assert.That(clipping.MeasuredMm, Is.EqualTo(-.8f).Within(.00001f));
+            Assert.That(clipping.Passes, Is.False);
+            Assert.That(clipping.ShortfallMm, Is.EqualTo(.3f).Within(.00001f));
+            Assert.That(clipping.Label, Does.Contain("!").And.Contain("-0.8 mm").And.Contain("0.3 mm short"));
+            Assert.That(clipping.Color, Is.EqualTo(Color.red));
+        }
+
+        [Test]
+        public void ASubMillimeterGapInsideACordFaceFailsEvenWhenItRoundsToOne()
+        {
+            // A tiny patch off the projection rays, under one face between rings.
+            body.transform.position = Vector3.forward;
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var initial = fitter.PreviewAutomaticFit();
+            Vector3 Vertex(int index) => initial.Vertices[initial.SourceIndices.ToList().IndexOf(index)];
+            Vector3 a = Vertex(4 * 8 + 6), b = Vertex(5 * 8 + 6), c = Vertex(4 * 8 + 7);
+            var normal = Vector3.Cross((b - a) * 1000, (c - a) * 1000).normalized;
+            var middle = (a + b + c) / 3;
+            var tip = middle + normal * .00096f;
+            body.transform.position = Vector3.zero;
+            support.triangles = new[] { 0, 2, 1 };
+            support.vertices = new[] { tip, tip + (b - a) * .01f, tip + (c - a) * .05f };
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Vertices.Min(v => Vector3.Distance(v, tip)), Is.GreaterThan(.001f));
+            var gap = fit.Clearance;
+            Assert.That(gap.MeasuredMm, Is.EqualTo(.96).Within(.0001));
+            Assert.That(gap.Passes, Is.False);
+            Assert.That(gap.ShortfallMm, Is.EqualTo(.04).Within(.0001));
+            Assert.That(Vector3.Distance(gap.OutsidePoint, middle), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(gap.SurfacePoint, tip), Is.LessThan(.0001f));
+        }
+
+        [Test]
+        public void RequestedCordClearanceReprojectsTheOutsideWithoutLosingConfirmation()
+        {
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var first = fitter.PreviewAutomaticFit();
+            fitter.SetCordClearance(0);
+            var contact = fitter.PreviewAutomaticFit();
+            Assert.That(contact.RequestedClearanceMm, Is.Zero);
+            Assert.That(contact.Path[0].z, Is.EqualTo(.11608f).Within(.000001f));
+            fitter.SetCordClearance(-.5f);
+            var sunk = fitter.PreviewAutomaticFit();
+            Assert.That(sunk.RequestedClearanceMm, Is.EqualTo(-.5f));
+            Assert.That(sunk.Path[0].z, Is.EqualTo(.11558f).Within(.000001f));
+            Assert.That(first.RequestedClearanceMm, Is.EqualTo(1));
+            Undo.PerformUndo();
+            Assert.That(fitter.PreviewAutomaticFit().RequestedClearanceMm, Is.Zero);
+        }
+
+        [Test]
         public void AConfirmedTwoEndedCordKeepsItsPathUntilAnOpenFitIsAvailable()
         {
             var full = tube.triangles;
@@ -311,6 +454,20 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(Vector3.Distance(after[cord.SourceIndices[i]], after[cord.SourceIndices[j]]),
                     Is.EqualTo(Vector3.Distance(original[i], original[j])).Within(.0001f),
                     $"Section {ring.Key}, vertices {i} and {j}");
+
+            // A supporting plane underneath the whole adjusted polygonal cord.
+            // A linear height reaches its minimum at an actual mesh vertex.
+            body.transform.position = Vector3.zero;
+            support.vertices = new[]
+            {
+                new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1),
+                new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1)
+            };
+            fitter.SetCordClearance(-.5f);
+            fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Clearance.MeasuredMm, Is.EqualTo((fit.Vertices.Min(v => v.y) + .5f) * 1000).Within(.0001f));
+            Assert.That(fit.Clearance.Passes, Is.True);
+            Assert.That(fit.FaceClearances.Count, Is.EqualTo(model == "PC" ? 960 : 400));
         }
 
         [Test]

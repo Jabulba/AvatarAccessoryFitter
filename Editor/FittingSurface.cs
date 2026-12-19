@@ -83,6 +83,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<FittingSurfaceTriangle> Triangles { get; }
         public IReadOnlyList<FittingSurfaceSelection> Selections { get; }
         public bool HasUsableSurface { get; }
+        ClearanceSurface clearanceIndex;
+        internal ClearanceSurface ClearanceIndex => clearanceIndex ??= new ClearanceSurface(this);
         internal Hash128 Signature { get; }
 
         /// <summary>Last selected layer along a ray from inside the avatar, in world space.</summary>

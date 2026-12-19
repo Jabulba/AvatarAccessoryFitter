@@ -34,6 +34,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var surface = fitter.CaptureFittingSurface();
                 displayedSurfaceChoices = surface.Selections;
                 hasSurface = surface.HasUsableSurface;
+                displayedFit = showAutomaticFit ? fitter.PreviewAutomaticFit(surface) : null;
             }
             if (displayedSurfaceChoices.Count == 0)
                 EditorGUILayout.HelpBox("Select the fitting mesh in the Scene view or Hierarchy and add it.",

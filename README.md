@@ -40,11 +40,19 @@ Drag a replacement object onto the shirt field. Piece choices follow matching ge
 
 ## Preview a plain loop
 
-Automatic fitting currently supports closed loops. You can still review a cord with two real ends. For a loop, confirm the path and choose **Preview automatic fit**. The white wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
+Automatic fitting currently supports closed loops. You can still review a cord with two real ends. For a loop, confirm the path and choose **Preview automatic fit**. The wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
 
 Check the front, side and back in the Scene view. The rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
 
 The cord aims for **+1 mm** from its exterior at support. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview. This step shows the cord only.
+
+### Inspect cord clearance
+
+**Cord clearance (mm)** starts at **+1 mm**. Enter a positive value for a gap, zero to allow contact or a negative value to permit overlap. Press Enter to recalculate the automatic fit. Undo restores the previous request. The test uses the actual posed triangle faces and edges, including gaps between vertices. The labels round for display only.
+
+The Scene view marks the minimum on the cord. White **+** or **=** means a gap or contact meets the request. Amber **~** marks permitted overlap. Red **!** shows a shortfall. For example, a measured −0.8 mm at a −0.5 mm minimum is 0.3 mm short. A free span with more room than requested passes.
+
+Use **Inspect section** to move the circle around the cord. The magnifier cuts the fitted mesh through the measured point and shows the local fitting surface in green and the requested minimum in dashed blue. **Show minimum** returns to the tightest point. Check open hems and overlapping layers in the Scene view. Distance signs follow the selected meshes’ outward winding, and an open edge has no enclosed volume beyond its rim.
 
 ## Editor tests
 
