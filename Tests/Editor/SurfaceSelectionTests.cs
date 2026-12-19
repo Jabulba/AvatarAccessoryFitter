@@ -97,5 +97,140 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.RemoveFittingSurface(0);
             Assert.That(Fitter.CaptureFittingSurface().Triangles, Is.Empty);
         }
+
+        [Test]
+        public void ExcludingAndReinstatingACollarKeepsTheRestOfTheShirt()
+        {
+            var shirt = Surface("Shirt", Chest, Collar);
+            Fitter.AddFittingSurface(Surface("Skin", Skin));
+            Fitter.AddFittingSurface(shirt);
+            var before = Fitter.CaptureFittingSurface();
+            var pieces = before.Selections[1].Pieces;
+            int collar = pieces[0].Bounds.center.y > 0 ? 0 : 1;
+
+            Fitter.SetSurfacePieceIncluded(1, collar, false);
+            var under = Fitter.CaptureFittingSurface();
+            Assert.That(under.HasUsableSurface, Is.True);
+            Assert.That(under.Selections[1].Pieces[collar].Included, Is.False);
+            Assert.That(under.TryGetOutermostPoint(Neck, out var skin), Is.True);
+            Assert.That(skin.z, Is.EqualTo(.05f).Within(.00001f));
+            Assert.That(under.TryGetOutermostPoint(new Ray(new Vector3(.02f, -.18f, 0), Vector3.forward),
+                out var chest), Is.True);
+            Assert.That(chest.z, Is.EqualTo(.08f).Within(.00001f));
+
+            Fitter.SetSurfacePieceIncluded(1, collar, true);
+            var restored = Fitter.CaptureFittingSurface();
+            Assert.That(restored.TryGetOutermostPoint(Neck, out var raised), Is.True);
+            Assert.That(raised.z, Is.EqualTo(.06f).Within(.00001f));
+            Undo.PerformUndo();
+            Assert.That(Fitter.CaptureFittingSurface().Selections[1].Pieces[collar].Included, Is.False);
+        }
+
+        [Test]
+        public void ReplacingAShirtRetainsRecognizableExclusionsAndFlagsEveryLostOrAmbiguousOne()
+        {
+            var seam = new Vector3(.2f, .1f, .09f);
+            var cuff = new Vector3(.3f, .1f, .05f);
+            var body = Surface("Skin", Skin);
+            Fitter.AddFittingSurface(body);
+            Fitter.AddFittingSurface(Surface("Shirt", Chest, Collar, seam, cuff));
+            Fitter.SetSurfacePieceIncluded(1, 1, false);
+            Fitter.SetSurfacePieceIncluded(1, 2, false);
+            Fitter.SetSurfacePieceIncluded(1, 3, false);
+
+            var replacement = Surface("Replacement", cuff, Chest, Collar, Collar);
+            Fitter.ReplaceFittingSurface(1, replacement);
+            var blocked = Fitter.CaptureFittingSurface();
+            Assert.That(blocked.HasUsableSurface, Is.False);
+            var selection = blocked.Selections[1];
+            Assert.That(selection.Pieces[0].Included, Is.False);
+            Assert.That(selection.Unresolved, Has.Count.EqualTo(2));
+            Assert.That(selection.Unresolved[0], Does.Contain("Exclude").And.Contain("2").And.Contain("ambiguous"));
+            Assert.That(selection.Unresolved[1], Does.Contain("Exclude").And.Contain("3").And.Contain("missing"));
+
+            Fitter.RepairSurfacePiece(1, 0, 2);
+            var partial = Fitter.CaptureFittingSurface();
+            Assert.That(partial.HasUsableSurface, Is.False);
+            Assert.That(partial.Selections[1].Unresolved, Has.Count.EqualTo(1));
+            Assert.That(partial.Selections[1].Pieces[2].Included, Is.False);
+            Assert.That(partial.Selections[1].Pieces[3].Included, Is.True);
+
+            Fitter.RemoveUnresolvedSurfacePiece(1, 0);
+            var repaired = Fitter.CaptureFittingSurface();
+            Assert.That(repaired.HasUsableSurface, Is.True);
+            Assert.That(repaired.Selections[0].Source, Is.SameAs(body));
+            Assert.That(repaired.Triangles, Has.Count.EqualTo(3));
+            Undo.PerformUndo();
+            Assert.That(Fitter.CaptureFittingSurface().HasUsableSurface, Is.False);
+        }
+
+        [Test]
+        public void ExplicitlyIncludedPiecesRemainIndependentWhenTheMeshOrObjectDisappears()
+        {
+            var shirt = Surface("Shirt", Chest, Collar);
+            Fitter.AddFittingSurface(shirt);
+            Fitter.AddFittingSurface(Surface("Body", Skin));
+            Fitter.UseOnlySurfacePiece(0, 0);
+            var chestOnly = Fitter.CaptureFittingSurface();
+            Assert.That(chestOnly.Triangles, Has.Count.EqualTo(2));
+            Assert.That(chestOnly.Selections[0].Pieces[1].Included, Is.False);
+
+            shirt.GetComponent<MeshFilter>().sharedMesh = MeshWithPatches(Collar);
+            var missing = Fitter.CaptureFittingSurface();
+            Assert.That(missing.HasUsableSurface, Is.False);
+            Assert.That(missing.Selections[0].Unresolved.Single(), Does.Contain("Include").And.Contain("missing"));
+            Assert.That(missing.Triangles, Has.Count.EqualTo(1));
+
+            Fitter.RepairSurfacePiece(0, 0, 0);
+            Assert.That(Fitter.CaptureFittingSurface().HasUsableSurface, Is.True);
+            Object.DestroyImmediate(shirt);
+            var deleted = Fitter.CaptureFittingSurface();
+            Assert.That(deleted.HasUsableSurface, Is.False);
+            Assert.That(deleted.Selections[0].Label, Is.EqualTo("Shirt"));
+            Assert.That(deleted.Selections[0].Problem, Does.Contain("missing"));
+            Assert.That(deleted.Selections[0].Unresolved.Single(), Does.Contain("Include"));
+            Assert.That(deleted.Triangles, Has.Count.EqualTo(1));
+
+            Fitter.ReplaceFittingSurface(0, Surface("Replacement", Collar, Chest));
+            var repaired = Fitter.CaptureFittingSurface();
+            Assert.That(repaired.HasUsableSurface, Is.True);
+            Assert.That(repaired.Selections[0].Pieces[0].Included, Is.True);
+            Assert.That(repaired.Selections[0].Pieces[1].Included, Is.False);
+        }
+
+        [Test]
+        public void ACollarSplitAtAUVSeamRemainsOnePieceWhenFacesAreReordered()
+        {
+            var shirt = Surface("Seamed shirt", Chest);
+            var filter = shirt.GetComponent<MeshFilter>();
+            Mesh Seamed(bool reorder)
+            {
+                var a = Collar;
+                var b = Collar + Vector3.right * .1f;
+                var c = Collar + Vector3.up * .1f;
+                var d = b + Vector3.up * .1f;
+                var mesh = new Mesh
+                {
+                    vertices = new[] { a, b, c, c, b, d, Chest, Chest + Vector3.right, Chest + Vector3.up },
+                    uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.zero, Vector2.down,
+                        Vector2.one, Vector2.zero, Vector2.right, Vector2.up },
+                    triangles = reorder ? new[] { 6,7,8, 3,4,5, 0,1,2 } : new[] { 0,1,2, 3,4,5, 6,7,8 }
+                };
+                created.Add(mesh);
+                return mesh;
+            }
+
+            filter.sharedMesh = Seamed(false);
+            Fitter.AddFittingSurface(shirt);
+            Fitter.SetSurfacePieceIncluded(0, 0, false);
+            var initial = Fitter.CaptureFittingSurface();
+            Assert.That(initial.Selections[0].Pieces, Has.Count.EqualTo(2));
+            Assert.That(initial.Triangles, Has.Count.EqualTo(1));
+            filter.sharedMesh = Seamed(true);
+            var reordered = Fitter.CaptureFittingSurface();
+            Assert.That(reordered.HasUsableSurface, Is.True);
+            Assert.That(reordered.Selections[0].Pieces[1].Included, Is.False);
+            Assert.That(reordered.Triangles, Has.Count.EqualTo(1));
+        }
     }
 }
