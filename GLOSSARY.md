@@ -16,6 +16,18 @@ The continuous, flexible part of a necklace that wraps around the neck and passe
 
 The line through the center of the **cord** along its length. It can form a closed loop or run between two ends that meet at a **clasp** or **pendant**.
 
+**Self-intersection**
+
+Two separate sections of the **cord** pass through each other in three dimensions. Sections can appear to cross from one viewing angle while remaining apart.
+
+**Reversal**
+
+A local fold where the **cord path** doubles back along the route it just followed. A reversal can occur without a **self-intersection**.
+
+**Kink**
+
+A sharp bend concentrated in a short stretch of the **cord path**. A kink can appear when a **manual correction** lifts one point much farther than its neighbors.
+
 **Clasp**
 
 The rigid fastener on a necklace. It moves and turns with the **cord** while keeping its shape and size.
