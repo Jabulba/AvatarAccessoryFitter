@@ -33,7 +33,8 @@ namespace Jabulba.AvatarAccessoryFitter
             Component owner = renderer is SkinnedMeshRenderer ? renderer : renderer.GetComponent<MeshFilter>();
             if (!owner) return Reject("The cord mesh component is missing.");
 
-            foreach (var (label, part) in RigidParts(setup))
+            var parts = saved.RigidParts(setup).ToArray();
+            foreach (var (label, part) in parts)
                 if (!part.Transform || !part.Transform.IsChildOf(root.transform))
                     return Reject(label + " is missing or no longer belongs to this necklace.");
 
@@ -47,7 +48,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
                 if (root.transform != renderer.transform)
                     CheckTransform(conflicts, "Necklace", root.transform, current.RootPosition, current.RootRotation, current.RootScale);
-                foreach (var (label, part) in RigidParts(current))
+                foreach (var (label, part) in saved.RigidParts(current))
                 {
                     var target = part.Transform;
                     if (target) CheckTransform(conflicts, label, target, part.LocalPosition, part.LocalRotation, part.LocalScale);
@@ -63,7 +64,7 @@ namespace Jabulba.AvatarAccessoryFitter
             HistoryConflicts = conflicts;
             if (conflicts.Count > 0 && !overwriteEdits)
                 return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
-            ApplySetup(renderer, owner, setup, version);
+            ApplySetup(renderer, owner, setup, version, parts.Select(item => item.part).ToArray());
             return true;
         }
 
@@ -71,13 +72,6 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             HistoryProblem = reason;
             return false;
-        }
-
-        static IEnumerable<(string label, Placement part)> RigidParts(CordSetup setup)
-        {
-            if (setup.Pendant != null) yield return ("Pendant", setup.Pendant);
-            if (setup.Pivot != null) yield return ("Swing pivot", setup.Pivot);
-            if (setup.Clasp != null) yield return ("Clasp", setup.Clasp);
         }
 
         static void CheckTransform(List<string> conflicts, string label, Transform t, Vector3 position,
@@ -88,7 +82,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (t.localScale != scale) conflicts.Add(label + " scale");
         }
 
-        void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version)
+        void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version, Placement[] parts)
         {
             var root = necklace.transform;
             string action = version == null ? "Restore original necklace" : "Switch necklace fit";
@@ -98,7 +92,6 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 var targets = new HashSet<Component> { owner, root, renderer.transform };
-                var parts = RigidParts(setup).Select(item => item.part).ToArray();
                 foreach (var part in parts) targets.Add(part.Transform);
                 foreach (var target in targets) RestoreInheritance(setup, target);
                 Undo.RecordObjects(targets.ToArray(), action);
