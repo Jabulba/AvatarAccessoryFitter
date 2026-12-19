@@ -67,7 +67,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return hit + direction * travel;
         }
 
-        Vector3 BackSupport(float offset)
+        Vector3? BackSupport(float offset)
         {
             // The rear of a hanging loop spans both sides of the neck.
             // A recessed mark down the middle must not pull it back through
@@ -80,7 +80,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (Support(p, -forward, offset) is Vector3 hit)
                     depth = Mathf.Min(depth, Vector3.Dot(hit - mark, forward));
             }
-            return float.IsFinite(depth) ? mark + forward * depth : mark;
+            return float.IsFinite(depth) ? mark + forward * depth : null;
         }
 
         Vector3 Shoulder(Vector3 mark, float offset)
@@ -118,7 +118,8 @@ namespace Jabulba.AvatarAccessoryFitter
             float Offset(CordLandmark mark) => radii[Index(mark)] + clearance;
             var chest = Support(Mark(Front), forward, Offset(Front));
             var front = chest ?? Mark(Front);
-            var back = BackSupport(Offset(Back));
+            var neck = BackSupport(Offset(Back));
+            var back = neck ?? Mark(Back);
             float sourceDepth = Vector3.Dot(Mark(Front) - Mark(Back), forward);
             float fittedDepth = Vector3.Dot(front - back, forward);
             foreach (var side in new[] { RightShoulder, LeftShoulder })
@@ -134,7 +135,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 FitArc(Index(Front), Index(side), step, front, shoulder, forward);
                 FitArc(Index(Back), Index(side), -step, back, shoulder, -forward);
             }
-            if (chest.HasValue && back != Mark(Back))
+            if (chest.HasValue && neck.HasValue)
             {
                 ClearSides(result);
                 Conform(result, radii, clearance, Index(Front), Index(RightShoulder), Index(LeftShoulder));
@@ -238,9 +239,19 @@ namespace Jabulba.AvatarAccessoryFitter
                         float gap = near.MeasuredMm * .001f;
                         float lift = Mathf.Lerp(radii[i], radii[next], t) + clearance - gap;
                         if (lift < .00001f || lift > reach * .25f) continue;
-                        if (gap < 0 && Vector3.Dot(p - near.SurfacePoint, near.SurfaceNormal) > gap * .9999f) continue;
+                        var normal = near.SurfaceNormal;
+                        if (gap < 0 && Vector3.Dot(p - near.SurfacePoint, normal) > gap * .9999f)
+                        {
+                            // A point behind the plane at a free edge can be
+                            // outside the mesh. Require a local exit before
+                            // responding to an edge or vertex as penetration.
+                            var direction = Vector3.ProjectOnPlane(normal, Vector3.up).normalized;
+                            bool Exit(Vector3 axis) => surface.TryGetOutermostPoint(new Ray(p, axis),
+                                out _, out var face, reach * .3f) && Vector3.Dot(axis, face.Normal) > 0;
+                            if (!Exit(direction) && !Exit(Vector3.up * Mathf.Sign(normal.y))) continue;
+                        }
                         contact = true;
-                        var change = near.SurfaceNormal * lift;
+                        var change = gap < 0 ? near.SurfacePoint - p + normal * (gap + lift) : normal * lift;
                         changes[i] += change * (1 - t);
                         changes[next] += change * t;
                         weights[i] += 1 - t;
