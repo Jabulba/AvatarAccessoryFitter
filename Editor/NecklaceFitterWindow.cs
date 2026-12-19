@@ -10,16 +10,24 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] NecklaceFitter fitter;
         Vector2 scroll;
         Vector3 cursor;
-        int editing = -1;
+        enum Placement { None, Landmark, Guide }
+        Placement placement;
+        CordLandmark target;
         bool picking;
+
+        public NecklaceFitter Workflow => fitter;
 
         [MenuItem("Tools/Avatar Accessory Fitter/Necklace")]
         public static void Open()
         {
-            var window = GetWindow<NecklaceFitterWindow>("Necklace Fitter");
-            if (!window.fitter.Necklace && Selection.activeGameObject &&
+            GetWindow<NecklaceFitterWindow>("Necklace Fitter").ReviewSelection();
+        }
+
+        public void ReviewSelection()
+        {
+            if (!fitter.Necklace && Selection.activeGameObject &&
                 !EditorUtility.IsPersistent(Selection.activeGameObject))
-                window.Select(Selection.activeGameObject);
+                Select(Selection.activeGameObject);
         }
 
         void OnEnable()
@@ -53,7 +61,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void Select(GameObject root)
         {
-            editing = -1;
+            placement = Placement.None;
             picking = false;
             fitter.SelectNecklace(root);
             Refresh();
@@ -83,34 +91,35 @@ namespace Jabulba.AvatarAccessoryFitter
                 Vector3? point = fitter.Landmark(landmark);
                 string label = ObjectNames.NicifyVariableName(landmark.ToString());
                 if (GUILayout.Button((point.HasValue ? "Move " : "Mark ") + label))
-                    StartMark((int)landmark, point);
+                    StartMark(landmark, point);
             }
             using (new EditorGUI.DisabledScope(fitter.CordPath.Count == 0))
-                if (GUILayout.Button("Add guide")) StartMark(4, null);
-            if (editing >= 0)
+                if (GUILayout.Button("Add guide")) StartMark(null, null);
+            if (placement != Placement.None)
             {
                 EditorGUILayout.HelpBox("Click near the cord in the Scene view. Adjust the handle to the tube center.", MessageType.Info);
                 cursor = EditorGUILayout.Vector3Field("World position", cursor);
                 if (GUILayout.Button("Place point"))
                 {
-                    if (editing == 4) fitter.AddGuide(cursor);
-                    else fitter.Mark((CordLandmark)editing, cursor);
-                    editing = -1;
+                    if (placement == Placement.Guide) fitter.AddGuide(cursor);
+                    else fitter.Mark(target, cursor);
+                    placement = Placement.None;
                     Refresh();
                 }
-                if (GUILayout.Button("Cancel")) { editing = -1; Refresh(); }
+                if (GUILayout.Button("Cancel")) { placement = Placement.None; Refresh(); }
             }
             if (GUILayout.Button("Clear path and mark from scratch"))
             {
-                editing = -1;
+                placement = Placement.None;
                 fitter.ClearPath();
                 Refresh();
             }
         }
 
-        void StartMark(int index, Vector3? point)
+        void StartMark(CordLandmark? landmark, Vector3? point)
         {
-            editing = index;
+            placement = landmark.HasValue ? Placement.Landmark : Placement.Guide;
+            target = landmark.GetValueOrDefault();
             cursor = point ?? fitter.CordRenderer.bounds.center;
             picking = true;
             SceneView.RepaintAll();
@@ -131,7 +140,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (var guide in fitter.GuidePoints) Handles.Label(guide, "Guide");
             }
 
-            if (editing < 0) return;
+            if (placement == Placement.None) return;
             var e = Event.current;
             if (picking && !e.alt)
             {
