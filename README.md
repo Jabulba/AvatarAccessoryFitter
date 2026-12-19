@@ -38,6 +38,14 @@ Expand **Pieces included** on the shirt. Use **Locate** to identify a piece in t
 
 Drag a replacement object onto the shirt field. Piece choices follow matching geometry in the original mesh, independently of the current pose. A missing, ambiguous or unusable choice blocks fitting. Use **Repair with…** to identify its replacement or **Remove choice** to drop that one decision. Removing the mesh drops all its piece choices.
 
+## Preview a plain loop
+
+Automatic fitting currently supports closed loops. You can still review a cord with two real ends. For a loop, confirm the path and choose **Preview automatic fit**. The white wireframe shows the outside of the fitted cord. The source mesh stays in place. Choose **Hide automatic fit** to return to the path and role overlays.
+
+Check the front, side and back in the Scene view. The rounded front keeps the marked height and horizontal position. The preview looks forward toward the chest, back toward the neck and upward near each shoulder. Inspect the support on each side, especially over a raised shoulder, and look for a smooth bridge over hollows. Move the pose or change the selected layers to try another fit.
+
+The cord aims for **+1 mm** from its exterior at support. The projection samples the selected surfaces near the marked loop. Thin features, steep slopes and geometry above the shoulders can affect support. Inspect the silhouette and gap before relying on the preview. This step shows the cord only.
+
 ## Editor tests
 
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.

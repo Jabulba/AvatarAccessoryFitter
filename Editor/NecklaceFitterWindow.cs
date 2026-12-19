@@ -61,6 +61,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (root && (EditorUtility.IsPersistent(root) || !root.scene.isLoaded)) return;
             placement = Placement.None;
             picking = false;
+            showAutomaticFit = false;
             fitter = DraftFor(ResolveNecklace(root));
             displayedSurfaceChoices = null;
             ClearCounterpartPicker();
@@ -81,6 +82,7 @@ namespace Jabulba.AvatarAccessoryFitter
             using (new EditorGUI.DisabledScope(fitter.PathProblem != null || fitter.PathConfirmed))
                 if (GUILayout.Button("Confirm path")) fitter.ConfirmPath();
             DrawFittingSurfaceControls();
+            DrawFitControls();
             if (fitter.Necklace) DrawCounterpartControls();
             EditorGUILayout.EndScrollView();
         }
@@ -131,7 +133,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawScene(SceneView view)
         {
             if (fitter && Event.current.type == EventType.Repaint) DrawFittingSurface();
-            if (!fitter || !fitter.CordRenderer) return;
+            if (!fitter || !fitter.CordRenderer || showAutomaticFit) return;
             DrawPieces();
             if (Event.current.type == EventType.Repaint)
             {
