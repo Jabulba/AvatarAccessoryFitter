@@ -24,6 +24,14 @@ The rigid ornament suspended from the **cord**. It can swing without changing sh
 
 The place where the **cord** passes through or connects to the **pendant**. The two parts meet here even when their sizes differ.
 
+**Swing pivot**
+
+The point around which the **pendant** swings. It can coincide with the **attachment point** or sit at an offset from it.
+
+**Resting orientation**
+
+The way the **pendant** faces and tilts relative to the avatar in the **fit pose** before any swing.
+
 **Fit pose**
 
 The avatar pose the creator chooses when fitting an accessory.
