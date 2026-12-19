@@ -52,9 +52,16 @@ namespace Jabulba.AvatarAccessoryFitter
         BakeReview ReviewBake(out CordFitPreview preview)
         {
             var issue = ValidateBake(out preview);
-            if (issue != null) return new BakeReview { HardStop = issue };
-            if (preview != reviewedFit)
+            if (issue != null)
             {
+                reviewedFit = null;
+                return new BakeReview { HardStop = issue };
+            }
+            if (preview != reviewedFit || rolledBackChoices != null &&
+                (rolledBackMesh != SharedMesh(cord) || rolledBackChoices != JsonUtility.ToJson(CaptureChoices())))
+            {
+                rolledBackChoices = null;
+                rolledBackMesh = null;
                 lastReview = ReviewFit(preview);
                 reviewedFit = preview;
             }
@@ -65,6 +72,8 @@ namespace Jabulba.AvatarAccessoryFitter
         // and set of corrections remain current. Never retain consent.
         CordFitPreview reviewedFit;
         BakeReview lastReview;
+        string rolledBackChoices;
+        Mesh rolledBackMesh;
 
         static void CheckPath(CordFitPreview preview, BakeReview review)
         {
@@ -298,6 +307,7 @@ namespace Jabulba.AvatarAccessoryFitter
             int group = Undo.GetCurrentGroup();
             var record = existing ? existing : CreateInstance<NecklaceHistory>();
             FitVersion version = null;
+            BakeReview newRisk = null;
             try
             {
                 Undo.RecordObject(owner, "Bake necklace");
@@ -328,7 +338,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 Undo.FlushUndoRecordObjects();
                 var measured = MeasureOutput(preview, pose, null, out var clearance);
                 if (!review.Includes(measured))
+                {
+                    newRisk = measured;
                     throw new InvalidOperationException("The assigned result changed since review. " + measured.Problem);
+                }
                 version = CaptureVersion(owner, AssetDatabase.AssetPathToGUID(assetPath), preview);
                 version.failures = measured.FailedChecks.ToArray();
                 version.advisories = measured.Advisories.ToArray();
@@ -352,6 +365,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (!AssetDatabase.Contains(record) || EditorUtility.IsDirty(record))
                     throw new InvalidOperationException("Check the version history folder is writable.");
                 histories[cord] = record;
+                reviewedFit = null;
                 Undo.CollapseUndoOperations(group);
                 return version;
             }
@@ -367,6 +381,16 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 else if (AssetDatabase.Contains(record)) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(record));
                 else DestroyImmediate(record);
+                if (newRisk != null)
+                {
+                    // A fitting surface can be skinned to a part we placed.
+                    // Offer the actual measurements for a fresh decision
+                    // only while this same draft and scene assignment remain.
+                    reviewedFit = preview;
+                    lastReview = newRisk;
+                    rolledBackMesh = before.Mesh;
+                    rolledBackChoices = JsonUtility.ToJson(CaptureChoices());
+                }
                 throw;
             }
             finally { Undo.IncrementCurrentGroup(); }
