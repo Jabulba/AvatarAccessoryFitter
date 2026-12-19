@@ -56,7 +56,11 @@ namespace Jabulba.AvatarAccessoryFitter
         public void SelectNecklace(GameObject root)
         {
             Undo.ClearUndo(this);
-            if (root != necklace) surfaceChoices.Clear();
+            if (root != necklace)
+            {
+                surfaceChoices.Clear();
+                rightShoulderLiftMm = leftShoulderLiftMm = 0;
+            }
             necklace = root;
             DiscoverPieces();
         }

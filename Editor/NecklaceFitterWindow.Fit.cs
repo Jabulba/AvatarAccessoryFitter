@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
@@ -10,10 +11,54 @@ namespace Jabulba.AvatarAccessoryFitter
         bool hasSurface;
         CordFitPreview displayedFit;
         int selectedSection = -1;
+        bool automaticOutlineVisible = true;
+        bool fitComparisonVisible;
+        bool shoulderDragUndoRecorded;
+
+        public bool AutomaticOutlineVisible => automaticOutlineVisible;
+        public bool FitComparisonVisible => fitComparisonVisible;
+
+        public void SetAutomaticOutlineVisible(bool visible)
+        {
+            automaticOutlineVisible = visible;
+            Refresh();
+        }
+
+        public void SetFitComparisonVisible(bool visible)
+        {
+            fitComparisonVisible = visible;
+            Refresh();
+        }
+
+        public void CommitShoulderLift(CordLandmark shoulder, float millimeters)
+        {
+            fitter.SetShoulderLift(shoulder, millimeters);
+            Refresh();
+        }
+
+        public void StepShoulderLift(CordLandmark shoulder, int steps) =>
+            CommitShoulderLift(shoulder, fitter.ShoulderLiftMm(shoulder) + steps * .1f);
+
+        public string SuggestedShoulderLift(CordLandmark shoulder) =>
+            LiftActionLabel(fitter.PreviewEditedFit()?.ShoulderClearance(shoulder));
+
+        public void ApplySuggestedShoulderLift(CordLandmark shoulder)
+        {
+            var reading = fitter.PreviewEditedFit()?.ShoulderClearance(shoulder);
+            if (reading.HasValue && !reading.Value.Passes)
+                CommitShoulderLift(shoulder, fitter.ShoulderLiftMm(shoulder) + (float)reading.Value.ShortfallMm);
+        }
+
+        static string LiftActionLabel(ClearanceReading? reading)
+        {
+            if (!reading.HasValue || reading.Value.Passes) return null;
+            var shortfall = reading.Value.ShortfallMm;
+            return shortfall < .001 ? "Lift <0.001 mm" : FormattableString.Invariant($"Lift {shortfall:0.###} mm");
+        }
 
         public void SetAutomaticFitVisible(bool visible)
         {
-            displayedFit = visible && placement == Placement.None ? fitter.PreviewAutomaticFit() : null;
+            displayedFit = visible && placement == Placement.None ? fitter.PreviewEditedFit() : null;
             showAutomaticFit = displayedFit != null;
             selectedSection = -1;
             Refresh();
@@ -41,7 +86,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             get
             {
-                var fit = showAutomaticFit ? fitter.PreviewAutomaticFit() : null;
+                var fit = showAutomaticFit ? fitter.PreviewEditedFit() : null;
                 return fit == null ? null : Inspect(fit).Reading;
             }
         }
@@ -51,7 +96,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             get
             {
-                var fit = showAutomaticFit ? fitter.PreviewAutomaticFit() : null;
+                var fit = showAutomaticFit ? fitter.PreviewEditedFit() : null;
                 if (fit == null) yield break;
                 foreach (var edge in Inspect(fit).Surface) yield return (edge.Start, edge.End);
             }
@@ -69,20 +114,132 @@ namespace Jabulba.AvatarAccessoryFitter
                     SetAutomaticFitVisible(!showAutomaticFit);
             }
             if (!showAutomaticFit) return;
-            EditorGUILayout.HelpBox("White clears the minimum. Amber permits overlap. Red needs more room. " +
-                "The original necklace stays in place.", MessageType.Info);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                bool outline = EditorGUILayout.ToggleLeft("Automatic outline", automaticOutlineVisible);
+                if (outline != automaticOutlineVisible) SetAutomaticOutlineVisible(outline);
+                if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare"))
+                    SetFitComparisonVisible(!fitComparisonVisible);
+            }
+            EditorGUILayout.HelpBox("Drag either shoulder vertically. White clears the minimum. " +
+                "Amber permits overlap. Red needs more room.", MessageType.Info);
             EditorGUI.BeginChangeCheck();
             float requested = EditorGUILayout.DelayedFloatField("Cord clearance (mm)", fitter.RequestedClearanceMm);
             if (EditorGUI.EndChangeCheck()) CommitCordClearance(requested);
             EditorGUILayout.LabelField("Lock Horizontal Position", NecklaceFitter.LockHorizontalPosition ? "On" : "Off");
-            if (displayedFit != null) DrawClearanceReview(displayedFit);
+            if (displayedFit != null)
+            {
+                DrawClearanceReview(displayedFit);
+                DrawShoulderControls(displayedFit, CordLandmark.LeftShoulder);
+                DrawShoulderControls(displayedFit, CordLandmark.RightShoulder);
+            }
         }
 
-        void DrawAutomaticFit(FittingSurfacePreview surface)
+        void DrawShoulderControls(CordFitPreview fit, CordLandmark shoulder)
         {
-            var fit = fitter.PreviewAutomaticFit(surface);
-            if (fit == null) return;
+            string label = ObjectNames.NicifyVariableName(shoulder.ToString());
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(label, GUILayout.Width(105)))
+                    SelectAutomaticFitSection(fit.LandmarkSection(shoulder));
+                if (GUILayout.Button("−0.1", GUILayout.Width(44))) StepShoulderLift(shoulder, -1);
+                EditorGUI.BeginChangeCheck();
+                float lift = fitter.ShoulderLiftMm(shoulder);
+                float entered = EditorGUILayout.DelayedFloatField(lift, GUILayout.MinWidth(40));
+                if (EditorGUI.EndChangeCheck()) CommitShoulderLift(shoulder, entered);
+                EditorGUILayout.LabelField("mm", GUILayout.Width(22));
+                if (GUILayout.Button("+0.1", GUILayout.Width(44))) StepShoulderLift(shoulder, 1);
+                using (new EditorGUI.DisabledScope(lift == 0))
+                    if (GUILayout.Button("Reset", GUILayout.Width(50))) CommitShoulderLift(shoulder, 0);
+            }
+            var reading = fit.ShoulderClearance(shoulder);
+            if (LiftActionLabel(reading) is string action)
+            {
+                using var actions = new EditorGUILayout.HorizontalScope();
+                EditorGUILayout.LabelField(reading.Value.Label, EditorStyles.wordWrappedLabel);
+                if (GUILayout.Button(action, GUILayout.ExpandWidth(false))) ApplySuggestedShoulderLift(shoulder);
+            }
+        }
+
+        void DrawFitPreview(FittingSurfacePreview surface)
+        {
+            var baseline = fitter.PreviewAutomaticFit(surface);
+            if (baseline == null) return;
+            var edited = fitter.PreviewEditedFit(baseline);
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
+            if (Event.current.type == EventType.Repaint)
+            {
+                var camera = SceneView.currentDrawingSceneView.camera;
+                if (fitComparisonVisible)
+                {
+                    var right = camera.transform.right;
+                    float min = float.PositiveInfinity, max = float.NegativeInfinity;
+                    foreach (var point in baseline.Path)
+                    {
+                        float x = Vector3.Dot(point, right);
+                        min = Mathf.Min(min, x);
+                        max = Mathf.Max(max, x);
+                    }
+                    var top = baseline.Path[baseline.LandmarkSection(CordLandmark.Back)];
+                    float margin = HandleUtility.GetHandleSize(top) * .28f;
+                    var offset = -right * (max - min + margin);
+                    using (new Handles.DrawingScope(Matrix4x4.Translate(offset)))
+                    {
+                        DrawFitGeometry(baseline);
+                        Handles.color = Color.white;
+                        Handles.Label(top, "Automatic fit");
+                    }
+                    Handles.color = Color.white;
+                    Handles.Label(edited.Path[edited.LandmarkSection(CordLandmark.Back)], "Edited fit");
+                }
+                if (automaticOutlineVisible)
+                {
+                    Handles.color = new Color(.65f, .79f, 1f);
+                    Handles.DrawDottedLines(OutlineSegments(baseline), 4);
+                }
+                DrawFitGeometry(edited);
+                DrawFitReading(edited, camera.transform.forward);
+            }
+            if (GUIUtility.hotControl == 0) shoulderDragUndoRecorded = false;
+            DrawShoulderHandle(edited, CordLandmark.LeftShoulder);
+            DrawShoulderHandle(edited, CordLandmark.RightShoulder);
+        }
+
+        static Vector3[] OutlineSegments(CordFitPreview fit)
+        {
+            var points = new Vector3[fit.Path.Count * 2];
+            for (int i = 0; i < fit.Path.Count; i++)
+            {
+                points[i * 2] = fit.Path[i];
+                points[i * 2 + 1] = fit.Path[(i + 1) % fit.Path.Count];
+            }
+            return points;
+        }
+
+        void DrawShoulderHandle(CordFitPreview fit, CordLandmark shoulder)
+        {
+            int section = fit.LandmarkSection(shoulder);
+            var point = fit.Path[section];
+            bool selected = selectedSection == section;
+            using var draw = new Handles.DrawingScope(selected ? Color.yellow : new Color(.35f, .7f, 1f));
+            var size = HandleUtility.GetHandleSize(point);
+            EditorGUI.BeginChangeCheck();
+            var moved = Handles.Slider(point, Vector3.up, size * .42f, Handles.ArrowHandleCap, 0);
+            if (EditorGUI.EndChangeCheck())
+            {
+                float lift = Mathf.Round((fitter.ShoulderLiftMm(shoulder) + (moved.y - point.y) * 1000) * 10) * .1f;
+                if (lift != fitter.ShoulderLiftMm(shoulder))
+                {
+                    fitter.SetShoulderLift(shoulder, lift, !shoulderDragUndoRecorded);
+                    shoulderDragUndoRecorded = true;
+                    SelectAutomaticFitSection(section);
+                }
+            }
+            Handles.Label(point + Vector3.up * size * .45f, ObjectNames.NicifyVariableName(shoulder.ToString()));
+        }
+
+        static void DrawFitGeometry(CordFitPreview fit)
+        {
             for (int i = 0; i < fit.FaceClearances.Count; i++)
             {
                 Handles.color = fit.FaceClearances[i].Color;
@@ -93,6 +250,10 @@ namespace Jabulba.AvatarAccessoryFitter
                     Handles.DrawLine(a, b);
                 }
             }
+        }
+
+        void DrawFitReading(CordFitPreview fit, Vector3 cameraForward)
+        {
             var section = Inspect(fit);
             if (section.Reading is not ClearanceReading reading) return;
             Handles.color = reading.Color;
@@ -101,7 +262,7 @@ namespace Jabulba.AvatarAccessoryFitter
             string label = selectedSection == section.Index ? $"Cord section {section.Index + 1}" : "Cord";
             Handles.Label(reading.OutsidePoint, label + "  " + reading.Label,
                 new GUIStyle(EditorStyles.whiteBoldLabel) { normal = { textColor = reading.Color } });
-            Handles.DrawWireDisc(reading.OutsidePoint, SceneView.currentDrawingSceneView.camera.transform.forward,
+            Handles.DrawWireDisc(reading.OutsidePoint, cameraForward,
                 HandleUtility.GetHandleSize(reading.OutsidePoint) * .05f);
         }
 
