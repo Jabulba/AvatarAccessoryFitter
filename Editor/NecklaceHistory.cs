@@ -215,9 +215,11 @@ namespace Jabulba.AvatarAccessoryFitter
     [Serializable]
     public sealed class FitVersion
     {
-        [SerializeField] internal string[] failures, advisories;
+        [SerializeField] internal FailedFitCheck[] failures;
+        [SerializeField] internal string[] advisories;
         public IReadOnlyList<string> Advisories => advisories ?? Array.Empty<string>();
-        public IReadOnlyList<string> Failures => failures ?? Array.Empty<string>();
+        public IReadOnlyList<FailedFitCheck> FailedChecks => failures ?? Array.Empty<FailedFitCheck>();
+        public IReadOnlyList<string> Failures => FailedChecks.Select(check => check.Message).ToArray();
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
         [SerializeField] internal string generatedFileStamp, necklaceName;
@@ -334,7 +336,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         FitVersion CaptureChoices() => new()
         {
-            necklaceName = necklace.name;
+            necklaceName = necklace.name,
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,
             overridePendantClearance = overridePendantClearance,

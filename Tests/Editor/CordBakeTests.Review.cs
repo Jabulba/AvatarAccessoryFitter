@@ -16,6 +16,142 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(prompted, Is.False);
         }
 
+        [Test]
+        public void AChangedSurfacePoseDuringAssignmentRollsBackWithoutApprovingTheNewFailure()
+        {
+            first.transform.localScale = Vector3.one;
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            pendant.name = "Pendant";
+            pendant.SetParent(first.transform, false);
+            pendant.localPosition = Vector3.forward * .08f;
+            pendant.localScale = Vector3.one * .004f;
+            var before = pendant.position;
+            // The selected skinned tab follows the moving pendant. At the
+            // starting pose the tab is safely below the back of the cord.
+            var shirt = new GameObject("Skinned tab").AddComponent<SkinnedMeshRenderer>();
+            var mesh = new Mesh
+            {
+                vertices = new[] { new Vector3(.002f, -.006f, -.09f),
+                    new Vector3(.002f, -.006f, -.07f), new Vector3(.003f, -.006f, -.08f) },
+                triangles = new[] { 0, 1, 2 },
+                bindposes = new[] { pendant.worldToLocalMatrix },
+                boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, 3).ToArray()
+            };
+            AssetDatabase.CreateAsset(mesh, folder + "/Tab.asset");
+            shirt.sharedMesh = mesh;
+            shirt.bones = new[] { pendant };
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Fitter.ReplaceFittingSurface(0, shirt.gameObject);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(-8);
+            var files = AssetDatabase.GetAllAssetPaths();
+            var review = Fitter.ReviewBake();
+            Assert.That(review.HardStop, Is.Null);
+            Assert.That(review.Failures, Is.Empty);
+            Assert.That(Bake(), Is.Null);
+            Assert.That(Fitter.LastBakeError, Does.Contain("Cord clearance"));
+            Assert.That(review.Failures, Is.Empty);
+            Assert.That(pendant.position, Is.EqualTo(before));
+            var owner = first.GetComponent<MeshFilter>();
+            Assert.That(owner.sharedMesh, Is.EqualTo(source));
+            Assert.That(new SerializedObject(owner).FindProperty("m_Mesh").prefabOverride, Is.False);
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(AssetDatabase.GetAllAssetPaths().Except(files).Where(path => path.EndsWith(".asset")), Is.Empty);
+            Undo.PerformUndo();
+            Assert.That(Fitter.FrontDropMm, Is.Zero);
+        }
+
+        [TestCase(-1)]
+        [TestCase(1)]
+        [TestCase(0)]
+        public void BothRealEndsMustStaySeatedInTheBakedConnector(int offsetSign)
+        {
+            first.transform.localScale = Vector3.one;
+            source.triangles = CordPathTests.WithoutBackSpans(source, 96, 8);
+            var part = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
+            var midpoint = Vector3.back * .079316f;
+            Transform pivot = null;
+            if (offsetSign != 0)
+            {
+                var control = new GameObject("Pendant").transform;
+                control.SetParent(first.transform, false);
+                pivot = new GameObject("Swing").transform;
+                pivot.SetParent(control, false);
+                pivot.localPosition = midpoint + Vector3.right * .0104f;
+            }
+            part.name = pivot ? "Pendant" : "Clasp";
+            part.SetParent(pivot ? pivot : first.transform, false);
+            part.position = midpoint + Vector3.up * (.0009f * offsetSign);
+            part.localScale = new Vector3(.024f, .008f, .005f);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Fitter.OpenCord, Is.True);
+            var fit = Fitter.PreviewEditedFit();
+            var start = part.position;
+            var ends = new[] { fit.Path[0], fit.Path[^1] };
+            bool Seated(Vector3 point) => part.GetComponent<MeshFilter>().sharedMesh.bounds
+                .Contains(part.InverseTransformPoint(point));
+            Assert.That(ends.All(Seated), Is.True);
+            if (pivot)
+            {
+                // Rotating about one end takes the other end out of the
+                // block on just one side of the 12 degree swing.
+                pivot.localRotation = Quaternion.AngleAxis(12 * offsetSign, Vector3.forward);
+                bool positive = ends.All(Seated);
+                pivot.localRotation = Quaternion.AngleAxis(-12 * offsetSign, Vector3.forward);
+                Assert.That(ends.All(Seated), Is.Not.EqualTo(positive));
+                pivot.localRotation = Quaternion.identity;
+                Assert.That(Fitter.ReviewBake().Failures, Has.Some.Contains("swing pivot"));
+                Assert.That(Bake(), Is.Null);
+            }
+            var saved = pivot ? window.BakeAnyway(_ => true) : Bake();
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(saved.MeshGuid);
+            var points = saved.Mesh.vertices;
+            foreach (int ring in new[] { 46, 50 })
+            {
+                var center = Enumerable.Range(ring * 8, 8).Select(i => points[i]).Aggregate((a,b) => a+b) / 8;
+                Assert.That(Seated(first.transform.TransformPoint(center)), Is.True);
+            }
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
+            Assert.That(part.position, Is.EqualTo(start));
+        }
+
+        [Test]
+        public void ApprovalAndHistoryUseTheActualClaspEvenWhenItsIdealClearanceDiffers()
+        {
+            var clasp = ShearingClasp();
+            Fitter.SetClaspClearance(700);
+            double ideal = Fitter.PreviewEditedFit().Clasp.Clearance.MeasuredMm;
+            var review = Fitter.ReviewBake();
+            var printed = review.Failures.ToArray();
+            var actual = review.FailedChecks.Single(check => check.Part == "Clasp" && check.Check == "clearance");
+            Assert.That(actual.MeasuredMm, Is.Not.EqualTo(ideal).Within(.00001));
+            Assert.That(actual.Message, Does.Contain("clasp clearance"));
+            string[] confirmed = null;
+            var saved = window.BakeAnyway(current =>
+            {
+                confirmed = current.Failures.ToArray();
+                return true;
+            });
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(saved.MeshGuid);
+            var local = clasp.GetComponent<MeshFilter>().sharedMesh.vertices;
+            var gap = (local.Min(v => clasp.transform.TransformPoint(v).y) + .5) * 1000;
+            Assert.That(actual.MeasuredMm, Is.EqualTo(gap).Within(.00001));
+            Assert.That(saved.FailedChecks.Single(c => c.Check == "clearance").MeasuredMm, Is.EqualTo(gap).Within(.00001));
+            Assert.That(saved.Failures, Is.EqualTo(confirmed));
+            Assert.That(review.Failures, Is.EqualTo(printed));
+
+            Fitter.SetClaspClearance((float)((ideal + gap) / 2));
+            var next = Fitter.ReviewBake();
+            Assert.That(next.FailedChecks.Any(c => c.Check == "clearance"), Is.EqualTo(gap < ideal));
+            Assert.That(review.Failures, Is.EqualTo(printed));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ApprovalIsLimitedToTheReviewedChoicesEvenWhenGeometryIsIdentical(bool replace)
@@ -87,6 +223,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Vector3.Distance(fit.Front, pendant.position), Is.LessThan(.0001f));
             Assert.That(Bake(), Is.Null);
             var review = Fitter.ReviewBake();
+            var snapshot = review.Failures.ToArray();
             Assert.That(review.Failures, Has.Some.Contains("swing pivot"));
             Assert.That(review.Failures, Has.None.Contains("hang detached"));
             window.SetAutomaticFitVisible(true);
@@ -96,7 +233,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.BakeAnyway(_ => true), Is.Null);
             window.ApplyProjection(projection);
             Assert.That(window.ProjectionFailures, Does.Contain("swing pivot"));
-            var accepted = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            var accepted = window.BakeAnyway(current => current.Failures.SequenceEqual(snapshot));
             Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(accepted.MeshGuid);
             Assert.That(accepted.Failures, Has.Some.Contains("swing pivot"));
@@ -122,6 +259,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var before = swing.position;
             var sourceMesh = cord.sharedMesh;
             var review = Fitter.ReviewBake();
+            var snapshot = review.Failures.ToArray();
             Assert.That(review.HardStop, Is.Null);
             Assert.That(review.Failures, Has.Some.Contains("attachment"));
             Assert.That(review.Failures, Has.Some.Contains("swing").And.Some.Contains("pivot"));
@@ -131,10 +269,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.BakeAnyway(_ => false), Is.Null);
             Assert.That(swing.position, Is.EqualTo(before));
             Assert.That(cord.sharedMesh, Is.EqualTo(sourceMesh));
-            var saved = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            var saved = window.BakeAnyway(current => current.Failures.SequenceEqual(snapshot));
             Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(saved.MeshGuid);
-            Assert.That(saved.Failures, Is.EqualTo(review.Failures));
+            Assert.That(saved.Failures, Is.EqualTo(snapshot));
             Assert.That(Vector3.Distance(swing.position, before - Vector3.up * .012f), Is.LessThan(.0001f));
             Assert.That(Fitter.OriginalSetup.Mesh, Is.EqualTo(sourceMesh));
             Assert.That(Bake(), Is.Null);
@@ -155,11 +293,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
             Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
             var review = Fitter.ReviewBake();
+            var snapshot = review.Failures.ToArray();
             Assert.That(review.HardStop, Is.Null);
             Assert.That(review.Failures, Has.Some.Contains("doubles back"));
             Assert.That(review.Failures, Has.Some.Contains("Cord clearance").And.Some.Contains("clip"));
             Assert.That(Bake(), Is.Null);
-            var version = window.BakeAnyway(current => current.Failures.SequenceEqual(review.Failures));
+            var version = window.BakeAnyway(current => current.Failures.SequenceEqual(snapshot));
             Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(version.MeshGuid);
             Assert.That(version.MeasuredClearanceMm, Is.LessThan(-.5));
@@ -174,7 +313,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(path));
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
             window.Select(first);
-            Assert.That(Fitter.FitVersions[0].Failures, Is.EqualTo(review.Failures));
+            Assert.That(Fitter.FitVersions[0].Failures, Is.EqualTo(snapshot));
             Assert.That(Fitter.FitVersions[1].Failures, Is.Empty);
         }
 
