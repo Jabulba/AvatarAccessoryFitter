@@ -119,6 +119,29 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(two.FrontDropMm, Is.EqualTo(18));
         }
 
+        [Test]
+        public void ADeletedFitLeavesTheOriginalCordRecoverableBesideTheRemainingPendant()
+        {
+            var saved = BakeBothVersions("PC");
+            var root = Fitter.Necklace;
+            var cord = root.GetComponentInChildren<SkinnedMeshRenderer>();
+            var swing = root.GetComponentInChildren<MeshFilter>().transform;
+            string missing = Fitter.FitVersions[1].MeshGuid;
+            Object.DestroyImmediate(window);
+            Assert.That(AssetDatabase.DeleteAsset(AssetDatabase.GUIDToAssetPath(missing)), Is.True);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(root);
+            Assert.That(Fitter.FitVersions.Count, Is.EqualTo(2));
+            Assert.That(window.SwitchToFit(Fitter.FitVersions[1]), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("missing"));
+            Assert.That(!cord.sharedMesh, Is.True);
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            CheckPose(cord, saved.original);
+            CheckPosition(swing.position, saved.pivot);
+            Assert.That(Fitter.FitVersions[1].MeshGuid, Is.EqualTo(missing));
+            Assert.That(Fitter.FitVersions[0].Mesh, Is.Not.Null);
+        }
+
         SavedScene BakeBothVersions(string model)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");

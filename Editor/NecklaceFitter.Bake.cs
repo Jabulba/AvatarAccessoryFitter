@@ -9,7 +9,20 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public sealed partial class NecklaceFitter
     {
-        NecklaceHistory SelectedHistory => cord ? For(cord) : histories.Count == 1 ? histories.Values.Single() : null;
+        NecklaceHistory SelectedHistory
+        {
+            get
+            {
+                var selected = For(cord);
+                if (selected || histories.Count != 1) return selected;
+                // With a deleted cord mesh, discovery may only see the pendant.
+                // Recover the unambiguous record without switching to another cord.
+                var entry = histories.Single();
+                if (cord && (pieces.Any(p => p.Role == PieceRole.Cord) || !entry.Key || SharedMesh(entry.Key)))
+                    return null;
+                return entry.Value;
+            }
+        }
         public CordSetup OriginalSetup => SelectedHistory?.original;
         public IReadOnlyList<FitVersion> FitVersions =>
             (IReadOnlyList<FitVersion>)SelectedHistory?.versions ?? Array.Empty<FitVersion>();
