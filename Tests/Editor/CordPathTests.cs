@@ -291,9 +291,127 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
         }
 
-        static Mesh PlainLoop(int rings = 48)
+        [Test]
+        public void AManualLoopFourMillimetersInsideTheNeckOpeningMissesTheCord()
         {
-            const int sides = 6;
+            Object.DestroyImmediate(mesh);
+            mesh = PlainLoop(640);
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh;
+            fitter.SelectNecklace(loop);
+            MarkCircle(.076f);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("guide"));
+        }
+
+        void MarkCircle(float radius)
+        {
+            Vector3 center = loop.transform.position;
+            fitter.Mark(CordLandmark.Front, center + radius * Vector3.forward);
+            fitter.Mark(CordLandmark.Back, center + radius * Vector3.back);
+            fitter.Mark(CordLandmark.RightShoulder, center + radius * Vector3.right);
+            fitter.Mark(CordLandmark.LeftShoulder, center + radius * Vector3.left);
+        }
+
+        [Test]
+        public void SparseTriangleSpansSupportAManuallyTracedCenterline()
+        {
+            Object.DestroyImmediate(mesh);
+            mesh = PlainLoop(49);
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh;
+            var vertices = mesh.vertices;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                int ring = i / 6;
+                float angle = ring == 0 ? 0 : ring == 1 ? .5f : (ring - 1) * 7.5f;
+                vertices[i] = Quaternion.AngleAxis(angle - 360f * ring / 49, Vector3.up) * vertices[i];
+            }
+            mesh.vertices = vertices;
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.CordPath, Is.Empty);
+            MarkCircle(.08f);
+            AssertSingleCircuit();
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        [Test]
+        public void ExtraVerticesOnOneSideDoNotPullThePathAwayFromTheCenter()
+        {
+            Object.DestroyImmediate(mesh);
+            const int sides = 32;
+            mesh = PlainLoop(48, sides);
+            var vertices = mesh.vertices;
+            for (int i = 0; i < vertices.Length; ++i)
+            {
+                int side = i % sides;
+                float degrees = side < 24 ? 2.5f * side : 60 + 37.5f * (side - 24);
+                float t = degrees * Mathf.Deg2Rad;
+                Vector3 radial = Quaternion.AngleAxis(7.5f * (i / sides), Vector3.up) * Vector3.forward;
+                vertices[i] = radial * (.08f + .001f * Mathf.Cos(t)) + Vector3.up * (.001f * Mathf.Sin(t));
+            }
+            mesh.vertices = vertices;
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh;
+            fitter.SelectNecklace(loop);
+            Assert.That(fitter.CordPath, Is.Not.Empty);
+            AssertSingleCircuit();
+            Assert.That(fitter.CordPath.Max(p => Mathf.Abs(p.y - loop.transform.position.y)), Is.LessThan(.0001f));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        [Test]
+        public void AGuideRepairsTheInitialProposalAtAFlutedSectionAndUndoRestoresTheWarning()
+        {
+            // A patch of shallow fluting along the upper edge lengthens that
+            // part of the contour. The tube still surrounds the same circle.
+            Object.DestroyImmediate(mesh);
+            const int sides = 96;
+            mesh = PlainLoop(48, sides);
+            var vertices = mesh.vertices;
+            Vector3 radial = (Vector3.forward + Vector3.right).normalized;
+            for (int side = 0; side < sides; side++)
+            {
+                float t = (side < 80 ? 75 + 30f * side / 80 : 105 + 330f * (side - 80) / 16) * Mathf.Deg2Rad;
+                for (int ring = 0; ring < 48; ring++)
+                {
+                    Vector3 axis = Quaternion.AngleAxis(7.5f * ring, Vector3.up) * Vector3.forward;
+                    float r = ring == 6 && side < 80 && side % 2 != 0 ? .00075f : .001f;
+                    vertices[ring * sides + side] = axis * (.08f + r * Mathf.Cos(t)) + Vector3.up * (r * Mathf.Sin(t));
+                }
+            }
+            mesh.vertices = vertices;
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh;
+            fitter.SelectNecklace(loop);
+            var center = loop.transform.position + .08f * radial;
+            float Miss() => fitter.CordPath.Min(p => Vector3.Distance(p, center));
+            Assert.That(fitter.CordPath, Is.Not.Empty);
+            Assert.That(Miss(), Is.GreaterThan(.0005f));
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("guide"));
+            fitter.AddGuide(center);
+            Assert.That(Miss(), Is.LessThan(.0001f));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Undo.PerformUndo();
+            Assert.That(Miss(), Is.GreaterThan(.0005f));
+            Assert.That(fitter.PathProblem, Does.Contain("guide"));
+            Assert.That(fitter.ConfirmPath(), Is.False);
+        }
+
+        [Test]
+        public void ALocalCircleInsideOneSectionCannotStandInForTheWholeCord()
+        {
+            fitter.SelectNecklace(loop);
+            fitter.ClearPath();
+            Vector3 front = loop.transform.position + .08f * Vector3.forward;
+            const float radius = .00015f;
+            fitter.Mark(CordLandmark.Front, front + radius * Vector3.forward);
+            fitter.Mark(CordLandmark.RightShoulder, front + radius * Vector3.up);
+            fitter.Mark(CordLandmark.Back, front + radius * Vector3.back);
+            fitter.Mark(CordLandmark.LeftShoulder, front + radius * Vector3.down);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("whole cord"));
+        }
+
+        static Mesh PlainLoop(int rings = 48, int sides = 6)
+        {
             Vector3[] vertices = new Vector3[rings * sides];
             int[] triangles = new int[vertices.Length * 6];
             for (int ring = 0; ring < rings; ++ring)

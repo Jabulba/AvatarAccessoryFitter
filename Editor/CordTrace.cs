@@ -13,8 +13,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public Mesh Mesh;
         public Hash128 Signature;
         public Vector3[] Surface = {};
+        public int[] Triangles = {};
         public Vector3[] Sections = {};
-        public float[] Radii = {};
         public bool ClosedTube;
     }
 
@@ -63,7 +63,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 group[i] = first;
             }
 
-            geometry.Surface = welded.Keys.ToArray();
+            geometry.Surface = vertices.ToArray();
+            var triangles = new List<int>();
 
             int Section(int i)
             {
@@ -100,6 +101,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     a = welded[vertices[a]];
                     b = welded[vertices[b]];
                     c = welded[vertices[c]];
+                    triangles.Add(a);
+                    triangles.Add(b);
+                    triangles.Add(c);
                     Connect(a, b);
                     Connect(b, c);
                     Connect(c, a);
@@ -113,8 +117,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
 
+            geometry.Triangles = triangles.ToArray();
             // A single closed tube is a connected torus (Euler characteristic zero).
-            geometry.ClosedTube = edges.Values.All(n => n == 2) && geometry.Surface.Length - edges.Count + links.Count == 0
+            geometry.ClosedTube = edges.Values.All(n => n == 2) && welded.Count - edges.Count + links.Count == 0
                 && welded.Values.Select(Root).Distinct().Count() == 1;
             if (!geometry.ClosedTube) return Array.Empty<Vector3>();
 
@@ -131,8 +136,21 @@ namespace Jabulba.AvatarAccessoryFitter
             if (neighbors.Count < 4 || neighbors.Values.Any(n => n.Count != 2))
                 return Array.Empty<Vector3>();
 
-            var rings = welded.ToLookup(kv => Section(kv.Value), kv => kv.Key);
-            var centers = rings.ToDictionary(g => g.Key, g => g.Aggregate(Vector3.zero, (sum, v) => sum + v) / g.Count());
+            // Integrate along the actual contour. Subdividing one edge into
+            // many short edges should not attract the center toward that side.
+            var moments = new Dictionary<int, (Vector3 sum, float length)>();
+            foreach (var (u, v) in edges.Keys)
+            {
+                int ring = Section(u);
+                if (ring != Section(v)) continue;
+                float length = Vector3.Distance(vertices[u], vertices[v]);
+                moments.TryGetValue(ring, out var moment);
+                moments[ring] = (moment.sum + (vertices[u] + vertices[v]) * (.5f * length),
+                    moment.length + length);
+            }
+            if (neighbors.Keys.Any(i => !moments.ContainsKey(i) || moments[i].length <= 0))
+                return Array.Empty<Vector3>();
+            var centers = moments.ToDictionary(entry => entry.Key, entry => entry.Value.sum / entry.Value.length);
             int start = neighbors.Keys.OrderByDescending(i => centers[i].z).First();
             int previous = start;
             int current = neighbors[start].OrderByDescending(i => centers[i].x).First();
@@ -149,7 +167,6 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var point in path) bounds.Encapsulate(point);
             if (order.Count != neighbors.Count || bounds.size.magnitude <= mesh.bounds.extents.magnitude)
                 return Array.Empty<Vector3>();
-            geometry.Radii = order.Select(i => rings[i].Average(p => Vector3.Distance(p, centers[i]))).ToArray();
             return path;
         }
 
@@ -171,7 +188,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return path;
         }
 
-        internal static Vector3[] ApplyMarks(Vector3[] path, IEnumerable<Vector3> marks, out bool conflict)
+        internal static Vector3[] ApplyMarks(Vector3[] path, IEnumerable<Vector3> marks, bool traced, out bool conflict)
         {
             conflict = false;
             var offsets = new SortedDictionary<float, Vector3>();
@@ -187,8 +204,11 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (Vector3 point in marks)
             {
                 Distance(point, path, out float position);
-                // Coordinate conversion can leave a mark a few ulps from a ring.
-                if (Mathf.Abs(position - Mathf.Round(position)) < .0001f) position = Mathf.Round(position);
+                // A correction across a traced ring can project slightly up
+                // its neighboring edge. Replace that ring rather than adding
+                // a new sample right beside the misplaced one.
+                float snap = traced ? .01f : .0001f;
+                if (Mathf.Abs(position - Mathf.Round(position)) < snap) position = Mathf.Round(position);
                 if (position >= path.Length) position = 0;
                 if (offsets.Count == 0) front = position;
                 if (position < front) position += path.Length;
@@ -208,13 +228,12 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (end == start) continue;
                 result.Add(Sample(start) + offsets[start]);
                 for (int i = (int)start + 1; i < end; i++)
-                    result.Add(path[i % path.Length] + Vector3.Lerp(offsets[start], offsets[end], (i - start) / (end - start)));
+                    result.Add(traced ? path[i % path.Length] : path[i % path.Length] +
+                        Vector3.Lerp(offsets[start], offsets[end], (i - start) / (end - start)));
                 start = end;
             }
             return result.ToArray();
         }
-
-        static float Distance(Vector3 point, Vector3[] polyline) => Distance(point, polyline, out _);
 
         static float Distance(Vector3 point, Vector3[] polyline, out float position)
         {
@@ -233,45 +252,96 @@ namespace Jabulba.AvatarAccessoryFitter
             return Mathf.Sqrt(best);
         }
 
+        // The oriented solid angle of a closed mesh is ±4π inside, zero
+        // outside. Work from the triangles, independently of the proposal.
+        static bool Inside(Vector3 point, CordGeometry geometry)
+        {
+            double angle = 0;
+            var triangles = geometry.Triangles;
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                var a = geometry.Surface[triangles[i]] - point;
+                var b = geometry.Surface[triangles[i + 1]] - point;
+                var c = geometry.Surface[triangles[i + 2]] - point;
+                double x = a.magnitude, y = b.magnitude, z = c.magnitude;
+                angle += 2 * Math.Atan2(Vector3.Dot(a, Vector3.Cross(b, c)),
+                    x * y * z + Vector3.Dot(a, b) * z + Vector3.Dot(b, c) * x + Vector3.Dot(c, a) * y);
+            }
+            return Math.Abs(angle) > 2 * Math.PI;
+        }
+
         internal static string Check(Vector3[] path, CordGeometry geometry)
         {
             const string repair = "Path leaves the cord. Move the mark or add a guide on the tube.";
-            var sections = geometry.Sections;
-            if (sections.Length != 0)
+            if (!Inside(path[0], geometry)) return repair;
+            // A continuous path starting inside stays there if no span
+            // crosses a triangle. This includes the closing span.
+            var diameters = new float[path.Length];
+            for (int i = 0; i < path.Length; ++i)
             {
-                // Compare both directions using the local thickness. A tapered
-                // cord can change size while its centerline remains correct.
-                for (int i = 0; i < sections.Length; i++)
-                    if (Distance(sections[i], path) > geometry.Radii[i] * .5f) return repair;
-                foreach (var point in path)
-                {
-                    float distance = Distance(point, sections, out float t);
-                    int i = (int)t;
-                    float radius = Mathf.Lerp(geometry.Radii[i % sections.Length],
-                        geometry.Radii[(i + 1) % sections.Length], t - i);
-                    if (distance > radius * .5f) return repair;
-                }
-                return null;
+                Vector3 point = path[i], next = path[(i + 1) % path.Length];
+                if (Hits(point, next - point, geometry, out float distance, out _) && distance <= 1)
+                    return repair;
+
+                // Compare opposing wall distances on two axes perpendicular
+                // to the path. Use the original surface even for a traced path.
+                var previous = path[(i + path.Length - 1) % path.Length];
+                var tangent = (next - previous).normalized;
+                var across = Vector3.Cross(tangent, Mathf.Abs(tangent.y) < .9f ? Vector3.up : Vector3.forward).normalized;
+                if (!Centered(point, across, geometry, out float width) ||
+                    !Centered(point, Vector3.Cross(tangent, across), geometry, out float height))
+                    return repair;
+                diameters[i] = Mathf.Max(width, height);
             }
 
-            // With no identifiable rings, compare the surface around each
-            // manual sample, including coverage of the closing segment.
-            if (geometry.Surface.Length == 0) return "Select a mesh with a continuous cord.";
-            var widths = new List<float>[path.Length];
-            foreach (var point in geometry.Surface)
+            // The inverse check catches a small closed path that stays inside
+            // one section. Every part of the tube must have a nearby path span.
+            foreach (var vertex in geometry.Surface)
             {
-                float distance = Distance(point, path, out float t);
-                int i = Mathf.RoundToInt(t) % path.Length;
-                (widths[i] ??= new List<float>()).Add(distance);
-            }
-            foreach (var local in widths)
-            {
-                if (local == null) return repair;
-                local.Sort();
-                float radius = local[local.Count / 2];
-                if (radius <= 0 || local[0] < radius * .4f || local[^1] > radius * 2.1f) return repair;
+                float gap = Distance(vertex, path, out float t);
+                int i = (int)t;
+                float diameter = Mathf.Lerp(diameters[i % path.Length], diameters[(i + 1) % path.Length], t - i);
+                if (gap > diameter)
+                    return "Path misses part of the tube. Mark the whole cord once, adding a guide where needed.";
             }
             return null;
+        }
+
+        static bool Centered(Vector3 point, Vector3 axis, CordGeometry geometry, out float diameter)
+        {
+            Hits(point, axis, geometry, out float a, out float b);
+            diameter = a + b;
+            if (float.IsInfinity(diameter)) return false;
+            // The middle half of the local diameter has at most a 3:1 ratio.
+            return Mathf.Max(a, b) <= 3 * Mathf.Min(a, b);
+        }
+
+        // Intersect a line in both directions. The signed parameter is in
+        // units of the direction vector, so a span ends at parameter one.
+        static bool Hits(Vector3 origin, Vector3 direction, CordGeometry geometry,
+            out float forward, out float backward)
+        {
+            forward = backward = float.PositiveInfinity;
+            int[] indices = geometry.Triangles;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                var a = geometry.Surface[indices[i]];
+                var ab = geometry.Surface[indices[i + 1]] - a;
+                var ac = geometry.Surface[indices[i + 2]] - a;
+                var normal = Vector3.Cross(direction, ac);
+                float determinant = Vector3.Dot(ab, normal);
+                if (determinant == 0) continue;
+                var offset = origin - a;
+                float u = Vector3.Dot(offset, normal) / determinant;
+                if (u < -1e-5f || u > 1.00001f) continue;
+                var second = Vector3.Cross(offset, ab);
+                float v = Vector3.Dot(direction, second) / determinant;
+                if (v < -1e-5f || u + v > 1.00001f) continue;
+                float t = Vector3.Dot(ac, second) / determinant;
+                if (t >= 0) forward = Mathf.Min(t, forward);
+                else backward = Mathf.Min(-t, backward);
+            }
+            return !float.IsInfinity(forward);
         }
     }
 }

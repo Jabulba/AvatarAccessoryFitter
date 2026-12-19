@@ -156,7 +156,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 return;
             }
             var trace = manual ? CordTrace.Interpolate(landmarks) : geometry.Sections;
-            path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), out bool conflict);
+            path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), !manual, out bool conflict);
             problem = conflict ? "Overlapping marks. Undo or move the guide to a different place along the cord."
                 : CordTrace.Check(path, geometry);
         }
