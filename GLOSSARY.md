@@ -48,6 +48,22 @@ The gap between the outside of an accessory and the **fitting surface**.
 
 The curve the **cord** takes where it hangs freely between points of support.
 
+**Original setup**
+
+The accessory as the creator had it just before the first fit, including any adjustments they had already made.
+
 **Bake**
 
-Save the adjusted shape as a fitted accessory while keeping the original available.
+Save the adjusted shape as a new **fit version** on the selected accessory while keeping its **original setup** available.
+
+**Fit version**
+
+One saved fit of a particular accessory, including the shape and the fitting choices that produced it.
+
+**Refit**
+
+Revise a **fit version** using its fitting choices and the shape from the **original setup**.
+
+**Restore original**
+
+Return a fitted accessory to its **original setup**, even after several fits.
