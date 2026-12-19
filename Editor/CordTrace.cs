@@ -286,6 +286,49 @@ namespace Jabulba.AvatarAccessoryFitter
             return path.ToArray();
         }
 
+        // Store just the two rings bracketing each mark, identified by
+        // vertex so a new pose may change the starting ring of the trace.
+        [Serializable]
+        internal struct MarkAnchor
+        {
+            [SerializeField] int a, b;
+            [SerializeField] float fraction;
+            [SerializeField] Vector3 center;
+            [SerializeField] bool onSurface;
+
+            internal MarkAnchor(Vector3 point, CordGeometry pose)
+            {
+                var sections = pose.Sections;
+                onSurface = sections.Length == 0;
+                if (onSurface)
+                {
+                    // A manually traced tube may have no measurable rings.
+                    // Follow the nearest authored vertex, retaining the offset.
+                    a = b = 0;
+                    for (int i = 1; i < pose.Surface.Length; i++)
+                        if ((point - pose.Surface[i]).sqrMagnitude < (point - pose.Surface[a]).sqrMagnitude) a = b = i;
+                    center = pose.Surface[a];
+                    fraction = 0;
+                    return;
+                }
+                Distance(point, sections, out float position, pose.OpenTube);
+                int start = (int)position;
+                fraction = position - start;
+                var first = sections[start % sections.Length];
+                var last = sections[(start + 1) % sections.Length];
+                a = Array.IndexOf(pose.SectionCentersByVertex, first);
+                b = Array.IndexOf(pose.SectionCentersByVertex, last);
+                center = Vector3.Lerp(first, last, fraction);
+            }
+
+            internal Vector3 Follow(Vector3 point, CordGeometry pose)
+            {
+                var positions = onSurface ? pose.Surface : pose.SectionCentersByVertex;
+                if (a < 0 || b < 0 || a >= positions.Length || b >= positions.Length) return point;
+                return point + (Vector3.Lerp(positions[a], positions[b], fraction) - center);
+            }
+        }
+
         static float Distance(Vector3 point, Vector3[] polyline, out float position, bool open)
         {
             float best = float.PositiveInfinity;

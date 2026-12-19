@@ -13,30 +13,59 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<string> HistoryConflicts { get; private set; } = System.Array.Empty<string>();
 
         public bool SwitchToFit(FitVersion version, bool overwriteEdits = false) =>
-            ChangeFit(version, false, overwriteEdits);
+            ChangeFit(version, SetupAction.Switch, overwriteEdits);
 
-        public bool RestoreOriginal(bool overwriteEdits = false) => ChangeFit(null, true, overwriteEdits);
+        public bool RestoreOriginal(bool overwriteEdits = false) => ChangeFit(null, SetupAction.Restore, overwriteEdits);
 
-        bool ChangeFit(FitVersion version, bool restore, bool overwriteEdits)
+        public bool Refit(FitVersion version, bool overwriteEdits = false) =>
+            ChangeFit(version, SetupAction.Refit, overwriteEdits);
+
+        enum SetupAction { Switch, Restore, Refit }
+
+        // An unbaked revision uses the original mesh with different sliders.
+        // Record the actual scene state, including any Unity bounds overrides.
+        [SerializeReference] CordSetup refitBaseline;
+        [SerializeField] List<PieceRole> missingRoles = new();
+        public IReadOnlyList<PieceRole> MissingRoles => missingRoles;
+
+        public void RemoveMissingRole(PieceRole role)
+        {
+            if (!missingRoles.Contains(role)) return;
+            BeginEdit("Remove missing " + role);
+            missingRoles.Remove(role);
+            ConfirmPath();
+        }
+
+        bool ChangeFit(FitVersion version, SetupAction action, bool overwriteEdits)
         {
             HistoryProblem = null;
             HistoryConflicts = System.Array.Empty<string>();
             var saved = SelectedHistory;
-            if (!saved || (!restore && (version == null || !saved.versions.Contains(version))))
+            if (!saved || (action != SetupAction.Restore && (version == null || !saved.versions.Contains(version))))
                 return Reject("Choose a retained fit on this necklace.");
             var renderer = Resolve<Renderer>(saved.rendererId);
             var root = Resolve<GameObject>(saved.rootId);
             if (!renderer || root != necklace || !root || !renderer.transform.IsChildOf(root.transform))
                 return Reject("Select the original necklace root and check that its cord is still present.");
-            var setup = restore ? saved.original : version.Setup;
-            if (!setup.Mesh) return Reject(restore ? "The original mesh is missing." : "This fit's mesh is missing.");
+            if (version != null && !version.Mesh) return Reject("This fit's mesh is missing.");
+            if (action != SetupAction.Switch && !saved.original.Mesh) return Reject("The original mesh is missing.");
+            var setup = action switch
+            {
+                SetupAction.Switch => version.Setup,
+                SetupAction.Refit => saved.original.WithAdjustments(version.Setup),
+                _ => saved.original
+            };
             Component owner = renderer is SkinnedMeshRenderer ? renderer : renderer.GetComponent<MeshFilter>();
             if (!owner) return Reject("The cord mesh component is missing.");
 
             bool Reparented(Transform node, string parentId) => parentId != null && ParentId(node) != parentId;
             if (Reparented(root.transform, setup.RootParentId) || Reparented(renderer.transform, setup.CordParentId))
                 return Reject("Return the necklace and cord to their saved parents before restoring their local positions.");
-            var parts = saved.RigidParts(setup).ToArray();
+            // Earlier versions may have used parts that no longer exist.
+            // A refit can recover the other choices and flag missing roles
+            // from the chosen version once the original cord is restored.
+            var parts = saved.RigidParts(setup)
+                .Where(item => action != SetupAction.Refit || item.part?.Transform).ToArray();
             foreach (var (label, part) in parts)
             {
                 if (part == null || !part.Transform || !part.Transform.IsChildOf(root.transform))
@@ -48,7 +77,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var targets = new HashSet<Component> { owner, root.transform, renderer.transform };
             foreach (var item in parts) targets.Add(item.part.Transform);
             var assigned = SharedMesh(renderer);
-            var current = !assigned ? null : assigned == saved.original.Mesh ? saved.original :
+            var current = !assigned ? null : assigned == saved.original.Mesh ? refitBaseline ?? saved.original :
                 saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
             var conflicts = new List<string>();
             if (current == null) conflicts.Add(assigned ? "cord mesh" : "cord (missing mesh, placement cannot be verified)");
@@ -80,7 +109,7 @@ namespace Jabulba.AvatarAccessoryFitter
             HistoryConflicts = conflicts;
             if (conflicts.Count > 0 && !overwriteEdits)
                 return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
-            ApplySetup(renderer, owner, setup, version, parts.Select(item => item.part).ToArray(), targets);
+            ApplySetup(renderer, owner, setup, version, action, parts.Select(item => item.part).ToArray(), targets);
             return true;
         }
 
@@ -99,10 +128,15 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version,
-            Placement[] parts, HashSet<Component> targets)
+            SetupAction operation, Placement[] parts, HashSet<Component> targets)
         {
             var root = necklace.transform;
-            string action = version == null ? "Restore original necklace" : "Switch necklace fit";
+            string action = operation switch
+            {
+                SetupAction.Restore => "Restore original necklace",
+                SetupAction.Refit => "Refit necklace",
+                _ => "Switch necklace fit"
+            };
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             Undo.RegisterCompleteObjectUndo(this, action);
@@ -123,8 +157,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 Place(root, setup.RootPosition, setup.RootRotation, setup.RootScale);
                 Place(renderer.transform, setup.LocalPosition, setup.LocalRotation, setup.LocalScale);
                 foreach (var part in parts) Place(part.Transform, part.LocalPosition, part.LocalRotation, part.LocalScale);
-                if (targets.Contains(owner))
+                // Replaying overrides alone would inherit a replacement
+                // source or slider default from an edited prefab.
+                bool overrideDefaults = operation == SetupAction.Refit && !targets.Contains(owner) &&
+                    (SharedMesh(renderer) != setup.Mesh || owner is SkinnedMeshRenderer skin &&
+                        setup.BlendShapeWeights.Where((weight, i) => skin.GetBlendShapeWeight(i) != weight).Any());
+                if (targets.Contains(owner) || overrideDefaults)
                 {
+                    if (overrideDefaults) Undo.RecordObject(owner, action);
                     if (owner is SkinnedMeshRenderer skinned)
                     {
                         skinned.sharedMesh = setup.Mesh;
@@ -133,11 +173,14 @@ namespace Jabulba.AvatarAccessoryFitter
                             skinned.SetBlendShapeWeight(i, setup.BlendShapeWeights[i]);
                     }
                     else ((MeshFilter)owner).sharedMesh = setup.Mesh;
+                    if (overrideDefaults) PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 }
 
                 DiscoverPieces();
-                if (version != null) LoadChoices(version);
+                if (version != null) LoadChoices(version, operation == SetupAction.Refit);
                 Undo.FlushUndoRecordObjects();
+                if (operation == SetupAction.Refit)
+                    refitBaseline = new CordSetup(necklace, renderer, owner, external: parts.Select(part => part.Transform));
                 Undo.CollapseUndoOperations(group);
             }
             catch
@@ -200,7 +243,7 @@ namespace Jabulba.AvatarAccessoryFitter
             PrefabUtility.SetPropertyModifications(root, changes.ToArray());
         }
 
-        void LoadChoices(FitVersion version)
+        void LoadChoices(FitVersion version, bool refit)
         {
             requestedClearanceMm = version.requestedClearanceMm;
             overrideClaspClearance = version.overrideClaspClearance;
@@ -218,12 +261,17 @@ namespace Jabulba.AvatarAccessoryFitter
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 
             // Island sizes and display order can change with the sliders.
+            var unmatched = version.pieces.ToList();
             foreach (var piece in pieces)
             {
                 string id = Id(piece.Renderer);
                 var match = version.pieces.FirstOrDefault(p => p.rendererId == id && p.firstIndex == piece.SourceIndices[0]);
                 piece.Role = match?.role ?? PieceRole.Unknown;
+                unmatched.Remove(match);
             }
+            if (refit)
+                missingRoles.AddRange(unmatched.Select(p => p.role)
+                    .Where(role => role == PieceRole.Pendant || role == PieceRole.Clasp).Distinct());
             int index = pieces.FindIndex(p => p.Role == PieceRole.Cord);
             if (index < 0) return;
             if (index != tracedPiece) TracePiece(index);
@@ -233,6 +281,13 @@ namespace Jabulba.AvatarAccessoryFitter
             landmarks = version.landmarks.ToArray();
             marked = Enumerable.Repeat(true, landmarks.Length).ToArray();
             guides = version.guides.ToList();
+            if (version.anchors?.Length == landmarks.Length + guides.Count)
+            {
+                for (int i = 0; i < landmarks.Length; i++)
+                    landmarks[i] = version.anchors[i].Follow(landmarks[i], geometry);
+                for (int i = 0; i < guides.Count; i++)
+                    guides[i] = version.anchors[landmarks.Length + i].Follow(guides[i], geometry);
+            }
             ValidateRoles();
             UpdatePath();
             ConfirmPath();
@@ -247,15 +302,19 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool RestoreOriginal(bool overwriteEdits = false) =>
             FinishHistoryAction(fitter.RestoreOriginal(overwriteEdits));
 
+        public bool Refit(FitVersion version, bool overwriteEdits = false) =>
+            FinishHistoryAction(fitter.Refit(version, overwriteEdits));
+
         bool FinishHistoryAction(bool changed)
         {
             if (changed) Select(fitter.Necklace);
             return changed;
         }
 
-        void ChooseSetup(FitVersion version)
+        void ChooseSetup(FitVersion version, bool refit = false)
         {
-            bool Apply(bool overwrite) => version == null ? RestoreOriginal(overwrite) : SwitchToFit(version, overwrite);
+            bool Apply(bool overwrite) => version == null ? RestoreOriginal(overwrite) :
+                refit ? Refit(version, overwrite) : SwitchToFit(version, overwrite);
             if (Apply(false) || fitter.HistoryConflicts.Count == 0) return;
             if (EditorUtility.DisplayDialog("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
                 Apply(true);
@@ -274,7 +333,11 @@ namespace Jabulba.AvatarAccessoryFitter
                     using (new EditorGUI.DisabledScope(true))
                         EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
                     using (new EditorGUI.DisabledScope(!version.Mesh))
+                    {
                         if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) ChooseSetup(version);
+                        if (GUILayout.Button(new GUIContent("Refit", "Use this fit’s choices and the original shape.")))
+                            ChooseSetup(version, refit: true);
+                    }
                 }
                 foreach (string failure in version.Failures)
                     EditorGUILayout.HelpBox("Accepted failure · " + failure, MessageType.Warning);

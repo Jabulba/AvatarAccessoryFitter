@@ -35,6 +35,8 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 RefreshCord();
                 if (!cord || !geometry.Mesh) return "Select a necklace with one continuous tube.";
+                if (missingRoles.Count != 0)
+                    return "Saved " + string.Join(", ", missingRoles) + " missing. Replace or remove the missing role before fitting.";
                 if (RoleProblem() is string issue) return issue;
                 var barrel = InspectionBarrel();
                 if (barrel != null)

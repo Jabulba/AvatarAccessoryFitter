@@ -114,6 +114,19 @@ namespace Jabulba.AvatarAccessoryFitter
             ActiveParts().Select(pair => pair.part).FirstOrDefault(p => p.TransformId == id) ??
             candidates?.FirstOrDefault(p => p.TransformId == id);
 
+        // Keep the pre-fit mesh, bounds and placements. Sliders (including
+        // any prefab overrides) belong to the chosen version.
+        internal CordSetup WithAdjustments(CordSetup version)
+        {
+            var copy = (CordSetup)MemberwiseClone();
+            copy.blendShapeWeights = version.blendShapeWeights;
+            bool Slider(SetupOverride change) => change.targetId == meshOwnerId &&
+                change.Path.StartsWith("m_BlendShapeWeights.");
+            copy.overrides = overrides.Where(change => !Slider(change))
+                .Concat(version.overrides.Where(Slider)).ToArray();
+            return copy;
+        }
+
         // Histories from plain-cord bakes may predate a renderer, or have
         // no placement records at all. Preserve its pose before its first
         // rigid bake, without replacing any previously captured choices.
@@ -221,6 +234,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal double measuredClearanceMm;
         [SerializeField] internal bool manual;
         [SerializeField] internal Vector3[] landmarks, guides;
+        [SerializeField] internal CordTrace.MarkAnchor[] anchors;
         [SerializeField] internal PieceAssignment[] pieces;
         [SerializeField] internal ClaspPathChoice claspPath;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
@@ -339,6 +353,7 @@ namespace Jabulba.AvatarAccessoryFitter
             manual = manual,
             landmarks = landmarks.ToArray(),
             guides = guides.ToArray(),
+            anchors = landmarks.Concat(guides).Select(mark => new CordTrace.MarkAnchor(mark, geometry)).ToArray(),
             pieces = pieces.Select(p => new PieceAssignment(p)).ToArray(),
             claspPath = claspPath,
             surfaces = surfaceChoices.Select(choice => new SavedSurface

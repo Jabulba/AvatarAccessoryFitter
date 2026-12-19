@@ -27,6 +27,22 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 GUI.backgroundColor = previous;
             }
+            for (int i = fitter.MissingRoles.Count - 1; i >= 0; i--)
+            {
+                var missing = fitter.MissingRoles[i];
+                using var row = new EditorGUILayout.HorizontalScope();
+                if (GUILayout.Button("Use selected piece as " + missing))
+                {
+                    fitter.AssignRole(missing);
+                    fitter.RemoveMissingRole(missing);
+                    Refresh();
+                }
+                if (GUILayout.Button("Remove missing " + missing))
+                {
+                    fitter.RemoveMissingRole(missing);
+                    Refresh();
+                }
+            }
             var selected = pieces[fitter.SelectedPiece];
             var role = (PieceRole)EditorGUILayout.EnumPopup("Selected role", selected.Role);
             if (role != selected.Role)

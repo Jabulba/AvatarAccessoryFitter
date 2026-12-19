@@ -20,6 +20,359 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         bool keepSceneForRestart;
 
+        [Test]
+        public void MissingOriginalBlocksRefitButTheRetainedOutputCanStillBeSelected()
+        {
+            var fit = Bake();
+            Assert.That(fit, Is.Not.Null, Fitter.LastBakeError);
+            Fitter.SetFrontDrop(12);
+            var later = Bake();
+            Assert.That(later, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(source)), Is.True);
+            Assert.That(window.Refit(fit), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("original mesh"));
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(later.Mesh));
+            Assert.That(window.SwitchToFit(fit), Is.True, Fitter.HistoryProblem);
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(fit.Mesh));
+        }
+
+        [Test]
+        public void RefitRecoversTheInheritedMeshAndSlidersAfterThePrefabChanges()
+        {
+            var template = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
+            var mesh = Object.Instantiate(source);
+            mesh.AddBlendShapeFrame("Height", 100, Enumerable.Repeat(.01f * Vector3.up, mesh.vertexCount).ToArray(), null, null);
+            AssetDatabase.CreateAsset(mesh, folder + "/Initial.asset");
+            template.sharedMesh = mesh;
+            template.SetBlendShapeWeight(0, 40);
+            var path = folder + "/Cord.prefab";
+            var model = PrefabUtility.SaveAsPrefabAsset(template.gameObject, path);
+            Object.DestroyImmediate(template.gameObject);
+            var cord = ((GameObject)PrefabUtility.InstantiatePrefab(model)).GetComponent<SkinnedMeshRenderer>();
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(cord.gameObject);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var initial = WorldPose(cord);
+            var saved = Bake();
+            Assert.That(saved, Is.Not.Null, Fitter.LastBakeError);
+            var replacement = Object.Instantiate(mesh);
+            AssetDatabase.CreateAsset(replacement, folder + "/Replacement.asset");
+            using (var edit = new PrefabUtility.EditPrefabContentsScope(path))
+            {
+                var revised = edit.prefabContentsRoot.GetComponent<SkinnedMeshRenderer>();
+                revised.sharedMesh = replacement;
+                revised.SetBlendShapeWeight(0, 70);
+            }
+            Assert.That(window.Refit(saved, overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(cord.sharedMesh, Is.EqualTo(mesh));
+            Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(40));
+            CheckPose(cord, initial);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(model.GetComponent<SkinnedMeshRenderer>().sharedMesh, Is.EqualTo(replacement));
+        }
+
+        [Test]
+        public void RefitLetsTheCreatorDropAMissingPendantAndKeepsOtherChoices()
+        {
+            var plain = Bake();
+            Assert.That(plain, Is.Not.Null, Fitter.LastBakeError);
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pendant.name = "Pendant";
+            pendant.transform.SetParent(first.transform, false);
+            pendant.transform.position = Fitter.Landmark(CordLandmark.Front).Value;
+            pendant.transform.localScale = Vector3.one * .006f;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetDrapeWidth(8);
+            var ornamented = Bake();
+            Assert.That(ornamented, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(ornamented.Roles, Has.Some.EqualTo(PieceRole.Pendant));
+            Object.DestroyImmediate(pendant);
+            Assert.That(window.Refit(plain), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            Assert.That(window.Refit(ornamented), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.PathProblem, Does.Contain("Pendant").And.Contain("missing"));
+            Assert.That(Fitter.DrapeWidthMm, Is.EqualTo(8));
+            Assert.That(Fitter.PreviewEditedFit(), Is.Null);
+            ExpectNoOverride();
+            Fitter.RemoveMissingRole(PieceRole.Pendant);
+            Assert.That(Fitter.PreviewEditedFit(), Is.Not.Null, Fitter.PathProblem);
+            var revision = Bake();
+            Assert.That(revision, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(revision.DrapeWidthMm, Is.EqualTo(8));
+            Assert.That(revision.Roles, Has.None.EqualTo(PieceRole.Pendant));
+        }
+
+        [TestCase(96)]
+        [TestCase(640)]
+        public void RefitFollowsSavedMarksWhenTheBonePoseChangesBeforeReopening(int rings)
+        {
+            var cord = new GameObject("Posed cord").AddComponent<SkinnedMeshRenderer>();
+            var bone = new GameObject("Bone").transform;
+            bone.SetParent(cord.transform, false);
+            var mesh = CordPathTests.PlainLoop(rings);
+            mesh.bindposes = new[] { Matrix4x4.identity };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+            AssetDatabase.CreateAsset(mesh, folder + "/Posed.asset");
+            cord.sharedMesh = mesh;
+            cord.bones = new[] { bone };
+            cord.rootBone = cord.transform;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(cord.gameObject);
+            Fitter.AddFittingSurface(support);
+            Fitter.ClearPath();
+            Fitter.Mark(CordLandmark.Front, Vector3.forward * .08f);
+            Fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
+            Fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
+            Fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
+            var guide = new Vector3(1, 0, 1).normalized * .08f;
+            Fitter.AddGuide(guide);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            bone.localPosition = .008f * Vector3.up;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var rootId = GlobalObjectId.GetGlobalObjectIdSlow(cord.gameObject);
+            var path = scene.path;
+            Object.DestroyImmediate(window);
+            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            EditorSceneManager.CloseScene(scene, true);
+            foreach (var history in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(history));
+            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select((GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(rootId));
+            Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            CheckPosition(Fitter.Landmark(CordLandmark.Front).Value, new Vector3(0, .008f, .08f));
+            bone = ((SkinnedMeshRenderer)Fitter.CordRenderer).bones[0];
+            bone.localPosition += Vector3.left * .004f;
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            CheckPosition(Fitter.Landmark(CordLandmark.RightShoulder).Value, new Vector3(.076f, .008f, 0));
+            var revision = Bake();
+            Assert.That(revision, Is.Not.Null, Fitter.LastBakeError);
+            CheckPosition(revision.Guides.Single(), guide + bone.localPosition);
+        }
+
+        [Test]
+        public void StartingAnotherRefitDistinguishesRestoredSlidersFromLaterHandEdits()
+        {
+            BakeBothVersions("PC");
+            var cord = Fitter.Necklace.GetComponentInChildren<SkinnedMeshRenderer>();
+            var one = Fitter.FitVersions[0];
+            var two = Fitter.FitVersions[1];
+            Assert.That(window.Refit(two), Is.True, Fitter.HistoryProblem);
+            Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(75));
+            Assert.That(window.Refit(one), Is.True, Fitter.HistoryProblem);
+            Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(65));
+            Assert.That(window.Refit(two), Is.True, Fitter.HistoryProblem);
+            cord.SetBlendShapeWeight(0, 65);
+            Assert.That(window.Refit(one), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("adjustment"));
+        }
+
+        [Test]
+        public void RefitRestoresTheFailedCorrectionButLeavesApprovalWithItsVersion()
+        {
+            Fitter.SetLiftSpan(CordLandmark.LeftShoulder, LiftSpan.Narrow);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 30);
+            var accepted = window.BakeAnyway(review => review.Failures.Any(f => f.Contains("doubles back")));
+            Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(accepted.MeshGuid);
+            var failures = accepted.Failures.ToArray();
+            Assert.That(failures, Has.Some.Contains("doubles back"));
+            Fitter.ResetShoulderLift(CordLandmark.LeftShoulder);
+            Assert.That(window.Refit(accepted), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.ShoulderLiftMm(CordLandmark.LeftShoulder), Is.EqualTo(30));
+            Assert.That(Bake(), Is.Null);
+            bool prompted = false;
+            Assert.That(window.BakeAnyway(review =>
+            {
+                prompted = true;
+                Assert.That(review.Failures, Is.EqualTo(failures));
+                return false;
+            }), Is.Null);
+            Assert.That(prompted, Is.True);
+            Fitter.ResetShoulderLift(CordLandmark.LeftShoulder);
+            var repaired = Bake();
+            Assert.That(repaired, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(repaired.Failures, Is.Empty);
+            Assert.That(Fitter.FitVersions[0].Failures, Is.EqualTo(failures));
+            Assert.That(accepted.Mesh, Is.Not.EqualTo(repaired.Mesh));
+        }
+
+        [Test]
+        public void ReopenedRefitKeepsTheBodyAndNeedsEachLostShirtChoiceRepairedOrRemoved()
+        {
+            GameObject Shirt(string name, params float[] heights)
+            {
+                var garment = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+                var patches = new Mesh
+                {
+                    vertices = heights.SelectMany(y => new[]
+                    {
+                        new Vector3(0, y, 0), new Vector3(0, y, .1f), new Vector3(.1f, y, 0)
+                    }).ToArray(),
+                    triangles = Enumerable.Range(0, heights.Length * 3).ToArray()
+                };
+                AssetDatabase.CreateAsset(patches, folder + "/Patches-" + name + ".asset");
+                garment.GetComponent<MeshFilter>().sharedMesh = patches;
+                return garment;
+            }
+
+            support.name = "Body";
+            var shirt = Shirt("Shirt", -.4f, -.3f, -.2f, -.1f);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Fitter.UseOnlySurfacePiece(0, 0);
+            Fitter.AddFittingSurface(shirt);
+            for (int i = 1; i <= 3; i++) window.SetSurfacePieceIncluded(1, i, false);
+            Fitter.SetFrontDrop(6);
+            Fitter.SetShoulderLift(CordLandmark.RightShoulder, .3f);
+            Fitter.SetDrapeWidth(8);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            var id = GlobalObjectId.GetGlobalObjectIdSlow(first);
+            var path = scene.path;
+            Object.DestroyImmediate(shirt);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Object.DestroyImmediate(window);
+            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            EditorSceneManager.CloseScene(scene, true);
+            foreach (var history in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(history));
+            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            UnityEngine.SceneManagement.SceneManager.SetActiveScene(scene);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            first = (GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id);
+            window.Select(first);
+            Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
+            var missing = Fitter.CaptureFittingSurface().Selections;
+            Assert.That(missing[1].Label, Is.EqualTo("Shirt"));
+            Assert.That(missing[1].Problem, Does.Contain("missing"));
+            Assert.That(missing[1].Unresolved, Has.Count.EqualTo(3));
+            Assert.That(Fitter.PreviewEditedFit(), Is.Null);
+            Assert.That(Bake(), Is.Null);
+            ExpectNoOverride();
+
+            var replacement = Shirt("Replacement", -.1f, -.4f, -.3f, -.3f);
+            replacement.transform.localScale = Vector3.zero;
+            window.ReplaceFittingSurface(1, replacement);
+            var unusable = Fitter.CaptureFittingSurface().Selections[1].Unresolved;
+            Assert.That(unusable, Has.Count.EqualTo(3));
+            Assert.That(unusable, Has.All.Contains("unusable"));
+            Assert.That(Bake(), Is.Null);
+            ExpectNoOverride();
+            replacement.transform.localScale = Vector3.one;
+            var changed = Fitter.CaptureFittingSurface().Selections[1];
+            Assert.That(changed.Unresolved, Has.Count.EqualTo(2));
+            Assert.That(changed.Unresolved[0], Does.Contain("Exclude").And.Contain("ambiguous"));
+            Assert.That(changed.Unresolved[1], Does.Contain("Exclude").And.Contain("missing"));
+            Assert.That(changed.Pieces[0].Included, Is.False);
+            Assert.That(Bake(), Is.Null);
+            ExpectNoOverride();
+            Fitter.RepairSurfacePiece(1, 0, 2);
+            Assert.That(Fitter.PreviewEditedFit(), Is.Null);
+            Fitter.RemoveUnresolvedSurfacePiece(1, 0);
+            var repaired = Fitter.CaptureFittingSurface().Selections;
+            Assert.That(repaired[0].Source.name, Is.EqualTo("Body"));
+            Assert.That(repaired[0].Pieces.Single().Included, Is.True);
+            Assert.That(repaired[1].Pieces.Select(p => p.Included), Is.EqualTo(new[] { false, true, false, true }));
+            Assert.That(Fitter.FrontDropMm, Is.EqualTo(6));
+            Assert.That(Fitter.DrapeWidthMm, Is.EqualTo(8));
+            Assert.That(Fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3f));
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var revision = Bake();
+            Assert.That(revision, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(window.Refit(revision), Is.True, Fitter.HistoryProblem);
+            Assert.That(Fitter.CaptureFittingSurface().Selections[1].Pieces.Select(p => p.Included),
+                Is.EqualTo(new[] { false, true, false, true }));
+        }
+
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void ValidRefitUpdatesTheCordForSliderChangesWithoutRepeatingConfirmation(string model)
+        {
+            BakeBothVersions(model);
+            var cord = Fitter.Necklace.GetComponentInChildren<SkinnedMeshRenderer>();
+            Assert.That(window.Refit(Fitter.FitVersions[0]), Is.True, Fitter.HistoryProblem);
+            var guide = Fitter.CordPath[Fitter.CordPath.Count / 2 - 1];
+            var handPicked = Fitter.CordPath[Fitter.CordPath.Count / 4 - 1];
+            Fitter.AddGuide(guide);
+            Fitter.Mark(CordLandmark.RightShoulder, handPicked);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var markedFit = Bake();
+            Assert.That(markedFit, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(window.Refit(markedFit), Is.True, Fitter.HistoryProblem);
+            CheckPosition(Fitter.Landmark(CordLandmark.RightShoulder).Value, handPicked);
+            var before = Fitter.Landmark(CordLandmark.Back).Value;
+            int rise = cord.sharedMesh.GetBlendShapeIndex("Rise");
+            cord.SetBlendShapeWeight(rise, cord.GetBlendShapeWeight(rise) + 10);
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            CheckPosition(Fitter.Landmark(CordLandmark.Back).Value, before + cord.transform.TransformVector(.003f * Vector3.up));
+            var shoulder = Fitter.Landmark(CordLandmark.RightShoulder).Value;
+            Assert.That(shoulder.z, Is.EqualTo(handPicked.z).Within(.0001f));
+            Assert.That(Fitter.PreviewEditedFit(), Is.Not.Null);
+            var updated = Bake();
+            Assert.That(updated, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(updated.Guides.Count, Is.EqualTo(1));
+            Assert.That(cord.transform.TransformPoint(updated.Guides[0]).y, Is.GreaterThan(guide.y + .002f));
+            Assert.That(Fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3f));
+        }
+
+        [TestCase("PC")]
+        [TestCase("Mobile")]
+        public void RefitProtectsHandEditsAndStartsEachRevisionFromTheAdjustedOriginal(string model)
+        {
+            var saved = BakeBothVersions(model);
+            var root = Fitter.Necklace;
+            var cord = root.GetComponentInChildren<SkinnedMeshRenderer>();
+            var pivot = root.GetComponentInChildren<MeshFilter>().transform;
+            var pendant = pivot.parent;
+            var one = Fitter.FitVersions[0];
+            var two = Fitter.FitVersions[1];
+            pendant.position += .008f * Vector3.right;
+            cord.sortingOrder = 42;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(pendant);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(cord);
+            var moved = pendant.position;
+            var changes = Overrides(root);
+
+            Assert.That(window.Refit(one), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("Pendant position"));
+            Assert.That(cord.sharedMesh, Is.EqualTo(two.Mesh));
+            Assert.That(pendant.position, Is.EqualTo(moved));
+            Assert.That(Overrides(root), Is.EquivalentTo(changes));
+            Assert.That(Fitter.FrontDropMm, Is.EqualTo(18));
+            Assert.That(window.Refit(one, overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(AssetDatabase.GetAssetPath(cord.sharedMesh), Is.EqualTo(saved.modelPath));
+            CheckPose(cord, saved.original);
+            CheckPosition(pendant.position, saved.pendant);
+            CheckPosition(pivot.position, saved.pivot);
+            Assert.That(cord.sortingOrder, Is.EqualTo(42));
+            Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
+            Assert.That(Fitter.FrontDropMm, Is.EqualTo(12));
+            Assert.That(Fitter.HorizontalShiftMm, Is.EqualTo(2));
+            Assert.That(Fitter.LockHorizontalPosition, Is.False);
+            Assert.That(Fitter.DrapeWidthMm, Is.EqualTo(8));
+            Assert.That(Fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3f));
+            var revised = Bake();
+            Assert.That(revised, Is.Not.Null, Fitter.LastBakeError);
+            CheckPose(cord, saved.first);
+            CheckParts(saved, model, cord, pivot, new Vector3(.002f, -.012f, 0), 2, -.5f, 1.5f);
+            foreach (var fit in new[] { two, revised, two })
+            {
+                Assert.That(window.Refit(fit), Is.True, Fitter.HistoryProblem);
+                Assert.That(cord.sharedMesh, Is.EqualTo(Fitter.OriginalSetup.Mesh));
+                Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(fit.Setup.BlendShapeWeights[0]));
+                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                CheckPose(cord, fit == two ? saved.second : saved.first);
+                CheckPosition(pivot.position, saved.pivot + (fit == two ? -.018f * Vector3.up : new Vector3(.002f, -.012f, 0)));
+            }
+            Assert.That(Fitter.FitVersions.Select(v => v.MeshGuid).Distinct().Count(), Is.EqualTo(6));
+            Assert.That(Fitter.FitVersions.All(v => v.Mesh), Is.True);
+            Assert.That(one.FrontDropMm, Is.EqualTo(12));
+            Assert.That(two.FrontDropMm, Is.EqualTo(18));
+        }
+
         [TestCase("PC")]
         [TestCase("Mobile")]
         public void GankyilHistorySurvivesSourceReimportAndProtectsLaterHandEdits(string model)
@@ -120,8 +473,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Undo.PerformRedo();
             CheckPose(cord, saved.original);
             Assert.That(Overrides(root), Is.EquivalentTo(expectedOverrides));
-            Assert.That(window.SwitchToFit(one), Is.True, Fitter.HistoryProblem);
+            Assert.That(window.Refit(one), Is.True, Fitter.HistoryProblem);
+            CheckPose(cord, saved.original);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            CheckPose(cord, saved.first);
             Assert.That(Fitter.FitVersions.Count, Is.EqualTo(3));
             Assert.That(one.Mesh && two.Mesh, Is.True);
             Assert.That(one.FrontDropMm, Is.EqualTo(12));

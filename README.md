@@ -114,6 +114,8 @@ Keep the `Assets/AvatarAccessoryFitter/Editor` folder with the project. It store
 
 Select the same necklace in its saved scene. Under **Retained fits**, choose **Switch to fit** to apply that version’s mesh, placement, blend shapes and fitting choices. Open the preview to check the selected surfaces and clearances in the current pose. A missing mesh stays listed and cannot be selected.
 
+Choose **Refit** next to a version to start a revision. The original mesh and pendant placement return with that version’s sliders, roles, path marks, surfaces, clearance requests, drop, horizontal lock and corrections. Check the preview in the current pose. For a replaced shirt, assign its replacement in **Fitting surface**, then repair or remove each unresolved inclusion or exclusion. The other choices stay in place. Bake to create a separate version. Each version keeps its own warnings.
+
 **Restore Original** returns the necklace to its setup before the first bake, including its original mesh, adjustments, placement and prefab overrides. Later edits to unrelated properties remain in place. If a placement, scale, slider or explicit prefab override has changed, review the affected properties. A missing or unfamiliar mesh also requires confirmation. **Cancel** keeps your edits. **Proceed** restores the saved overrides and keeps inherited fields linked to the current prefab. If a part has changed parents, put it back under its saved parent first so the local coordinates apply correctly. Undo or redo the change in one step. Both actions keep the retained fits and generated files.
 
 ### Manage generated meshes
