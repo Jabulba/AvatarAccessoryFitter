@@ -651,8 +651,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Vector3.Distance(fit.Path[0], fit.Path[^1]), Is.EqualTo(.020884f).Within(.0001f));
         }
 
-        [Test]
-        public void ASplitClaspCarriesEachRealRimWithItAndLeavesTheGapOpen()
+        // The wall is at -65 mm. The two rim centers start at -79.31559 mm,
+        // while the barrel is centered at -80 mm. Its 5 mm deep face extends
+        // 1.81559 mm past the rims toward the neck. A 3 mm deep barrel leaves
+        // the 1.08 mm tube radius in control. Both parts request a 1 mm gap.
+        [TestCase(.005f, -.06781559f)]
+        [TestCase(.003f, -.06708f)]
+        public void ASplitClaspCarriesEachRealRimWithItAndLeavesTheGapOpen(float depth, float rimZ)
         {
             var full = tube.triangles;
             tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
@@ -660,7 +665,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             clasp.name = "Clasp";
             clasp.transform.SetParent(loop.transform, false);
             clasp.transform.localPosition = Vector3.back * .08f;
-            clasp.transform.localScale = new Vector3(.024f, .005f, .005f);
+            clasp.transform.localScale = new Vector3(.024f, .005f, depth);
             AddNeckAndShoulders(.05f);
             fitter.SelectNecklace(loop);
             fitter.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
@@ -671,8 +676,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var preview = fitter.PreviewAutomaticFit();
             Assert.That(preview, Is.Not.Null, fitter.AutomaticFitProblem);
             Assert.That(preview.Path.Count, Is.EqualTo(open.Count));
-            Assert.That(preview.Path[0].z, Is.EqualTo(-.06708f).Within(.0001f));
-            Assert.That(preview.Path[^1].z, Is.EqualTo(-.06708f).Within(.0001f));
+            Assert.That(preview.Path[0].z, Is.EqualTo(rimZ).Within(.0001f));
+            Assert.That(preview.Path[^1].z, Is.EqualTo(rimZ).Within(.0001f));
             Assert.That(preview.Path[open.Count / 2].z, Is.EqualTo(.11708f).Within(.0001f));
             Assert.That(preview.Triangles.Select(i => preview.SourceIndices[i]), Is.EqualTo(tube.triangles));
             var move = preview.Clasp.Displacement;
@@ -696,10 +701,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var adjacent = tilted.Path[1] - tilted.Path[^2];
             Assert.That(Vector3.Angle(adjacent, Vector3.right), Is.GreaterThan(.1f));
             Assert.That(Vector3.Angle(through, adjacent), Is.LessThan(.1f));
-            // The rear wall is at -65 mm. With a 1.08 mm tube radius
-            // and a 1 mm request, the midpoint belongs at -67.08 mm.
             var origin = (open[0] + open[^1]) * .5f;
-            var destination = Vector3.back * .06708f;
+            var destination = Vector3.forward * rimZ;
             var turn = Quaternion.FromToRotation(Vector3.right, adjacent);
             Vector3 Intended(Vector3 point) => destination + turn * (point - origin);
             var barrelSource = clasp.GetComponent<MeshFilter>().sharedMesh.vertices;
@@ -716,6 +719,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 foreach (int i in vertices)
                     Assert.That(Vector3.Distance(tilted.Vertices[i], Intended(source[tilted.SourceIndices[i]])),
                         Is.LessThanOrEqualTo(.0001f));
+            }
+            foreach (var fit in new[] { preview, tilted })
+            {
+                double gapMm = (-.065 - fit.Clasp.Vertices.Max(p => p.z)) * 1000;
+                Assert.That(gapMm, Is.GreaterThanOrEqualTo(1));
+                Assert.That(fit.Clasp.Clearance.MeasuredMm, Is.EqualTo(gapMm).Within(.00001));
+                Assert.That(fit.SectionClearance(0).Passes, Is.True);
+                Assert.That(fit.SectionClearance(open.Count - 1).Passes, Is.True);
             }
             Assert.That(fitter.CordPath, Is.EqualTo(open));
             Assert.That(fitter.PathConfirmed, Is.True);
