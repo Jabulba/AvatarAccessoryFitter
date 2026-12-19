@@ -48,7 +48,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!renderer || root != necklace || !root || !renderer.transform.IsChildOf(root.transform))
                 return Reject("Select the original necklace root and check that its cord is still present.");
             if (version != null && !version.Mesh) return Reject("This fit's mesh is missing.");
-            if (!saved.original.Mesh) return Reject("The original mesh is missing.");
+            if (action != SetupAction.Switch && !saved.original.Mesh) return Reject("The original mesh is missing.");
             var setup = action switch
             {
                 SetupAction.Switch => version.Setup,

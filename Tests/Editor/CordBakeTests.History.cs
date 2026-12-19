@@ -21,6 +21,22 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         bool keepSceneForRestart;
 
         [Test]
+        public void MissingOriginalBlocksRefitButTheRetainedOutputCanStillBeSelected()
+        {
+            var fit = Bake();
+            Assert.That(fit, Is.Not.Null, Fitter.LastBakeError);
+            Fitter.SetFrontDrop(12);
+            var later = Bake();
+            Assert.That(later, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(source)), Is.True);
+            Assert.That(window.Refit(fit), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("original mesh"));
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(later.Mesh));
+            Assert.That(window.SwitchToFit(fit), Is.True, Fitter.HistoryProblem);
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(fit.Mesh));
+        }
+
+        [Test]
         public void RefitRecoversTheInheritedMeshAndSlidersAfterThePrefabChanges()
         {
             var template = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
@@ -233,18 +249,25 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(missing[1].Problem, Does.Contain("missing"));
             Assert.That(missing[1].Unresolved, Has.Count.EqualTo(3));
             Assert.That(Fitter.PreviewEditedFit(), Is.Null);
+            Assert.That(Bake(), Is.Null);
+            ExpectNoOverride();
 
             var replacement = Shirt("Replacement", -.1f, -.4f, -.3f, -.3f);
             replacement.transform.localScale = Vector3.zero;
             window.ReplaceFittingSurface(1, replacement);
-            Assert.That(Fitter.CaptureFittingSurface().Selections[1].Unresolved, Has.All.Contains("unusable"));
+            var unusable = Fitter.CaptureFittingSurface().Selections[1].Unresolved;
+            Assert.That(unusable, Has.Count.EqualTo(3));
+            Assert.That(unusable, Has.All.Contains("unusable"));
             Assert.That(Bake(), Is.Null);
+            ExpectNoOverride();
             replacement.transform.localScale = Vector3.one;
             var changed = Fitter.CaptureFittingSurface().Selections[1];
             Assert.That(changed.Unresolved, Has.Count.EqualTo(2));
             Assert.That(changed.Unresolved[0], Does.Contain("Exclude").And.Contain("ambiguous"));
             Assert.That(changed.Unresolved[1], Does.Contain("Exclude").And.Contain("missing"));
             Assert.That(changed.Pieces[0].Included, Is.False);
+            Assert.That(Bake(), Is.Null);
+            ExpectNoOverride();
             Fitter.RepairSurfacePiece(1, 0, 2);
             Assert.That(Fitter.PreviewEditedFit(), Is.Null);
             Fitter.RemoveUnresolvedSurfacePiece(1, 0);
