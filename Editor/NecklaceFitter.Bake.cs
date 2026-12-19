@@ -302,13 +302,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (GUILayout.Button("Bake")) Bake();
             if (fitter.LastBakeError != null && issue == null)
                 EditorGUILayout.HelpBox(fitter.LastBakeError, MessageType.Error);
-            int number = 0;
-            foreach (var version in fitter.FitVersions)
-            {
-                using (new EditorGUI.DisabledScope(true))
-                    EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm",
-                        version.Mesh, typeof(Mesh), false);
-            }
         }
     }
 }

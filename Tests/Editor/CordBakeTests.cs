@@ -38,6 +38,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [SetUp]
         public void SetUp()
         {
+            keepSceneForRestart = false;
             previous = SceneManager.GetActiveScene();
             if (previous.path == "" && !Application.isBatchMode) Assert.Ignore("Save your scene before running bake tests.");
             scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,
@@ -83,6 +84,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             if (previous.isLoaded) SceneManager.SetActiveScene(previous);
             else EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             EditorSceneManager.CloseScene(scene, true);
+            if (keepSceneForRestart) return;
             foreach (var path in FixtureHistories().ToArray()) AssetDatabase.DeleteAsset(path);
             foreach (var id in generatedIds)
             {

@@ -102,6 +102,8 @@ The optional Gankyil tests use the split model imports at `Assets/AAFTestFixture
 
 To verify the stock swing with the VRChat SDK, also import the shipped Pro and Mobile split packages at their original paths in the test project. The pendant tests check the prefab PhysBone settings and the fitted geometry at rest and at both 12° limits. With just the FBX fixtures they exercise an equivalent pivot hierarchy without the SDK.
 
+To verify a full restart in a disposable project, run the two **GankyilHistorySurvivesSourceReimportAndProtectsLaterHandEdits** cases with `AAF_HISTORY_RESTART=save`. Close Unity, then run them in the same project with `AAF_HISTORY_RESTART=reopen`. The first pass deliberately retains the test scenes and generated assets. Without this variable the tests close and reopen the scene and unload the history within a single session.
+
 For a manual repair check, try a loop with a 4 mm rise halfway between the front and right shoulder. Clear the path and mark the four level landmarks. The resulting proposal should miss the rise by 4 mm, appear red and prevent confirmation. Add a guide at the top of the rise. Inspect the corrected span and verify that Undo restores the flat proposal and Redo restores the rise. Check the back and the closing span as well.
 
 For a manual clearance check, preview a loop over a sloped support with a finite rim and a free span. Enter **−0.5 mm**, then Undo and check the signed diagnostics and Scene colors. Move **Inspect section** from the rim to the free span and check that the Scene circle follows the cut. Compare the green slope and rim in the magnifier with the Scene mesh, then click **Show minimum** and check that the circle returns to the overall minimum.

@@ -33,6 +33,10 @@ namespace Jabulba.AvatarAccessoryFitter
             Component owner = renderer is SkinnedMeshRenderer ? renderer : renderer.GetComponent<MeshFilter>();
             if (!owner) return Reject("The cord mesh component is missing.");
 
+            foreach (var (label, part) in RigidParts(setup))
+                if (!part.Transform || !part.Transform.IsChildOf(root.transform))
+                    return Reject(label + " is missing or no longer belongs to this necklace.");
+
             var assigned = SharedMesh(renderer);
             var current = assigned == saved.original.Mesh ? saved.original :
                 saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
@@ -43,6 +47,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
                 if (root.transform != renderer.transform)
                     CheckTransform(conflicts, "Necklace", root.transform, current.RootPosition, current.RootRotation, current.RootScale);
+                foreach (var (label, part) in RigidParts(current))
+                {
+                    var target = part.Transform;
+                    if (target) CheckTransform(conflicts, label, target, part.LocalPosition, part.LocalRotation, part.LocalScale);
+                }
                 if (assigned && renderer is SkinnedMeshRenderer skin)
                 {
                     for (int i = 0; i < current.BlendShapeWeights.Count; i++)
@@ -64,6 +73,13 @@ namespace Jabulba.AvatarAccessoryFitter
             return false;
         }
 
+        static IEnumerable<(string label, Placement part)> RigidParts(CordSetup setup)
+        {
+            if (setup.Pendant != null) yield return ("Pendant", setup.Pendant);
+            if (setup.Pivot != null) yield return ("Swing pivot", setup.Pivot);
+            if (setup.Clasp != null) yield return ("Clasp", setup.Clasp);
+        }
+
         static void CheckTransform(List<string> conflicts, string label, Transform t, Vector3 position,
             Quaternion rotation, Vector3 scale)
         {
@@ -82,16 +98,26 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 var targets = new HashSet<Component> { owner, root, renderer.transform };
+                var parts = RigidParts(setup).Select(item => item.part).ToArray();
+                foreach (var part in parts) targets.Add(part.Transform);
                 foreach (var target in targets) RestoreInheritance(setup, target);
                 Undo.RecordObjects(targets.ToArray(), action);
                 root.SetLocalPositionAndRotation(setup.RootPosition, setup.RootRotation);
                 root.localScale = setup.RootScale;
                 renderer.transform.SetLocalPositionAndRotation(setup.LocalPosition, setup.LocalRotation);
                 renderer.transform.localScale = setup.LocalScale;
+                foreach (var part in parts)
+                {
+                    var target = part.Transform;
+                    target.SetLocalPositionAndRotation(part.LocalPosition, part.LocalRotation);
+                    target.localScale = part.LocalScale;
+                }
                 if (owner is SkinnedMeshRenderer skinned)
                 {
-                    skinned.sharedMesh = setup.Mesh;
-                    skinned.localBounds = setup.LocalBounds;
+                    if (skinned.sharedMesh != setup.Mesh) skinned.sharedMesh = setup.Mesh;
+                    if (!PrefabUtility.GetCorrespondingObjectFromSource(skinned) ||
+                        setup.MeshOwnerOverrides.Any(path => path.StartsWith("m_AABB.") || path == "m_DirtyAABB"))
+                        skinned.localBounds = setup.LocalBounds;
                     for (int i = 0; i < setup.BlendShapeWeights.Count; i++)
                         skinned.SetBlendShapeWeight(i, setup.BlendShapeWeights[i]);
                 }
@@ -203,7 +229,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 using var row = new EditorGUILayout.HorizontalScope();
                 using (new EditorGUI.DisabledScope(true))
-                    EditorGUILayout.ObjectField($"Fit {++number}", version.Mesh, typeof(Mesh), false);
+                    EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
                 if (GUILayout.Button("Switch to fit")) ChooseSetup(version);
             }
             if (GUILayout.Button("Restore Original")) ChooseSetup(null);
