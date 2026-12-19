@@ -40,7 +40,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 RefreshCord();
                 if (!cord || !geometry.Mesh) return "Select a necklace with one continuous tube.";
                 if (RoleProblem() is string issue) return issue;
-
                 return string.IsNullOrEmpty(problem) ? null : problem;
             }
         }

@@ -178,12 +178,12 @@ namespace Jabulba.AvatarAccessoryFitter
                 .OrderByDescending(p => p.Size)
                 .ToList();
             if (pieces.Count == 0) return;
-            int first = pieces.FindIndex(p => p.Role != PieceRole.Pendant);
+            int first = pieces.FindIndex(p => p.Role == PieceRole.Unknown);
             TracePiece(first < 0 ? 0 : first);
             for (int i = tracedPiece + 1; i < pieces.Count && !geometry.Tube; i++)
             {
                 var other = pieces[i];
-                if (other.Role != PieceRole.Pendant && CordTrace.Analyze(SharedMesh(other.Renderer), other).Tube)
+                if (other.Role == PieceRole.Unknown && CordTrace.Analyze(SharedMesh(other.Renderer), other).Tube)
                     TracePiece(i);
             }
             selectedPiece = tracedPiece;

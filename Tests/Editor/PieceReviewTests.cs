@@ -32,6 +32,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             return root.GetComponentInChildren<SkinnedMeshRenderer>();
         }
 
+        [Test]
+        public void AuthoringGroupsKeepTheSwingAssemblyTogetherAndNamedIgnoredGeometryApart()
+        {
+            Load("Mobile");
+            var swing = root.GetComponentInChildren<MeshFilter>().transform;
+            var pendant = new GameObject("Pendant").transform;
+            pendant.SetParent(root.transform, false);
+            swing.SetParent(pendant);
+            swing.name = "Swing";
+            var other = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            other.name = "Ignore";
+            other.transform.SetParent(root.transform, false);
+            other.transform.localScale = Vector3.one * .002f;
+            fitter.SelectNecklace(root);
+            Assert.That(fitter.Pieces.Select(p => p.Role), Is.EquivalentTo(new[]
+                { PieceRole.Cord, PieceRole.Clasp, PieceRole.Pendant, PieceRole.Ignore }));
+            Assert.That(fitter.Pieces.Select(p => p.Color).Distinct().Count(), Is.EqualTo(4));
+            Assert.That(fitter.Pieces.Single(p => p.Role == PieceRole.Pendant).Renderer.transform, Is.SameAs(swing));
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
         [TestCase("PC")]
         [TestCase("Mobile")]
         public void ReviewingNewSliderValuesKeepsAssignedRolesAndUsesTheNewTube(string model)

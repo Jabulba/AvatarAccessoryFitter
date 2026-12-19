@@ -6,18 +6,31 @@ Review the path through a necklace cord in the **Unity 6000.0 Editor**. This pac
 
 In **Window → Package Manager**, choose **Install package from disk** and select this repository’s `package.json`. In the Hierarchy, select the necklace root or the object with the cord renderer. Open **Tools → Avatar Accessory Fitter → Necklace**. The **Necklace** field switches the working selection and starts a new draft. A counterpart is optional.
 
+## Review the pieces
+
+Select the necklace root to include the pendant and its hanging loop. Click a colored piece or its label in the Scene view, or use the numbered list in the fitter. Use **Selected role** to change one piece. The selected piece has brighter lines and a pointer beside its name. Red lines and an exclamation mark identify pieces needing attention.
+
+- **Cord** (cyan) is the single flexible strand.
+- **Clasp** (orange) marks a rigid fastener, including a barrel in the cord mesh.
+- **Pendant** (violet) includes all islands of the Pendant renderer or its Swing child.
+- **Ignore** (gray) leaves unrelated geometry alone.
+
+Inspect the proposed roles before confirming. Pieces named Clasp or Ignore receive those roles initially. Other unidentified details need a choice. Assigning a second Cord, Clasp or Pendant blocks confirmation. Undo and Redo work on role assignments. Changing the role of a detail keeps the current path. Choosing a different strand as the only Cord traces that strand instead. If a fastener is welded into the cord, separate it in a mesh editor first.
+
 ## Review the cord
 
-1. Look for the cyan outline and yellow centerline in the Scene view. Check the labeled front, back and shoulders. A red path needs correction.
+1. Look for the cyan tube and yellow centerline in the Scene view. Check the labeled front, back and shoulders. A red path needs correction.
 2. To replace an incorrect or missing proposal, choose **Clear path and mark from scratch**. Mark the front, both shoulders and back. Click near the tube in the Scene view, adjust the handle to the center, then choose **Place point**. You can also enter the world position in meters.
 3. Choose **Add guide** between landmarks to correct a section that leaves the tube. Undo and Redo apply to each placed point. A dense mesh may lack a proposed centerline. In that case the click selects a surface vertex, so check the depth of each mark from another angle.
 4. Choose **Confirm path** after inspecting the whole loop. An incomplete, branched or mismatched path prevents confirmation. Any new path edit requires another confirmation.
 
-The initial path review supports a single closed tube. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
+Review one closed loop or a tube with two open rims. Both rim centers must lie inside the same Clasp or Pendant. Follow the path from one end to the other without drawing a span through empty space. It detects transverse rings from triangle edges, welding coincident positions for inspection. Manual tracing interpolates between landmarks and guides. Inspect unusual cross-sections carefully. The fitter checks the path against the local thickness of the tube. Replacing or editing the source geometry starts a new review. Closing the window discards the draft.
 
 ## Editor tests
 
 In a disposable test project with Unity Test Framework installed, include `com.jabulba.avatar-accessory-fitter` in the `testables` array in `Packages/manifest.json`. Run the EditMode tests in **Window → General → Test Runner** with each of Windows, Android and iOS selected as the active build target.
+
+The optional Gankyil tests use the split model imports at `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`. Check both shapes with Read/Write disabled. Select the barrel, assign Cord, then correct it to Clasp. Inspect the continuous tube under the barrel, the ornament and the bail. Undo and redo the correction and verify that the path stays put.
 
 For a manual repair check, try a loop with a 4 mm rise halfway between the front and right shoulder. Clear the path and mark the four level landmarks. The resulting proposal should miss the rise by 4 mm, appear red and prevent confirmation. Add a guide at the top of the rise. Inspect the corrected span and verify that Undo restores the flat proposal and Redo restores the rise. Check the back and the closing span as well.
 
