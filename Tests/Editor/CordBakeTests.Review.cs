@@ -8,6 +8,40 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 {
     public sealed partial class CordBakeTests
     {
+        [Test]
+        public void FrontDropOffersOnlyPlacementsThatKeepTheClaspRigid()
+        {
+            ShearingClasp();
+            Fitter.SetFrontDrop(0);
+            window.SetAutomaticFitVisible(true);
+            window.RequestFrontDrop(22);
+            Assert.That(Fitter.FrontDropMm, Is.Zero);
+            Assert.That(window.PlacementExplanation, Does.Contain("nonuniform"));
+            Assert.That(window.ProposedPlacement, Is.Not.Null);
+            window.AcceptPlacement();
+            Assert.That(Fitter.FrontDropMm, Is.InRange(0f, 21.999f));
+            Assert.That(Fitter.BakeProblem, Is.Null);
+        }
+
+        [Test]
+        public void AContinuousTubeMustPassThroughTheClasp()
+        {
+            var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            clasp.name = "Clasp";
+            clasp.transform.SetParent(first.transform, false);
+            clasp.transform.localScale = Vector3.one * .006f;
+            clasp.transform.position = Fitter.Landmark(CordLandmark.Back).Value + Vector3.up * .015f;
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Fitter.OpenCord, Is.False);
+            Assert.That(Bake(), Is.Null);
+            var accepted = window.BakeAnyway(review => review.Failures.Any(f => f.Contains("detached")));
+            Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(accepted.MeshGuid);
+            Assert.That(accepted.FailedChecks.Any(c => c.Part == "Clasp" && c.Check == "attachment"), Is.True);
+        }
+
         void ExpectNoOverride()
         {
             bool prompted = false;

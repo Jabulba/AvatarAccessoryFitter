@@ -103,13 +103,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 CheckRigidShape(name, part, points, review);
                 review.CheckClearance(name, surface.Measure(points, part.Triangles, part.Clearance.RequestedMm, out _));
                 bool pendant = part == preview.Pendant;
-                if (pendant || path.OpenCord && !path.EndsAtPendant)
-                {
-                    var role = pendant ? PieceRole.Pendant : PieceRole.Clasp;
-                    var assembly = pieces.Where(piece => piece.Role == role).Select(piece => piece.Posed(local)).ToArray();
-                    CheckConnection(path, name, part, points, assembly, node.localToWorldMatrix,
-                        pendant && preview.SwingPivot ? Node(preview.SwingPivot).localToWorldMatrix : null, review);
-                }
+
+                var role = pendant ? PieceRole.Pendant : PieceRole.Clasp;
+                var assembly = pieces.Where(piece => piece.Role == role).Select(piece => piece.Posed(local)).ToArray();
+                CheckConnection(path, name, part, points, assembly, node.localToWorldMatrix,
+                    pendant && preview.SwingPivot ? Node(preview.SwingPivot).localToWorldMatrix : null, review);
             }
         }
 
@@ -118,6 +116,14 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             bool twoEnds = path.OpenCord && (name == "Pendant" ? path.EndsAtPendant : !path.EndsAtPendant);
             var axis = twoEnds ? (path.Path[^1] - path.Path[0]).normalized : path.Right;
+            var anchor = path.Front;
+            if (name == "Clasp" && !twoEnds)
+            {
+                var center = placement.MultiplyPoint3x4(assembly[0].Bounds.center);
+                var (a, b, t) = BarrelLocation(center, path.Path.ToArray(), !path.OpenCord);
+                anchor = Vector3.Lerp(path.Path[a], path.Path[b], t);
+                axis = (path.Path[b] - path.Path[a]).normalized;
+            }
             bool Connected(Matrix4x4 undoSwing)
             {
                 var local = placement.inverse * undoSwing;
@@ -138,7 +144,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     }
                     return false;
                 }
-                return twoEnds ? Seated(path.Path[0]) && Seated(path.Path[^1]) : Seated(path.Front);
+                return twoEnds ? Seated(path.Path[0]) && Seated(path.Path[^1]) : Seated(anchor);
             }
 
             bool attached = Connected(Matrix4x4.identity);
@@ -147,7 +153,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!attached)
             {
                 var target = twoEnds ? $"cord ends at {Where(path.Path[0])} and {Where(path.Path[^1])}" :
-                    $"front at {Where(path.Front)}";
+                    name == "Clasp" ? $"tube at {Where(anchor)}" : $"front at {Where(anchor)}";
                 review.Fail(name, "attachment", $"{location} misses the attachment to the {target}. The part may hang detached. Align the connector with the cord or correct the path marks.");
             }
             if (pivot is not Matrix4x4 swing) return;

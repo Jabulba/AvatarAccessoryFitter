@@ -9,9 +9,12 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         internal readonly float DropMm, ShiftMm;
         internal readonly CordFitPreview Fit;
+        readonly NecklaceFitter fitter;
+        BakeReview candidate;
 
         internal FrontPlacement(NecklaceFitter fitter, CordFitPreview baseline, float dropMm, float shiftMm)
         {
+            this.fitter = fitter;
             DropMm = dropMm;
             ShiftMm = shiftMm;
             Fit = baseline.ProjectFront(fitter, dropMm, shiftMm).WithCorrections(fitter, fitter.Corrections);
@@ -26,7 +29,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (!Fit.Clearance.Passes) return "Cord " + Fit.Clearance.Label;
                 foreach (var issue in Fit.PathFindings)
                     if (issue.IsFailure) return issue.Explanation;
-                return null;
+                // A clear ideal path may still distort a rigid part or lose
+                // its connection when expressed by the actual mesh and TRS.
+                return (candidate ??= fitter.ReviewFit(Fit)).Problem;
             }
         }
 
