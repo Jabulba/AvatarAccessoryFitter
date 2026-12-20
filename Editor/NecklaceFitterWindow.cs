@@ -117,6 +117,19 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             EditorGUILayout.LabelField("Cord path", EditorStyles.boldLabel);
             GUILayout.Label(fitter.CordRenderer.name, EditorStyles.miniLabel);
+            bool detected = fitter.HasDetectedCord;
+            if (detected)
+            {
+                bool follow = fitter.FollowDetectedCord;
+                if (EditorGUILayout.ToggleLeft(new GUIContent("Follow detected cord",
+                    "Use the detected centerline between marks. Turn off to draw the curve from marks and guides alone."), follow) != follow)
+                {
+                    fitter.SetFollowDetectedCord(!follow);
+                    Refresh();
+                }
+                if (!fitter.FollowDetectedCord)
+                    EditorGUILayout.HelpBox("Using marks and guides alone. Enable Follow detected cord to keep your points and follow the tube between them.", MessageType.Info);
+            }
             foreach (CordLandmark landmark in Enum.GetValues(typeof(CordLandmark)))
             {
                 Vector3? point = fitter.Landmark(landmark);
@@ -139,7 +152,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (GUILayout.Button("Cancel")) { placement = Placement.None; Refresh(); }
             }
-            if (GUILayout.Button("Clear path and mark from scratch"))
+            if (detected && GUILayout.Button(new GUIContent("Restore suggested path",
+                "Replace all marks and guides with the original suggestion for this cord.")))
+            {
+                placement = Placement.None;
+                fitter.RestoreSuggestedPath();
+                Refresh();
+            }
+            if (GUILayout.Button("Clear marks and guides"))
             {
                 placement = Placement.None;
                 fitter.ClearPath();
@@ -189,6 +209,19 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (fitter.Landmark(landmark) is Vector3 point)
                         Handles.Label(point, ObjectNames.NicifyVariableName(landmark.ToString()));
                 foreach (var guide in fitter.GuidePoints) Handles.Label(guide, "Guide");
+                if (fitter.PathProblemPoint is Vector3 spot)
+                {
+                    var camera = view.camera.transform;
+                    float radius = HandleUtility.GetHandleSize(spot) * .09f;
+                    var depth = Handles.zTest;
+                    try
+                    {
+                        Handles.zTest = CompareFunction.Always;
+                        Handles.DrawWireDisc(spot, camera.forward, radius, 3);
+                        Handles.Label(spot + camera.up * radius * 2, "Check path here", EditorStyles.whiteBoldLabel);
+                    }
+                    finally { Handles.zTest = depth; }
+                }
             }
 
             if (placement == Placement.None) return;

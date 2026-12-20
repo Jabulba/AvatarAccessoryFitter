@@ -489,6 +489,28 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void RestoreSuggestedPathRemovesBadGuidesAndUndoRecoversTheProblemSpot()
+        {
+            fitter.SelectNecklace(loop);
+            var original = fitter.CordPath.ToArray();
+            fitter.Mark(CordLandmark.Front, original[1]);
+            fitter.AddGuide(original[5] + Vector3.up * .005f);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            var spot = fitter.PathProblemPoint;
+            Assert.That(spot, Is.Not.Null);
+            Assert.That(Vector3.Distance(spot.Value, original[5]), Is.LessThan(.015f));
+
+            fitter.RestoreSuggestedPath();
+            Assert.That(fitter.CordPath, Is.EqualTo(original));
+            Assert.That(fitter.PathConfirmed, Is.False);
+            Assert.That(fitter.PathProblemPoint, Is.Null);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Undo.PerformUndo();
+            Assert.That(fitter.PathProblemPoint, Is.EqualTo(spot));
+            Assert.That(fitter.ConfirmPath(), Is.False);
+        }
+
+        [Test]
         public void AGuideRepairsTheMarkedPathAndUndoRecoversTheDisagreement()
         {
             var vertices = mesh.vertices;
@@ -528,6 +550,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
                 fitter.SelectNecklace(loop);
                 fitter.ClearPath();
+                fitter.SetFollowDetectedCord(false);
                 Vector3 center = loop.transform.position;
                 fitter.Mark(CordLandmark.Front, center + .08f * Vector3.forward);
                 fitter.Mark(CordLandmark.RightShoulder, center + .08f * Vector3.right);
@@ -539,6 +562,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(fitter.PathProblem, Does.Contain("guide"));
                 // The four-mark proposal misses the 4 mm rise. The path must
                 // visibly follow that rise after adding a guide and after Redo.
+                CheckPreview(0);
+                Assert.That(fitter.PathProblemPoint, Is.Not.Null);
+                fitter.SetFollowDetectedCord(true);
+                Assert.That(fitter.PathProblem, Is.Null);
+                Assert.That(fitter.PathProblemPoint, Is.Null);
+                CheckPreview(.004f);
+                Undo.PerformUndo();
+                Assert.That(fitter.PathProblemPoint, Is.Not.Null);
                 CheckPreview(0);
                 var guide = center + .08f * (Vector3.forward + Vector3.right).normalized + .004f * Vector3.up;
                 fitter.AddGuide(guide);
@@ -572,6 +603,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.PathConfirmed, Is.False);
             Assert.That(fitter.CordPath, Is.Empty);
             Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.HasDetectedCord, Is.False);
+            fitter.SetFollowDetectedCord(true);
+            Assert.That(fitter.FollowDetectedCord, Is.False);
             Vector3 center = loop.transform.position;
             fitter.Mark(CordLandmark.Front, center + .08f * Vector3.forward);
             fitter.Mark(CordLandmark.Back, center + .08f * Vector3.back);
@@ -841,6 +875,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             fitter.SelectNecklace(loop);
             fitter.ClearPath();
+            fitter.SetFollowDetectedCord(false);
             Vector3 front = loop.transform.position + .08f * Vector3.forward;
             const float radius = .00015f;
             fitter.Mark(CordLandmark.Front, front + radius * Vector3.forward);
@@ -917,6 +952,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             loop.GetComponent<MeshFilter>().sharedMesh = mesh;
             fitter.SelectNecklace(loop);
             fitter.ClearPath();
+            fitter.SetFollowDetectedCord(false);
             MarkCircle(.08f);
             var path = fitter.CordPath;
             Assert.That(path[0].y, Is.EqualTo(loop.transform.position.y).Within(.00001f));

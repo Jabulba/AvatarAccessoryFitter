@@ -363,9 +363,10 @@ namespace Jabulba.AvatarAccessoryFitter
             return Math.Abs(angle) > 2 * Math.PI;
         }
 
-        internal static string Check(Vector3[] path, CordGeometry geometry)
+        internal static string Check(Vector3[] path, CordGeometry geometry, out Vector3 problemPoint)
         {
-            const string repair = "Path leaves the cord. Move the mark or add a guide on the tube.";
+            problemPoint = path[0];
+            const string repair = "Path leaves the cord. Move the mark or add a guide at the highlighted spot.";
             if (!geometry.OpenTube && !Inside(path[0], geometry.Surface, geometry.Triangles)) return repair;
             // A continuous path starting inside stays there if no span
             // crosses a triangle. This includes the closing span.
@@ -378,8 +379,12 @@ namespace Jabulba.AvatarAccessoryFitter
                     diameters[i] = geometry.EndDiameter;
                     break;
                 }
+                problemPoint = point;
                 if (Hits(point, next - point, geometry, out float distance, out _) && distance <= 1)
+                {
+                    problemPoint = Vector3.Lerp(point, next, distance);
                     return repair;
+                }
 
                 if (geometry.OpenTube && i == 0)
                 {
@@ -410,7 +415,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 int i = (int)t;
                 float diameter = Mathf.Lerp(diameters[i % path.Length], diameters[(i + 1) % path.Length], t - i);
                 if (gap > diameter)
+                {
+                    problemPoint = vertex;
                     return "Path misses part of the tube. Mark the whole cord once, adding a guide where needed.";
+                }
             }
             return null;
         }

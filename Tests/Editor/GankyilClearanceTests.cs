@@ -68,6 +68,22 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.SelectNecklace(necklace);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RemarkCordAfterClearingFollowsTheOriginalBends(bool guide)
+        {
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.CordPath.ToArray();
+            var marks = Enum.GetValues(typeof(CordLandmark)).Cast<CordLandmark>()
+                .ToDictionary(k => k, k => fitter.Landmark(k).Value);
+            fitter.ClearPath();
+            Assert.That(fitter.CordPath, Is.Empty);
+            foreach (var pair in marks) fitter.Mark(pair.Key, pair.Value);
+            Assert.That(fitter.PathConfirmed, Is.False);
+            if (guide) fitter.AddGuide(path[path.Length / 8]);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
         [TearDown]
         public void CleanUp()
         {

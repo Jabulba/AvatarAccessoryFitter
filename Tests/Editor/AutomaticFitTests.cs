@@ -860,6 +860,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             if (manual)
             {
                 fitter.ClearPath();
+                fitter.SetFollowDetectedCord(false);
                 fitter.Mark(CordLandmark.Front, transform.TransformPoint(.08f * Vector3.forward));
                 fitter.Mark(CordLandmark.RightShoulder, transform.TransformPoint(.08f * Vector3.right));
                 fitter.Mark(CordLandmark.Back, transform.TransformPoint(.08f * Vector3.back));

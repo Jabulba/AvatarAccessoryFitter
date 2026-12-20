@@ -19,6 +19,8 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] bool confirmed;
         [SerializeField] bool manual;
         [SerializeField] string problem;
+        [SerializeField] bool hasProblemPoint;
+        [SerializeField] Vector3 problemPoint;
 
         public GameObject Necklace => necklace;
         public Renderer CordRenderer => cord;
@@ -52,6 +54,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 return string.IsNullOrEmpty(problem) ? null : problem;
             }
         }
+        public Vector3? PathProblemPoint => PathProblem == problem && hasProblemPoint
+            ? cord.transform.TransformPoint(problemPoint) : null;
+
+        public bool HasDetectedCord
+        {
+            get { RefreshCord(); return geometry.Sections.Length > 0; }
+        }
+        public bool FollowDetectedCord => HasDetectedCord && !manual;
         public bool PathConfirmed => PathProblem == null && confirmed;
 
         internal static Mesh SharedMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skinned
@@ -91,14 +101,31 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void ClearPath()
         {
-            BeginEdit("Clear cord path");
-            ResetMarks();
+            RefreshCord();
+            BeginEdit("Clear cord marks");
+            ResetMarks(manual);
         }
 
-        void ResetMarks()
+        public void SetFollowDetectedCord(bool follow)
+        {
+            if (!HasDetectedCord || follow == !manual) return;
+            BeginEdit(follow ? "Follow detected cord" : "Interpolate cord marks");
+            manual = !follow;
+            UpdatePath();
+        }
+
+        public void RestoreSuggestedPath()
+        {
+            if (!HasDetectedCord) return;
+            BeginEdit("Restore suggested path");
+            ResetMarks();
+            SuggestMarks();
+        }
+
+        void ResetMarks(bool manualPath = true)
         {
             confirmed = false;
-            manual = true;
+            manual = manualPath;
             guides.Clear();
             marked = new bool[landmarks.Length];
             UpdatePath();
@@ -139,6 +166,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void UpdatePath()
         {
+            hasProblemPoint = false;
             path = System.Array.Empty<Vector3>();
             for (int i = 0; i < marked.Length; i++)
             {
@@ -147,12 +175,13 @@ namespace Jabulba.AvatarAccessoryFitter
                     " on the cord to complete the path.";
                 return;
             }
-            bool traced = !manual;
+            bool traced = !manual && geometry.Sections.Length > 0;
             var trace = traced ? geometry.Sections : CordTrace.Interpolate(landmarks);
             path = CordTrace.ApplyMarks(trace, landmarks.Concat(guides), traced, out bool conflict, traced && geometry.OpenTube);
-            if (manual && geometry.OpenTube) path = CordTrace.TrimToEnds(path, geometry);
+            if (!traced && geometry.OpenTube) path = CordTrace.TrimToEnds(path, geometry);
             problem = conflict ? "Overlapping marks. Undo or move the guide to a different place along the cord."
-                : CordTrace.Check(path, geometry);
+                : CordTrace.Check(path, geometry, out problemPoint);
+            hasProblemPoint = !conflict && problem != null;
         }
     }
 }
