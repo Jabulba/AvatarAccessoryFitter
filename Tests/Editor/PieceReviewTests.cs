@@ -159,88 +159,35 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         [TestCase("PC")]
         [TestCase("Mobile")]
-        public void ClaspViewsKeepBothPathsAndPreserveTheLastRoleEdit(string model)
+        public void TheCordRunsThroughItsClaspAndRoleEditsUndo(string model)
         {
             var renderer = Load(model);
             var mesh = renderer.sharedMesh;
             root.transform.SetPositionAndRotation(Vector3.one, Quaternion.Euler(15, 65, 4));
             renderer.transform.localScale = new Vector3(.84f, .91f, .76f);
             renderer.SetBlendShapeWeight(mesh.GetBlendShapeIndex("Width"), 100);
-            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            try
-            {
-                var review = window.Workflow;
-                review.SelectNecklace(root);
-                var tube = review.SelectedPiece;
-                var barrelCenter = renderer.transform.TransformPoint(new Vector3(0, .13839f, -.179f));
-                Assert.That(review.SelectPiece(new Ray(barrelCenter - renderer.transform.forward * .02f,
-                    renderer.transform.forward)), Is.True);
-                int barrel = review.SelectedPiece;
-                Assert.That(barrel, Is.Not.EqualTo(tube));
-                review.AssignRole(PieceRole.Cord);
-                review.AssignRole(PieceRole.Clasp);
-                Assert.That(window.ClaspView, Is.EqualTo((ClaspVisibility.XRay, true, false)));
+            fitter.SelectNecklace(root);
+            int tube = fitter.SelectedPiece;
+            var barrelCenter = renderer.transform.TransformPoint(new Vector3(0, .13839f, -.179f));
+            Assert.That(fitter.SelectPiece(new Ray(barrelCenter - renderer.transform.forward * .02f,
+                renderer.transform.forward)), Is.True);
+            int barrel = fitter.SelectedPiece;
+            Assert.That(barrel, Is.Not.EqualTo(tube));
+            fitter.AssignRole(PieceRole.Cord);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            fitter.AssignRole(PieceRole.Clasp);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var path = fitter.CordPath;
+            Assert.That(path.Min(p => Vector3.Distance(p, barrelCenter)), Is.LessThan(.0001f));
 
-                var originalGeometry = review.Pieces.SelectMany(p => p.Vertices.Select(p.Renderer.transform.TransformPoint)).ToArray();
-                var joined = review.PreviewClaspPath(ClaspPathChoice.Join);
-                Assert.That(joined.Points.Min(p => Vector3.Distance(p, barrelCenter)), Is.LessThan(.0001f));
-                foreach (ClaspVisibility visibility in new[] { ClaspVisibility.Solid, ClaspVisibility.XRay })
-                foreach (bool path in new[] { false, true })
-                foreach (bool explode in new[] { false, true })
-                {
-                    window.SetClaspView(visibility, path, explode);
-                    Assert.That(window.ClaspView, Is.EqualTo((visibility, path, explode)));
-                    var preview = window.InspectClasp();
-                    Assert.That(preview.Path.Points, Is.EqualTo(path ? joined.Points : System.Array.Empty<Vector3>()));
-                    Assert.That(preview.BarrelOpacity, visibility == ClaspVisibility.Solid ? Is.EqualTo(1) : Is.InRange(0.01f, 0.99f));
-                    Assert.That(preview.BarrelOffset.magnitude, explode ? Is.GreaterThan(.003f) : Is.Zero);
-                    Assert.That(preview.Barrel, Is.SameAs(review.Pieces[barrel]));
-                    Assert.That(preview.Tube, Is.SameAs(review.Pieces[tube]));
-                    Assert.That(preview.Barrel.Role, Is.EqualTo(PieceRole.Clasp));
-                    Assert.That(preview.Tube.Role, Is.EqualTo(PieceRole.Cord));
-                    Assert.That(review.SelectedPiece, Is.EqualTo(barrel));
-                    Assert.That(review.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
-                    Assert.That(preview.Join.Points, Is.EqualTo(joined.Points));
-                    Assert.That(preview.Split.Points.Count, Is.GreaterThan(2));
-                    var endX = preview.Split.Endpoints.Select(p => renderer.transform.InverseTransformPoint(p).x).OrderBy(x => x).ToArray();
-                    Assert.That(endX, Has.Length.EqualTo(2));
-                    Assert.That(endX[0], Is.EqualTo(-.00804f).Within(.00012f));
-                    Assert.That(endX[1], Is.EqualTo(.00804f).Within(.00012f));
-                    Assert.That(preview.Split.Segments.All(segment => DistanceTo(segment, barrelCenter) > .006f), Is.True);
-                    foreach (var segment in preview.Split.Segments)
-                        Assert.That(joined.Segments.Min(span => DistanceTo(span, (segment.start + segment.end) * .5f)), Is.LessThan(.0001f));
-                    Assert.That(review.Pieces.SelectMany(p => p.Vertices.Select(p.Renderer.transform.TransformPoint)),
-                        Is.EqualTo(originalGeometry));
-                }
-
-                Undo.PerformUndo();
-                Assert.That(review.Pieces[barrel].Role, Is.EqualTo(PieceRole.Cord));
-                Undo.PerformRedo();
-                Assert.That(review.Pieces[barrel].Role, Is.EqualTo(PieceRole.Clasp));
-                Assert.That(review.Pieces[tube].Role, Is.EqualTo(PieceRole.Cord));
-                review.ChooseClaspPath(ClaspPathChoice.Split);
-                Assert.That(review.ConfirmPath(), Is.False);
-                Assert.That(review.PathProblem, Does.Contain("continuous tube"));
-                Undo.PerformUndo();
-                Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
-                Assert.That(review.CordPath, Is.EqualTo(joined.Points));
-                Assert.That(review.Pieces.SelectMany(p => p.Vertices.Select(p.Renderer.transform.TransformPoint)),
-                    Is.EqualTo(originalGeometry));
-                Assert.That(renderer.sharedMesh, Is.SameAs(mesh));
-                Assert.That(EditorUtility.IsDirty(mesh), Is.False);
-            }
-            finally
-            {
-                Undo.ClearUndo(window.Workflow);
-                Object.DestroyImmediate(window);
-            }
-        }
-
-        static float DistanceTo((Vector3 start, Vector3 end) segment, Vector3 point)
-        {
-            var direction = segment.end - segment.start;
-            float position = Mathf.Clamp01(Vector3.Dot(point - segment.start, direction) / direction.sqrMagnitude);
-            return Vector3.Distance(point, segment.start + direction * position);
+            Undo.PerformUndo();
+            Assert.That(fitter.Pieces[barrel].Role, Is.EqualTo(PieceRole.Cord));
+            Undo.PerformRedo();
+            Assert.That(fitter.Pieces[barrel].Role, Is.EqualTo(PieceRole.Clasp));
+            Assert.That(fitter.Pieces[tube].Role, Is.EqualTo(PieceRole.Cord));
+            Assert.That(fitter.CordPath, Is.EqualTo(path));
+            Assert.That(renderer.sharedMesh, Is.SameAs(mesh));
+            Assert.That(EditorUtility.IsDirty(mesh), Is.False);
         }
     }
 }

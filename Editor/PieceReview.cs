@@ -51,9 +51,6 @@ namespace Jabulba.AvatarAccessoryFitter
             RefreshCord();
             if (selectedPiece < 0 || pieces[selectedPiece].Role == role) return;
             BeginEdit("Assign " + role);
-            if (pieces[selectedPiece].Role == PieceRole.Clasp && role == PieceRole.Cord)
-                roleCorrectionBarrel = selectedPiece;
-            else if (roleCorrectionBarrel == selectedPiece) roleCorrectionBarrel = -1;
             pieces[selectedPiece].Role = role;
             int single = pieces.FindIndex(p => p.Role == PieceRole.Cord);
             if (single >= 0 && single != tracedPiece && single == pieces.FindLastIndex(p => p.Role == PieceRole.Cord))
@@ -67,7 +64,6 @@ namespace Jabulba.AvatarAccessoryFitter
             var tube = pieces[index];
             cord = tube.Renderer;
             geometry = CordTrace.Analyze(SourceMesh(cord), tube);
-            claspPath = SuggestedClaspPath();
             ResetMarks();
             SuggestMarks();
         }
@@ -212,15 +208,12 @@ namespace Jabulba.AvatarAccessoryFitter
             missingRoles.Clear();
             ReadSignatures(out sourceSignature, out poseSignature);
             frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
-            horizontalUnlocked = false;
             rightShoulderLiftMm = leftShoulderLiftMm = 0;
             rightShoulderSpan = leftShoulderSpan = LiftSpan.Local;
             pieces.Clear();
             tracedPiece = selectedPiece = -1;
-            roleCorrectionBarrel = -1;
             cord = null;
             geometry = new CordGeometry();
-            claspPath = ClaspPathChoice.Join;
             ResetMarks();
             if (!necklace) return;
             pieces = necklace.GetComponentsInChildren<Renderer>(true)
@@ -246,7 +239,6 @@ namespace Jabulba.AvatarAccessoryFitter
                     geometry.Sections.Any(piece.Bounds.Contains))
                     piece.Role = PieceRole.Clasp;
             }
-            claspPath = SuggestedClaspPath();
             ValidateRoles();
         }
     }

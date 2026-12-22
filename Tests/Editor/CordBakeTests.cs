@@ -192,21 +192,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void ProjectAgainWarnsWhenASeparateClaspWouldChangeShape()
-        {
-            var clasp = ShearingClasp();
-            var before = clasp.transform.localToWorldMatrix;
-            window.SetAutomaticFitVisible(true);
-            window.ProjectAgain();
-            window.ReplaceFittingSurface(0, Object.Instantiate(support));
-            var review = window.Projection;
-            Assert.That(review.RemainingFailures, Does.Contain("Clasp").And.Contain("nonuniform"));
-            window.ApplyProjection(review);
-            Assert.That(window.ProjectionFailures, Does.Contain("Clasp").And.Contain("nonuniform"));
-            Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
-        }
-
-        [Test]
         public void ASeparateClaspThatWouldShearWarnsBeforeChangingTheInstance()
         {
             var clasp = ShearingClasp();
@@ -266,7 +251,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void PassingPreviewBecomesAStandaloneMeshOnlyOnTheChosenInstance()
         {
-            Assert.That(window.ConfirmCounterpart(second), Is.True);
             var preview = Fitter.PreviewAutomaticFit();
             Assert.That(preview.Clearance.Passes, Is.True, preview.Clearance.Label);
             var before = source.vertices;
@@ -675,7 +659,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void RestoreProtectsLaterEditsAndKeepsBothInstanceHistoriesThroughUndo()
         {
-            Assert.That(window.ConfirmCounterpart(second), Is.True);
             var filter = first.GetComponent<MeshFilter>();
             var renderer = first.GetComponent<MeshRenderer>();
             var scale = first.transform.localScale;
@@ -743,30 +726,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             ExpectNoOverride();
             Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
             Assert.That(Fitter.FitVersions, Is.Empty);
-        }
-
-        [Test]
-        public void CounterpartRemainsDiscoverableAfterEitherBake()
-        {
-            source.name = "Cord";
-            var mobile = Object.Instantiate(source);
-            mobile.name = "Cord";
-            AssetDatabase.CreateFolder(folder, "PC");
-            AssetDatabase.CreateFolder(folder, "Mobile");
-            Assert.That(AssetDatabase.MoveAsset(folder + "/Cord.asset", folder + "/PC/Cord.asset"), Is.Empty);
-            AssetDatabase.CreateAsset(mobile, folder + "/Mobile/Cord.asset");
-            second.GetComponent<MeshFilter>().sharedMesh = mobile;
-            PrefabUtility.RecordPrefabInstancePropertyModifications(second.GetComponent<MeshFilter>());
-            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
-            Assert.That(window.CounterpartSuggestion, Is.SameAs(second));
-            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
-            Assert.That(window.CounterpartSuggestion, Is.SameAs(second));
-            window.Select(second);
-            Assert.That(window.CounterpartSuggestion, Is.SameAs(first));
-            Fitter.AddFittingSurface(support);
-            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
-            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
-            Assert.That(window.CounterpartSuggestion, Is.SameAs(first));
         }
 
         [Test]

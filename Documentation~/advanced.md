@@ -42,10 +42,9 @@ The necklace is fitted to the pose the avatar is in right now, so pose it first.
 
 - **Show measurements in the Scene view** draws the fitted shape as lines and marks the closest point.
 - **Compare with automatic fit** puts your version beside the untouched one.
-- **Try other surfaces** previews the necklace on a different selection before you commit to it.
 - **Override pendant clearance** and **Override clasp clearance** give that part its own gap. Otherwise it uses **Gap to body**. A negative gap lets the part sink in by that much.
 - **Inspect section** and **Show minimum** move the magnified cut along the cord.
-- **Span** sets how much of the cord a shoulder lift affects.
+- **Left Shoulder lift** and **Right Shoulder lift** appear once you lift a shoulder. **Narrow** moves only one spot, **Local** a few centimeters around it, and **Spread** the most, for the gentlest bend.
 
 The symbols mean:
 
@@ -65,10 +64,4 @@ Every bake is kept, starting from the original necklace each time, so repeated b
 
 If you changed the necklace by hand after baking, the tool asks before replacing your edits.
 
-## Matching PC or mobile necklace
-
-This links the PC and mobile versions of the same necklace so that you can jump between them with **Switch to counterpart**. It does not copy settings. The link lasts until you close the window.
-
-## Generated meshes
-
-**Manage Generated Meshes** lists the files created by baking and where they are used. **Select for deletion** offers to delete one for good. This cannot be undone, and a necklace still using that file will lose its shape. **Restore Original** repairs it.
+Each fit is a mesh file in `Assets/AvatarAccessoryFitter`. If you delete one that a necklace is wearing, **Restore Original** repairs the necklace.

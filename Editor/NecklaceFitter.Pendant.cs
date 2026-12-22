@@ -16,22 +16,12 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] bool overridePendantClearance;
         [SerializeField] float pendantClearanceMm;
         [SerializeField] float frontDropMm, horizontalShiftMm;
-        [SerializeField] bool horizontalUnlocked;
 
-        public bool LockHorizontalPosition => !horizontalUnlocked;
         public float HorizontalShiftMm => horizontalShiftMm;
-
-        public void SetLockHorizontalPosition(bool locked)
-        {
-            if (locked == LockHorizontalPosition) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Lock horizontal position");
-            horizontalUnlocked = !locked;
-        }
 
         public void SetHorizontalShift(float millimeters)
         {
-            if (LockHorizontalPosition || !float.IsFinite(millimeters) || millimeters == horizontalShiftMm) return;
+            if (!float.IsFinite(millimeters) || millimeters == horizontalShiftMm) return;
             Undo.IncrementCurrentGroup();
             Undo.RegisterCompleteObjectUndo(this, "Move front sideways");
             horizontalShiftMm = millimeters;
@@ -51,22 +41,15 @@ namespace Jabulba.AvatarAccessoryFitter
             pendantClearanceMm = millimeters.GetValueOrDefault();
         }
 
-        /// <summary>Positive down from the original attachment or plain cord front.</summary>
+        /// <summary>Positive down from the automatic height.</summary>
         public float FrontDropMm => frontDropMm;
 
         public void SetFrontDrop(float millimeters)
         {
             if (!float.IsFinite(millimeters) || millimeters == frontDropMm) return;
-            SetFrontPlacement(millimeters, horizontalShiftMm, LockHorizontalPosition);
-        }
-
-        internal void SetFrontPlacement(float dropMm, float shiftMm, bool locked)
-        {
             Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Set front placement");
-            frontDropMm = dropMm;
-            horizontalShiftMm = shiftMm;
-            horizontalUnlocked = !locked;
+            Undo.RegisterCompleteObjectUndo(this, "Move front up or down");
+            frontDropMm = millimeters;
         }
 
         // The cord is traced on its original mesh even when a version is

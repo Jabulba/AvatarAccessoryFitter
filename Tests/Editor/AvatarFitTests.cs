@@ -272,7 +272,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.UpdateFrontDrag(-20);
             var dragged = window.FrontDragPreview.Front;
             window.EndFrontDrag();
-            Assert.That(window.RequestedPlacement, Is.Null);
             Assert.That(window.Workflow.FrontDropMm, Is.EqualTo(-20).Within(.001f));
             var fit = window.Workflow.PreviewEditedFit();
             Assert.That(fit.Clearance.Passes, Is.True, fit.Clearance.Label);

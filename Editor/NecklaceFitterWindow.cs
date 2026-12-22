@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -38,15 +39,14 @@ namespace Jabulba.AvatarAccessoryFitter
             autoRepaintOnSceneChange = true;
             if (!fitter) fitter = DraftFor(null);
             SceneView.duringSceneGui += DrawScene;
-            Undo.undoRedoPerformed += RefreshAfterUndo;
+            Undo.undoRedoPerformed += Refresh;
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
         }
 
         void OnDisable()
         {
-            if (proposedSurfaces) CancelProjection();
             SceneView.duringSceneGui -= DrawScene;
-            Undo.undoRedoPerformed -= RefreshAfterUndo;
+            Undo.undoRedoPerformed -= Refresh;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             RestoreScene();
             SceneView.RepaintAll();
@@ -55,12 +55,6 @@ namespace Jabulba.AvatarAccessoryFitter
         void OnDestroy()
         {
             DisposeDrafts();
-        }
-
-        void RefreshAfterUndo()
-        {
-            appliedFit = null;
-            Refresh();
         }
 
         void Refresh()
@@ -75,15 +69,10 @@ namespace Jabulba.AvatarAccessoryFitter
             if (root && (EditorUtility.IsPersistent(root) || !root.scene.isLoaded)) return;
             placement = Placement.None;
             picking = false;
-            if (proposedSurfaces) CancelProjection();
-            appliedFit = null;
             showAutomaticFit = false;
             fitComparisonVisible = false;
-            correctionSource = correctionProposal = null;
             EndShoulderDrag();
-            draggingFront = null;
-            FrontDragPreview = null;
-            DeclinePlacement();
+            CancelFrontDrag();
             RestoreScene();
             fitter = DraftFor(ResolveNecklace(root));
             displayedFit = bakedFit = null;
@@ -91,8 +80,7 @@ namespace Jabulba.AvatarAccessoryFitter
             expectBaked = showOriginal = panelDrag = false;
             gapDraft = null;
             nearNeck = null;
-            displayedSurfaceChoices = null;
-            ClearCounterpartPicker();
+            displayedSurface = null;
             Refresh();
         }
 
@@ -158,6 +146,15 @@ namespace Jabulba.AvatarAccessoryFitter
             SceneView.RepaintAll();
         }
 
+        static void DrawCordPath(IReadOnlyList<Vector3> path, bool open)
+        {
+            if (path.Count < 2) return;
+            Handles.DrawAAPolyLine(3, (open ? path : path.Append(path[0])).ToArray());
+            if (!open) return;
+            foreach (var end in new[] { path[0], path[^1] })
+                Handles.DotHandleCap(0, end, Quaternion.identity, HandleUtility.GetHandleSize(end) * .035f, EventType.Repaint);
+        }
+
         void DrawScene(SceneView view)
         {
             if (!fitter) return;
@@ -188,10 +185,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (Event.current.type == EventType.Repaint)
             {
                 using var drawing = new Handles.DrawingScope(fitter.PathProblem == null ? Color.yellow : Color.red);
-                var path = VisibleSceneCordPath;
-                foreach (var segment in path.Segments) Handles.DrawAAPolyLine(3, segment.start, segment.end);
-                foreach (var end in path.Endpoints)
-                    Handles.DotHandleCap(0, end, Quaternion.identity, HandleUtility.GetHandleSize(end) * .035f, EventType.Repaint);
+                DrawCordPath(fitter.CordPath, fitter.OpenCord);
                 foreach (CordLandmark landmark in Enum.GetValues(typeof(CordLandmark)))
                     if (fitter.Landmark(landmark) is Vector3 point)
                         Handles.Label(point, ObjectNames.NicifyVariableName(landmark.ToString()));

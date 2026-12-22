@@ -12,7 +12,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeField] GameObject preferredAvatar;
         [SerializeField] bool showAdvanced, showRestingOn;
-        [SerializeField] bool showPieces, showPath, showSurfaces, showChecks, showSaved, showCounterpart, showMeshes;
+        [SerializeField] bool showPieces, showPath, showSurfaces, showChecks, showSaved;
         GameObject suggestedFor;
         string pickNote;
         IReadOnlyList<GameObject> avatarChoices = System.Array.Empty<GameObject>();
@@ -104,14 +104,10 @@ namespace Jabulba.AvatarAccessoryFitter
             syncedAt = EditorApplication.timeSinceStartup;
             if (draggingFront != null) return;
             ContinueSetup();
-            var surface = SurfaceWorkflow.CaptureFittingSurface();
-            displayedSurfaceChoices = surface.Selections;
-            displayedSurface = surface;
-            hasSurface = surface.HasUsableSurface;
-            if (!proposedSurfaces && (!hasSurface || fitter.AutomaticFitProblem != null || placement != Placement.None))
+            displayedSurface = fitter.CaptureFittingSurface();
+            if (!displayedSurface.HasUsableSurface || fitter.AutomaticFitProblem != null || placement != Placement.None)
                 showAutomaticFit = false;
-            displayedFit = showAutomaticFit && !proposedSurfaces
-                ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(surface)) : null;
+            displayedFit = showAutomaticFit ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(displayedSurface)) : null;
             if (expectBaked && displayedFit != null)
             {
                 bakedFit = displayedFit;
@@ -160,17 +156,14 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (Event.current.type == EventType.Layout)
             {
-                if (stale || displayedSurfaceChoices == null) Sync();
+                if (stale || displayedSurface == null) Sync();
                 UpdateSolidPreview();
             }
             scroll = EditorGUILayout.BeginScrollView(scroll);
             using (new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(8, 8, 8, 8) }))
-            {
-                if (proposedSurfaces) DrawProjectionControls();
-                else DrawSteps();
-            }
+                DrawSteps();
             EditorGUILayout.EndScrollView();
-            if (!proposedSurfaces) DrawFooter();
+            DrawFooter();
 
             // A slider lets go of the mouse only after its own event.
             if (panelDrag && GUIUtility.hotControl == 0) EndPanelDrag();
@@ -182,26 +175,11 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!fitter.Necklace) return;
             if (NeedsHelp) DrawHelp();
             else if (AlreadyFitted) DrawAlreadyFitted();
-            else if (displayedFit != null)
-            {
-                if (CurrentRequest != null)
-                {
-                    DrawPlacementChoice();
-                    return;
-                }
-                if (VisibleCorrection != null)
-                {
-                    inspectProposal = GUILayout.Toolbar(inspectProposal ? 1 : 0, new[] { "Current gap", "Proposed gap" }) == 1;
-                    DrawClearanceReview(MagnifiedFit(displayedFit));
-                    DrawPathReview(displayedFit);
-                    return;
-                }
-                DrawAdjustments();
-            }
+            else if (displayedFit != null) DrawAdjustments();
             else if (fitter.HasFittingSurface && placement == Placement.None)
             {
                 EditorGUILayout.HelpBox("The necklace cannot rest on the chosen meshes. " +
-                    string.Join(" ", displayedSurfaceChoices.Where(choice => choice.Problem != null)
+                    string.Join(" ", SurfaceChoices.Where(choice => choice.Problem != null)
                         .Select(choice => choice.Label + ": " + choice.Problem)), MessageType.Warning);
             }
             DrawAdvanced();
@@ -254,7 +232,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawRestingOn()
         {
             if (!fitter.Avatar) return;
-            string names = string.Join(", ", displayedSurfaceChoices.Select(choice => choice.Label));
+            string names = string.Join(", ", SurfaceChoices.Select(choice => choice.Label));
             showRestingOn = EditorGUILayout.Foldout(showRestingOn, "Rests on: " + names, true);
             if (!showRestingOn) return;
             using var indent = new EditorGUI.IndentLevelScope();
@@ -276,7 +254,6 @@ namespace Jabulba.AvatarAccessoryFitter
             EditorGUILayout.LabelField("This necklace needs a hand", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(fitter.PathProblem, MessageType.Warning);
             DrawPieceControls();
-            DrawClaspInspection();
             // The path can only be judged once every piece has a role.
             if (fitter.CordRenderer && fitter.Pieces.All(piece => piece.Problem == null)) DrawPathControls();
         }
@@ -299,18 +276,12 @@ namespace Jabulba.AvatarAccessoryFitter
             using var inset = new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(12, 0, 0, 0) });
             if (!NeedsHelp)
             {
-                if (Section(ref showPieces, "Necklace pieces"))
-                {
-                    DrawPieceControls();
-                    DrawClaspInspection();
-                }
+                if (Section(ref showPieces, "Necklace pieces")) DrawPieceControls();
                 if (fitter.CordRenderer && Section(ref showPath, "Cord path")) DrawPathControls();
             }
             if (Section(ref showSurfaces, "Fitting surfaces")) DrawFittingSurfaceControls();
             if (displayedFit != null && Section(ref showChecks, "Measurements")) DrawChecks();
             if (fitter.FitVersions.Count > 0 && Section(ref showSaved, $"Saved fits ({fitter.FitVersions.Count})")) DrawHistoryControls();
-            if (Section(ref showCounterpart, "Matching PC or mobile necklace")) DrawCounterpartControls();
-            if (Section(ref showMeshes, "Generated meshes")) DrawGeneratedMeshes();
         }
 
         bool Section(ref bool open, string title)
@@ -380,18 +351,16 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void FrontRow(FrontHandle handle, string label, string tip, float sign)
         {
-            float value = sign * (draggingFront == handle ? dragTargetMm : FrontValue(handle));
+            float value = sign * LiveFrontValue(handle);
             switch (Row(label, tip, ref value, -reachMm, reachMm, 1, 0))
             {
                 case Edit.Drag:
-                    if (draggingFront != handle) StartFrontDrag(handle);
+                    if (draggingFront != handle) BeginFrontDrag(handle);
                     panelDrag = true;
                     UpdateFrontDrag(sign * value - dragStartMm);
                     break;
                 case Edit.Commit:
-                    StartFrontDrag(handle);
-                    dragTargetMm = sign * value;
-                    EndFrontDrag();
+                    CommitFront(handle, sign * value);
                     break;
             }
         }

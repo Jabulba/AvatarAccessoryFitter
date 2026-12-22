@@ -107,7 +107,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void ProjectAgainReportsAReappliedLiftSeparatelyFromTheRaisedSeamsShortfall()
+        public void ACorrectedFitMeasuresTheSurfaceThatReplacesTheOldOne()
         {
             var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             GameObject raised = null;
@@ -141,21 +141,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 raised = Object.Instantiate(fittingSurface);
                 raised.transform.position += outward * .0004f;
 
-                window.ProjectAgain();
                 window.ReplaceFittingSurface(0, raised);
-                var review = window.Projection;
-                Assert.That(review.Adjustments, Does.Contain("Right shoulder +0.3 mm"));
-                Assert.That(review.Current.Clearance.Passes, Is.True);
-                Assert.That(review.Current.Clearance.MeasuredMm, Is.EqualTo(-.5).Within(.0003));
-                Assert.That(review.Proposed.Vertices, Is.EqualTo(corrected.Vertices));
-                Assert.That(review.Proposed.Clearance.Passes, Is.False);
-                Assert.That(review.Proposed.Clearance.MeasuredMm, Is.EqualTo(-.9).Within(.0003));
-                Assert.That(review.Proposed.Clearance.ShortfallMm, Is.EqualTo(.4).Within(.0003));
-                Assert.That(review.RemainingFailures, Does.Contain("Cord").And.Contain("-0.9 mm").And.Contain("0.4 mm short"));
-                window.ApplyProjection(review);
-                Assert.That(window.ProjectionConfirmation, Does.Contain("Reapplied 1 correction")
-                    .And.Contain("Right shoulder +0.3 mm").And.Not.Contain("short"));
-                Assert.That(window.ProjectionFailures, Is.EqualTo(review.RemainingFailures));
+                var replaced = workflow.PreviewEditedFit();
+                Assert.That(replaced.Vertices, Is.EqualTo(corrected.Vertices));
+                Assert.That(replaced.Clearance.Passes, Is.False);
+                Assert.That(replaced.Clearance.MeasuredMm, Is.EqualTo(-.9).Within(.0003));
                 Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
                 Assert.That(window.VisibleSceneClearance.Value.ShortfallMm, Is.EqualTo(.4).Within(.0003));
                 AssertOriginalSetup();
@@ -168,71 +158,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void ProjectAgainCanPreviewCancelAndUndoClearingBothCorrections()
-        {
-            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            GameObject shirt = null;
-            try
-            {
-                var workflow = PreviewOverShirt(window);
-                workflow.SetFrontDrop(6);
-                const CordLandmark shoulder = CordLandmark.LeftShoulder;
-                window.CommitShoulderLift(shoulder, -.3f);
-                workflow.SetLiftSpan(shoulder, LiftSpan.Spread);
-                workflow.SetDrapeWidth(8);
-                var automatic = workflow.PreviewAutomaticFit();
-                var current = workflow.PreviewEditedFit();
-
-                shirt = Object.Instantiate(fittingSurface);
-                window.ProjectAgain();
-                window.ReplaceFittingSurface(0, shirt);
-                window.SetKeepCorrections(false);
-                var review = window.Projection;
-                Assert.That(review.PreviewLabel, Does.Contain("Clear 2 corrections"));
-                Assert.That(review.ActionLabel, Does.Contain("Clear 2 corrections"));
-                Assert.That(review.Adjustments, Does.Contain("Left shoulder -0.3 mm · Spread").And.Contain("Drape width +8 mm"));
-                Assert.That(review.Current.Vertices, Is.EqualTo(current.Vertices));
-                Assert.That(review.Proposed.Vertices, Is.EqualTo(automatic.Vertices));
-                window.CancelProjection();
-                Assert.That(window.Projection, Is.Null);
-                Assert.That(window.ProjectionConfirmation, Is.Null);
-                Assert.That(workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(fittingSurface));
-                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
-
-                window.ProjectAgain();
-                Assert.That(window.Projection.Proposed.Vertices, Is.EqualTo(current.Vertices));
-                window.ReplaceFittingSurface(0, shirt);
-                window.SetKeepCorrections(false);
-                review = window.Projection;
-                Assert.That(review.Proposed.Vertices, Is.EqualTo(automatic.Vertices));
-                window.ApplyProjection(review);
-                Assert.That(workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(shirt));
-                Assert.That(window.ProjectionConfirmation, Does.Contain("Cleared 2 corrections")
-                    .And.Contain("Left shoulder -0.3 mm · Spread").And.Contain("Drape width +8 mm"));
-                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(automatic.Vertices));
-                Assert.That(workflow.ShoulderLiftMm(shoulder), Is.Zero);
-                Assert.That(workflow.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Local));
-                Assert.That(workflow.DrapeWidthMm, Is.Zero);
-                Assert.That(workflow.FrontDropMm, Is.EqualTo(6));
-                Assert.That(workflow.LockHorizontalPosition, Is.True);
-                Undo.PerformUndo();
-                Assert.That(workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(fittingSurface));
-                Assert.That(window.ProjectionConfirmation, Is.Null);
-                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
-                Assert.That(workflow.ShoulderLiftMm(shoulder), Is.EqualTo(-.3f));
-                Assert.That(workflow.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Spread));
-                Assert.That(workflow.DrapeWidthMm, Is.EqualTo(8));
-                AssertOriginalSetup();
-            }
-            finally
-            {
-                Object.DestroyImmediate(window);
-                Object.DestroyImmediate(shirt);
-            }
-        }
-
-        [Test]
-        public void ProjectAgainKeepsEachCorrectionOnceOnTwoNewSurfaces()
+        public void CorrectionsApplyOnceOnEachNewSurface()
         {
             var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             var shirts = new List<GameObject>();
@@ -240,14 +166,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             {
                 var workflow = PreviewOverShirt(window);
                 workflow.SetFrontDrop(12);
-                workflow.SetLockHorizontalPosition(false);
                 window.CommitShoulderLift(CordLandmark.RightShoulder, .3f);
                 workflow.SetDrapeWidth(8);
 
                 // A separate unedited fit starts from the adjusted FBX each time.
                 ConfirmFit();
                 fitter.SetFrontDrop(12);
-                fitter.SetLockHorizontalPosition(false);
                 var front = fitter.Landmark(CordLandmark.Front).Value;
                 var mark = fitter.Landmark(CordLandmark.RightShoulder).Value;
                 var path = fitter.CordPath;
@@ -263,28 +187,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     var automatic = fitter.PreviewAutomaticFit();
                     Assert.That(automatic.Path[shoulder].y, Is.GreaterThan(current.Path[shoulder].y + .001f));
 
-                    window.ProjectAgain();
                     window.ReplaceFittingSurface(0, shirt);
-                    var review = window.Projection;
-                    Assert.That(review.PreviewLabel, Does.Contain("Keep 2 corrections"));
-                    Assert.That(review.ActionLabel, Does.Contain("Keep 2 corrections"));
-                    Assert.That(review.Adjustments, Does.Contain("Right shoulder +0.3 mm").And.Contain("Drape width +8 mm"));
-                    Assert.That(review.Current.Vertices, Is.EqualTo(current.Vertices));
-                    Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
-                    Assert.That(review.Proposed.LockHorizontalPosition, Is.False);
-                    Assert.That(review.Proposed.Front.y, Is.EqualTo(front.y - .012f).Within(PositionTolerance));
-                    Assert.That(review.Proposed.Path[shoulder].y, Is.EqualTo(automatic.Path[shoulder].y + .0003f).Within(PositionTolerance));
-                    var shifts = review.Proposed.Path.Zip(automatic.Path, (b, a) => b.x - a.x).ToArray();
+                    var fit = workflow.PreviewEditedFit();
+                    Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
+                    Assert.That(fit.Front.y, Is.EqualTo(front.y - .012f).Within(PositionTolerance));
+                    Assert.That(fit.Path[shoulder].y, Is.EqualTo(automatic.Path[shoulder].y + .0003f).Within(PositionTolerance));
+                    var shifts = fit.Path.Zip(automatic.Path, (b, a) => b.x - a.x).ToArray();
                     Assert.That(shifts.Max(), Is.EqualTo(.008f).Within(PositionTolerance));
                     Assert.That(shifts.Min(), Is.EqualTo(-.008f).Within(PositionTolerance));
-
-                    window.ApplyProjection(review);
-                    Assert.That(window.Projection, Is.Null);
-                    Assert.That(window.ProjectionConfirmation, Does.Contain("Reapplied 2 corrections")
-                        .And.Contain("Right shoulder +0.3 mm").And.Contain("Drape width +8 mm"));
-                    Assert.That(workflow.PreviewAutomaticFit().Vertices, Is.EqualTo(automatic.Vertices));
-                    var fit = workflow.PreviewEditedFit();
-                    Assert.That(fit.Vertices, Is.EqualTo(review.Proposed.Vertices));
                     AssertRingProfiles(fit);
                     Undo.PerformUndo();
                     Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
@@ -300,7 +210,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void PreviewSpreadsASharpLiftWithoutLosingHeightOrReplacingTheCurrentFit()
+        public void SpreadingASharpLiftKeepsItsHeight()
         {
             SetSurface(new Vector3(-1, -.5f, -1), new Vector3(-1, -.5f, 1),
                 new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1));
@@ -327,39 +237,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(HasKink(current), Is.True);
                 var gap = window.VisibleSceneClearance.Value.MeasuredMm;
 
-                window.SetFitComparisonVisible(true);
-                var proposed = window.PreviewCorrection(shoulder);
-                Assert.That(proposed.Path.Select(v => v.x), Is.EqualTo(automatic.Path.Select(v => v.x)));
-                Assert.That(proposed.Pendant.Vertices, Is.EqualTo(current.Pendant.Vertices));
-                Assert.That(proposed.Clasp.Vertices, Is.EqualTo(current.Clasp.Vertices));
-                Assert.That(proposed.Path[center], Is.EqualTo(current.Path[center]));
-                Assert.That(proposed.Path[center].y, Is.EqualTo(automatic.Path[center].y + .009f).Within(.00001));
-                Assert.That(proposed.Path[neighbor].y, Is.GreaterThan(current.Path[neighbor].y + .001f));
-                Assert.That(proposed.PathFindings.Where(f => proposed.Path[f.Section] != automatic.Path[f.Section]), Is.Empty);
-                Assert.That(proposed.PathFindings.Where(f => f.IsFailure), Is.Empty);
-                Assert.That(proposed.Clearance.Passes, Is.True);
-                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
-                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
-                window.SelectCorrectionSection(neighbor);
-                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm,
-                    Is.EqualTo(proposed.SectionClearance(neighbor).MeasuredMm).And.GreaterThan(gap + 1));
-                window.CancelCorrection();
-                Assert.That(window.VisibleCorrection, Is.Null);
-                Assert.That(window.FitComparisonVisible, Is.True);
-                Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
-                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
-
-                window.PreviewCorrection(shoulder);
-                window.AcceptCorrection();
-                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(proposed.Vertices));
+                workflow.SetLiftSpan(shoulder, LiftSpan.Spread);
+                var spread = workflow.PreviewEditedFit();
+                Assert.That(spread.Path.Select(v => v.x), Is.EqualTo(automatic.Path.Select(v => v.x)));
+                Assert.That(spread.Pendant.Vertices, Is.EqualTo(current.Pendant.Vertices));
+                Assert.That(spread.Clasp.Vertices, Is.EqualTo(current.Clasp.Vertices));
+                Assert.That(spread.Path[center], Is.EqualTo(current.Path[center]));
+                Assert.That(spread.Path[center].y, Is.EqualTo(automatic.Path[center].y + .009f).Within(.00001));
+                Assert.That(spread.Path[neighbor].y, Is.GreaterThan(current.Path[neighbor].y + .001f));
+                Assert.That(spread.PathFindings.Where(f => spread.Path[f.Section] != automatic.Path[f.Section]), Is.Empty);
+                Assert.That(spread.PathFindings.Where(f => f.IsFailure), Is.Empty);
+                Assert.That(spread.Clearance.Passes, Is.True);
                 Assert.That(HasKink(workflow.PreviewEditedFit()), Is.False);
                 Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.GreaterThan(gap + 1));
                 Undo.PerformUndo();
                 Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(current.Vertices));
                 Assert.That(HasKink(workflow.PreviewEditedFit()), Is.True);
                 Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(gap));
-                window.StepShoulderLift(shoulder, 1);
-                Assert.That(workflow.ShoulderLiftMm(shoulder), Is.EqualTo(9.1f).Within(.00001));
                 AssertOriginalSetup();
 
                 bool HasKink(CordFitPreview fit) =>
@@ -559,7 +453,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void BlockedDropNeedsAChoiceBeforeMovingTheCordPendantAndOffsetPivot()
+        public void ALoweredFrontCarriesThePendantAndItsOffsetPivotAndReportsWhatItHits()
         {
             var control = new GameObject("Pendant").transform;
             control.SetParent(necklace.transform, false);
@@ -590,26 +484,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 window.BeginFrontDrag(FrontHandle.Drop);
                 window.UpdateFrontDrag(20);
                 window.EndFrontDrag();
-                Assert.That(window.RequestedPlacement.Front.y, Is.EqualTo(before.Front.y - .020f).Within(.00001));
-                Assert.That(window.RequestedPlacement.Pendant.Clearance.Passes, Is.False);
-                Assert.That(window.PlacementExplanation, Does.Contain("Pendant"));
-                var proposal = window.ProposedPlacement;
-                Assert.That(proposal.Front.y, Is.EqualTo(before.Front.y - .011f).Within(.00001));
-                Assert.That(proposal.Front.x, Is.EqualTo(before.Front.x).Within(.00001));
-                Assert.That(proposal.Pendant.Vertices.Min(v => v.y) - shelf, Is.EqualTo(.001f).Within(.00001f));
-                Assert.That(workflow.PreviewEditedFit().Vertices, Is.EqualTo(before.Vertices));
-                window.DeclinePlacement();
-                Assert.That(window.ProposedPlacement, Is.Null);
+                var blocked = workflow.PreviewEditedFit();
+                Assert.That(blocked.Front.y, Is.EqualTo(before.Front.y - .020f).Within(.00001));
+                Assert.That(blocked.Pendant.Clearance.Passes, Is.False);
+                Undo.PerformUndo();
                 Assert.That(workflow.FrontDropMm, Is.Zero);
                 Assert.That(workflow.PreviewEditedFit().Pendant.Vertices, Is.EqualTo(before.Pendant.Vertices));
 
-                window.RequestFrontDrop(20);
-                proposal = window.ProposedPlacement;
-                window.AcceptPlacement();
+                workflow.SetFrontDrop(10.995f);
                 var accepted = workflow.PreviewEditedFit();
-                Assert.That(accepted.Vertices, Is.EqualTo(proposal.Vertices));
-                Assert.That(accepted.Pendant.Vertices, Is.EqualTo(proposal.Pendant.Vertices));
-                Assert.That(accepted.Clasp.Vertices, Is.EqualTo(proposal.Clasp.Vertices));
                 Assert.That(accepted.Clearance.Passes && accepted.Clasp.Clearance.Passes && accepted.Pendant.Clearance.Passes, Is.True);
                 void CheckShelf(IReadOnlyList<Vector3> outside, ClearanceReading reading, float request)
                 {

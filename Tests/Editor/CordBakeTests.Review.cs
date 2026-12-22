@@ -9,7 +9,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
     public sealed partial class CordBakeTests
     {
         [Test]
-        public void ProjectionKeepsTheHardStopWhenSkinningCannotGenerateAMesh()
+        public void MissingBonesStopTheBake()
         {
             var cord = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
             var mesh = Object.Instantiate(source);
@@ -22,14 +22,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.Select(cord.gameObject);
             Fitter.AddFittingSurface(support);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
-            var problem = Fitter.ReviewBake().HardStop;
-            Assert.That(problem, Does.Contain("usable mesh"));
-            window.SetAutomaticFitVisible(true);
-            window.ProjectAgain();
-            var proposal = window.Projection;
-            Assert.That(proposal.RemainingFailures, Is.EqualTo(problem));
-            window.ApplyProjection(proposal);
-            Assert.That(window.ProjectionFailures, Is.EqualTo(problem));
+            Assert.That(Fitter.ReviewBake().HardStop, Does.Contain("usable mesh"));
             ExpectNoOverride();
         }
 
@@ -91,21 +84,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Is.EqualTo(8).Within(.0001));
             Assert.That(pose.All(p => version.Setup.LocalBounds.Contains(p)), Is.True);
             Assert.That(cord.localBounds, Is.EqualTo(version.Setup.LocalBounds));
-        }
-
-        [Test]
-        public void FrontDropOffersOnlyPlacementsThatKeepTheClaspRigid()
-        {
-            ShearingClasp();
-            Fitter.SetFrontDrop(0);
-            window.SetAutomaticFitVisible(true);
-            window.RequestFrontDrop(22);
-            Assert.That(Fitter.FrontDropMm, Is.Zero);
-            Assert.That(window.PlacementExplanation, Does.Contain("nonuniform"));
-            Assert.That(window.ProposedPlacement, Is.Not.Null);
-            window.AcceptPlacement();
-            Assert.That(Fitter.FrontDropMm, Is.InRange(0f, 21.999f));
-            Assert.That(Fitter.BakeProblem, Is.Null);
         }
 
         [Test]
@@ -405,13 +383,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var snapshot = review.Failures.ToArray();
             Assert.That(review.Failures, Has.Some.Contains("swing pivot"));
             Assert.That(review.Failures, Has.None.Contains("hang detached"));
-            window.SetAutomaticFitVisible(true);
-            window.ProjectAgain();
-            var projection = window.Projection;
-            Assert.That(projection.RemainingFailures, Does.Contain("swing pivot"));
-            Assert.That(window.BakeAnyway(_ => true), Is.Null);
-            window.ApplyProjection(projection);
-            Assert.That(window.ProjectionFailures, Does.Contain("swing pivot"));
             var accepted = window.BakeAnyway(current => current.Failures.SequenceEqual(snapshot));
             Assert.That(accepted, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(accepted.MeshGuid);
@@ -498,7 +469,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void BakeAnywayRequiresANewDecisionForEveryFailingFit()
         {
-            Assert.That(window.ConfirmCounterpart(second), Is.True);
             int prompts = 0;
             foreach (var chosen in new[] { first, second })
             {

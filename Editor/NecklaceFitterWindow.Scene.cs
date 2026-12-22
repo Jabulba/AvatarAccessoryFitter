@@ -13,9 +13,8 @@ namespace Jabulba.AvatarAccessoryFitter
         NecklaceFitter.SolidPreview solid;
         CordFitPreview solidFit;
 
-        // These views compare two fits or explain a measurement, so they need the technical overlay.
-        bool ShowsMeasurements => showMeasurements || proposedSurfaces || requestedFront != null ||
-            correctionProposal != null || fitComparisonVisible;
+        // Comparing two fits or explaining a measurement needs the technical overlay.
+        bool ShowsMeasurements => showMeasurements || fitComparisonVisible;
 
         void UpdateSolidPreview()
         {
@@ -24,7 +23,7 @@ namespace Jabulba.AvatarAccessoryFitter
             UpdateTrimmed(hide && !clipping);
             CordFitPreview wanted = null;
             if (showAutomaticFit && !showOriginal && !EditorApplication.isPlayingOrWillChangePlaymode && !ShowsBakedResult)
-                wanted = requestedFront?.Fit ?? FrontDragPreview ?? (proposedSurfaces ? fitter.PreviewEditedFit() : displayedFit);
+                wanted = FrontDragPreview ?? displayedFit;
             // The copies belong to the scene that was open and can vanish with it.
             if (wanted == solidFit && (solid == null || solid.Alive)) return;
             RemoveSolidPreview();

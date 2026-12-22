@@ -42,12 +42,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             DrawRigidPart("Clasp", fit.Clasp);
             if (fit.Clasp == null && !fit.OpenCord) return;
-            var preview = FittedScenePath(fit);
             using var path = new Handles.DrawingScope(Color.yellow);
-            foreach (var segment in preview.Segments)
-                Handles.DrawLine(segment.start, segment.end);
-            foreach (var end in preview.Endpoints)
-                Handles.DotHandleCap(0, end, Quaternion.identity, HandleUtility.GetHandleSize(end) * .035f, EventType.Repaint);
+            DrawCordPath(fit.Path, fit.OpenCord);
         }
 
         internal static void DrawRigidPart(string label, RigidFitPreview part)

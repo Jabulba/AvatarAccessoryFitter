@@ -551,7 +551,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
             fitter.Mark(CordLandmark.Back, Vector3.back * .08f);
             fitter.AddFittingSurface(body);
-            Assert.That(fitter.ClaspPath, Is.EqualTo(ClaspPathChoice.Join));
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var original = fitter.CordPath;
             var fit = fitter.PreviewAutomaticFit();
@@ -747,7 +746,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.AddFittingSurface(body);
             var preview = fitter.PreviewAutomaticFit();
             Assert.That(preview, Is.Not.Null);
-            Assert.That(preview.LockHorizontalPosition, Is.True);
             Assert.That(preview.RequestedClearanceMm, Is.EqualTo(1));
             Assert.That(preview.Path[0].x, Is.EqualTo(front.x).Within(.0001f));
             Assert.That(preview.Path[0].y, Is.EqualTo(front.y).Within(.0001f));

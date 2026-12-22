@@ -57,41 +57,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         static readonly Vector3 Chest = new(0, -.2f, .08f);
 
         [Test]
-        public void ProjectAgainStagesAnAddedMeshAndACollarChangeUntilApply()
-        {
-            var necklace = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
-            created.Add(necklace);
-            var tube = CordPathTests.PlainLoop(96, 8, .00108f);
-            created.Add(tube);
-            necklace.GetComponent<MeshFilter>().sharedMesh = tube;
-            window.Select(necklace);
-            var shirt = Surface("Shirt", Chest, Collar);
-            var skin = Surface("Skin", Skin);
-            Fitter.AddFittingSurface(shirt);
-            var pieces = Fitter.CaptureFittingSurface().Selections[0].Pieces;
-            int collar = pieces[0].Bounds.center.y > 0 ? 0 : 1;
-            Fitter.SetSurfacePieceIncluded(0, collar, false);
-            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
-            window.SetAutomaticFitVisible(true);
-            window.ProjectAgain();
-            Selection.activeGameObject = skin;
-            window.AddSelectedFittingSurfaces();
-            window.SetSurfacePieceIncluded(0, collar, true);
-            var review = window.Projection;
-            var current = Fitter.CaptureFittingSurface().Selections;
-            Assert.That(current.Single().Source, Is.SameAs(shirt));
-            Assert.That(current[0].Pieces[collar].Included, Is.False);
-            window.ApplyProjection(review);
-            var applied = Fitter.CaptureFittingSurface().Selections;
-            Assert.That(applied.Select(choice => choice.Source), Is.EqualTo(new[] { shirt, skin }));
-            Assert.That(applied[0].Pieces[collar].Included, Is.True);
-            Undo.PerformUndo();
-            var restored = Fitter.CaptureFittingSurface().Selections;
-            Assert.That(restored.Single().Source, Is.SameAs(shirt));
-            Assert.That(restored[0].Pieces[collar].Included, Is.False);
-        }
-
-        [Test]
         public void OnlyTheOutermostSelectedLayerSupportsTheCord()
         {
             var shirt = Surface("Shirt", Chest, Collar);

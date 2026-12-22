@@ -43,36 +43,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(seam);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void TheScenePathTracesTheFittedCordUnderTheClasp(bool split)
-        {
-            if (split) tube.triangles = CordPathTests.WithoutBackSpans(tube, 96, 8);
-            var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            barrel.name = "Clasp";
-            barrel.transform.SetParent(loop.transform, false);
-            barrel.transform.localPosition = Vector3.back * .08f;
-            barrel.transform.localScale = new Vector3(.024f, .005f, .005f);
-            seam.vertices = new[]
-            {
-                new Vector3(-.2f, -.1f, -.09f), new Vector3(0, .1f, -.09f), new Vector3(.2f, -.1f, -.09f)
-            };
-            var review = window.Workflow;
-            Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
-            var original = review.CordPath;
-            window.SetAutomaticFitVisible(true);
-            var fit = review.PreviewAutomaticFit();
-            Assert.That(fit.Path.Min(p => p.z), Is.LessThan(-.09f));
-            Assert.That(window.VisibleSceneCordPath.Points, Is.EqualTo(fit.Path));
-            Assert.That(window.VisibleSceneCordPath.Endpoints.Count(), Is.EqualTo(split ? 2 : 0));
-            Assert.That(window.VisibleSceneCordPath.Segments.Count(), Is.EqualTo(fit.Path.Count - (split ? 1 : 0)));
-            window.SetClaspView(ClaspVisibility.XRay, false, false);
-            Assert.That(window.VisibleSceneCordPath.Points, Is.Empty);
-            window.SetClaspView(ClaspVisibility.Solid, true, false);
-            window.SetAutomaticFitVisible(false);
-            Assert.That(window.VisibleSceneCordPath.Points, Is.EqualTo(original));
-        }
-
         [Test]
         public void BothTiltedRimsUseTheirOwnPlaneAndPolygonForClearance()
         {
@@ -147,17 +117,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Undo.PerformUndo();
             Assert.That(window.VisibleClaspClearance.Value.RequestedMm, Is.EqualTo(1));
 
-            // A 0.9998 mm gap displays as +1 mm. A front adjustment
-            // cannot cure a shortfall beneath this fixed rear clasp.
+            // A 0.9998 mm gap is short even though it displays as +1 mm.
             surface.transform.position = Vector3.down * .0000398f;
-            window.RequestFrontDrop(20);
-            var request = window.RequestedPlacement;
-            Assert.That(request.Clearance.Passes, Is.True);
-            Assert.That(request.Clasp.Clearance.MeasuredMm, Is.EqualTo(.9998).Within(.00005));
-            Assert.That(window.PlacementExplanation, Does.Contain("Clasp +1 mm"));
-            Assert.That(window.ProposedPlacement, Is.Null);
-            window.AcceptPlacement();
-            Assert.That(review.FrontDropMm, Is.Zero);
+            Assert.That(window.VisibleClaspClearance.Value.MeasuredMm, Is.EqualTo(.9998).Within(.00005));
+            Assert.That(window.VisibleClaspClearance.Value.Passes, Is.False);
+            Assert.That(window.VisibleClaspClearance.Value.Label, Does.Contain("+1 mm"));
             surface.transform.position = Vector3.zero;
 
             seam.vertices = System.Array.ConvertAll(seam.vertices, p => p + Vector3.up * .00176f);
@@ -270,8 +234,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(shortfall.Passes, Is.False);
             Assert.That(shortfall.Label, Does.Contain("-0.4 mm / minimum -0.4 mm"));
             Assert.That(window.VisibleSceneClearance.Value.RequestedMm, Is.EqualTo(-.5f));
-            window.SetAutomaticFitVisible(false);
-            Assert.That(window.VisiblePendantClearance, Is.Null);
         }
 
         [TestCase(.125f, .0048f)]

@@ -495,7 +495,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
             Assert.That(Fitter.FrontDropMm, Is.EqualTo(12));
             Assert.That(Fitter.HorizontalShiftMm, Is.EqualTo(2));
-            Assert.That(Fitter.LockHorizontalPosition, Is.False);
             Assert.That(Fitter.DrapeWidthMm, Is.EqualTo(8));
             Assert.That(Fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3f));
             var revised = Bake();
@@ -578,7 +577,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(cord.sharedMesh, Is.EqualTo(one.Mesh));
             CheckPose(cord, saved.first);
             CheckParts(saved, model, cord, pivot, new Vector3(.002f, -.012f, 0), 2, -.5f, 1.5f);
-            Assert.That(Fitter.LockHorizontalPosition, Is.False);
             Assert.That(Fitter.HorizontalShiftMm, Is.EqualTo(2));
             Assert.That(Fitter.DrapeWidthMm, Is.EqualTo(8));
             CheckPosition(pivot.position, saved.pivot - .012f * Vector3.up + .002f * Vector3.right);
@@ -601,7 +599,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             CheckParts(saved, model, cord, pivot, -.018f * Vector3.up, 3, 3, 3);
             Assert.That(cord.GetBlendShapeWeight(0), Is.EqualTo(initial + 10));
             Assert.That(Fitter.FrontDropMm, Is.EqualTo(18));
-            Assert.That(Fitter.LockHorizontalPosition, Is.True);
             Assert.That(Fitter.HorizontalShiftMm, Is.Zero);
             Assert.That(Fitter.DrapeWidthMm, Is.Zero);
             Assert.That(Fitter.PendantClearanceOverrideMm, Is.Null);
@@ -699,7 +696,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Fitter.SetCordClearance(2);
             Fitter.SetFrontDrop(12);
-            Fitter.SetLockHorizontalPosition(false);
             Fitter.SetHorizontalShift(2);
             Fitter.SetDrapeWidth(8);
             Fitter.SetPendantClearance(1.5f);
@@ -713,7 +709,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.SetCordClearance(3);
             Fitter.SetFrontDrop(18);
             Fitter.SetHorizontalShift(0);
-            Fitter.SetLockHorizontalPosition(true);
             Fitter.SetDrapeWidth(0);
             Fitter.SetPendantClearance(null);
             Fitter.SetClaspClearance(null);

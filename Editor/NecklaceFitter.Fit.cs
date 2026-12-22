@@ -14,19 +14,13 @@ namespace Jabulba.AvatarAccessoryFitter
         internal bool EndsAtPendant { get; }
         public IReadOnlyList<CordPathFinding> PathFindings => pathFindings ??= CordPathReview.Check(sections, this);
         IReadOnlyList<CordPathFinding> pathFindings;
-        internal float BendDegrees(int section) =>
-            CordPathReview.Bend(Path, section, OpenCord ? CordPathReview.OpenReach(sections.SourcePath, Path, section)
-                : CordPathReview.Reach(sections.SourcePath, Path));
         internal IReadOnlyList<Quaternion> VertexTurns { get; }
         public IReadOnlyList<Vector3> Vertices { get; private set; }
         public IReadOnlyList<int> SourceIndices { get; }
         public IReadOnlyList<int> Triangles { get; }
-        public bool LockHorizontalPosition { get; }
         public Vector3 Front { get; private set; }
         public float HorizontalShiftMm => Vector3.Dot(Front - layout.Origin, Right) * 1000;
         readonly Layout layout;
-        /// <summary>Hung on the body around an avatar's neck, which keeps its clearance at any height.</summary>
-        internal bool OnAvatar => layout.OnAvatar;
         internal Vector3 Forward => layout.Forward;
         internal Vector3 Right => layout.Right;
 
@@ -37,10 +31,9 @@ namespace Jabulba.AvatarAccessoryFitter
             /// <summary>Turns the original necklace to face the same way as the avatar.</summary>
             internal Quaternion Facing = Quaternion.identity;
             internal Quaternion? EndTurn;
-            internal bool OnAvatar;
-            /// <summary>Repeat this fit with another front drop and sideways shift.
-            /// While dragging, a rough fit may touch the body by a fraction of a millimeter.</summary>
-            internal System.Func<float, float, bool, CordFitPreview> Move;
+            /// <summary>Repeat this fit quickly with another front drop and sideways shift.
+            /// It may touch the body by a fraction of a millimeter.</summary>
+            internal System.Func<float, float, CordFitPreview> Drag;
         }
         public float RequestedClearanceMm { get; }
         // Measuring every face against the body is slow. Wait until someone asks.
@@ -133,7 +126,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return inspectedSection;
         }
 
-        internal CordFitPreview ProjectFront(float dropMm, float shiftMm, bool rough = false) => layout.Move(dropMm, shiftMm, rough);
+        internal CordFitPreview DragFront(float dropMm, float shiftMm) => layout.Drag(dropMm, shiftMm);
 
         internal static CordFitPreview Project(NecklaceFitter fitter, CordSections sections, FittingSurfacePreview surface,
             IReadOnlyList<int> indices, IReadOnlyList<int> triangles, Vector3[] marks, PendantPlacement pendant,
@@ -147,15 +140,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 Origin = marks[(int)CordLandmark.Front],
                 Right = drape.Right,
                 Forward = drape.Forward,
-                Move = (drop, shift, _) => Project(fitter, sections, surface, indices, triangles, marks, pendant, drop, shift)
+                Drag = (drop, shift) => Project(fitter, sections, surface, indices, triangles, marks, pendant, drop, shift)
             };
-            return new CordFitPreview(fitter, fitted, sections, landmarkSections, surface, indices, triangles, pendant, layout,
-                fitter.LockHorizontalPosition && shiftMm == fitter.HorizontalShiftMm);
+            return new CordFitPreview(fitter, fitted, sections, landmarkSections, surface, indices, triangles, pendant, layout);
         }
 
         internal CordFitPreview(NecklaceFitter fitter, Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
             IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, PendantPlacement pendant,
-            Layout layout, bool locked, CordFitPreview baseline = null,
+            Layout layout, CordFitPreview baseline = null,
             float[] rightWeights = null, float[] leftWeights = null)
         {
             fittingSurface = surface;
@@ -167,7 +159,6 @@ namespace Jabulba.AvatarAccessoryFitter
             OpenCord = fitter.OpenCord;
             fitter.FitClasp(this, sections.SourcePath, fitted, surface, layout.Facing, layout.EndTurn.HasValue);
             this.pendant = pendant;
-            LockHorizontalPosition = locked;
             this.layout = layout;
             EndsAtPendant = fitter.EndsAtPendant;
             Front = EndsAtPendant ? (fitted[0] + fitted[^1]) * .5f :
@@ -232,7 +223,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 fitted[i].y += (edits.RightMm * right[i] + edits.LeftMm * left[i]) * .001f;
             }
             return new CordFitPreview(fitter, fitted, sections, landmarkSections, fittingSurface, SourceIndices, Triangles,
-                pendant, layout, LockHorizontalPosition, this, right, left);
+                pendant, layout, this, right, left);
         }
 
         float[] ShoulderWeights(CordLandmark shoulder, LiftSpan span = LiftSpan.Local)
@@ -280,13 +271,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitter
     {
-        sealed class AutomaticFitCache
-        {
-            internal Hash128 Signature;
-            internal CordFitPreview Fit;
-        }
-
-        readonly AutomaticFitCache automatic = new();
+        Hash128 automaticSignature;
+        CordFitPreview automaticFit;
 
         internal const float DefaultClearanceMm = 1;
         [SerializeField] float requestedClearanceMm = DefaultClearanceMm;
@@ -304,10 +290,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public CordFitPreview PreviewAutomaticFit() => PreviewAutomaticFit(CaptureFittingSurface());
 
-        internal CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface) =>
-            PreviewAutomaticFit(surface, automatic);
-
-        CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface, AutomaticFitCache cache)
+        internal CordFitPreview PreviewAutomaticFit(FittingSurfacePreview surface)
         {
             if (AutomaticFitProblem != null || !surface.HasUsableSurface) return null;
             // Scene repaints reuse a fit until the actual pose or input changes.
@@ -316,7 +299,6 @@ namespace Jabulba.AvatarAccessoryFitter
             var transform = cord.transform.localToWorldMatrix;
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
-            signature.Append(horizontalUnlocked ? 1 : 0);
             signature.Append(horizontalShiftMm);
             AppendClaspSignature(ref signature);
             var (pivot, angle, axis) = FindSwing();
@@ -329,7 +311,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var triangles = tube.Triangles.ToArray();
             signature.Append(indices);
             signature.Append(triangles);
-            if (cache.Fit != null && cache.Signature == signature) return cache.Fit;
+            if (automaticFit != null && automaticSignature == signature) return automaticFit;
             Vector3[] World(Vector3[] local) => local.Select(transform.MultiplyPoint3x4).ToArray();
             var sourcePath = World(path);
             var centers = geometry.SectionCentersByVertex.Length > 0
@@ -342,11 +324,11 @@ namespace Jabulba.AvatarAccessoryFitter
             var pendant = PendantAt(marks[(int)CordLandmark.Front], support, pivot);
             var sourceIndices = System.Array.AsReadOnly(indices);
             var faces = System.Array.AsReadOnly(triangles);
-            cache.Fit = body != null
+            automaticFit = body != null
                 ? Hang(body.Volume, sections, support, sourceIndices, faces, marks, pendant, FrontDropMm, HorizontalShiftMm)
                 : CordFitPreview.Project(this, sections, surface, sourceIndices, faces, marks, pendant, FrontDropMm, HorizontalShiftMm);
-            cache.Signature = signature;
-            return cache.Fit;
+            automaticSignature = signature;
+            return automaticFit;
         }
     }
 }

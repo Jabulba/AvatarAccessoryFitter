@@ -8,30 +8,30 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public sealed partial class NecklaceFitterWindow
     {
-        IReadOnlyList<FittingSurfaceSelection> displayedSurfaceChoices;
+        FittingSurfacePreview displayedSurface;
+        IReadOnlyList<FittingSurfaceSelection> SurfaceChoices =>
+            displayedSurface?.Selections ?? System.Array.Empty<FittingSurfaceSelection>();
         readonly HashSet<GameObject> expandedSurfaces = new();
         GameObject inspectedSurface;
         int inspectedPiece;
         Vector3[] fittingSurfaceLines = {};
 
-        NecklaceFitter SurfaceWorkflow => proposedSurfaces ? proposedSurfaces : fitter;
-
         public void ReplaceFittingSurface(int index, GameObject replacement)
         {
-            SurfaceWorkflow.ReplaceFittingSurface(index, replacement);
+            fitter.ReplaceFittingSurface(index, replacement);
             Refresh();
         }
 
         public void SetSurfacePieceIncluded(int surfaceIndex, int pieceIndex, bool included)
         {
-            SurfaceWorkflow.SetSurfacePieceIncluded(surfaceIndex, pieceIndex, included);
+            fitter.SetSurfacePieceIncluded(surfaceIndex, pieceIndex, included);
             Refresh();
         }
 
         public void AddSelectedFittingSurfaces()
         {
             foreach (var selected in Selection.gameObjects)
-                SurfaceWorkflow.AddFittingSurface(selected);
+                fitter.AddFittingSurface(selected);
             Refresh();
         }
 
@@ -42,12 +42,12 @@ namespace Jabulba.AvatarAccessoryFitter
                 "The fitting surface follows the current pose.", MessageType.Info);
             if (GUILayout.Button("Add selected surface meshes")) AddSelectedFittingSurfaces();
 
-            if (displayedSurfaceChoices.Count == 0)
+            if (SurfaceChoices.Count == 0)
                 EditorGUILayout.HelpBox("Select the fitting mesh in the Scene view or Hierarchy and add it.",
                     MessageType.Warning);
-            for (int i = 0; i < displayedSurfaceChoices.Count; i++)
+            for (int i = 0; i < SurfaceChoices.Count; i++)
             {
-                var selection = displayedSurfaceChoices[i];
+                var selection = SurfaceChoices[i];
                 EditorGUILayout.BeginHorizontal();
                 string label = selection.Hidden ? selection.Label + " (hidden)" : selection.Label;
                 var replacement = (GameObject)EditorGUILayout.ObjectField(label,
@@ -56,7 +56,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     ReplaceFittingSurface(i, replacement);
                 if (GUILayout.Button("Remove", GUILayout.ExpandWidth(false)))
                 {
-                    SurfaceWorkflow.RemoveFittingSurface(i);
+                    fitter.RemoveFittingSurface(i);
                     Refresh();
                 }
                 EditorGUILayout.EndHorizontal();
@@ -81,13 +81,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 int selected = EditorGUILayout.Popup(0, labels);
                 if (selected > 0)
                 {
-                    SurfaceWorkflow.RepairSurfacePiece(index, issue, available[selected - 1]);
+                    fitter.RepairSurfacePiece(index, issue, available[selected - 1]);
                     Refresh();
                 }
             }
             if (GUILayout.Button("Remove choice", GUILayout.ExpandWidth(false)))
             {
-                SurfaceWorkflow.RemoveUnresolvedSurfacePiece(index, issue);
+                fitter.RemoveUnresolvedSurfacePiece(index, issue);
                 Refresh();
             }
         }
@@ -110,7 +110,7 @@ namespace Jabulba.AvatarAccessoryFitter
             using (new EditorGUI.DisabledScope(selection.Unresolved.Count > 0))
                 if (GUILayout.Button("Include whole mesh"))
                 {
-                    SurfaceWorkflow.IncludeWholeSurface(index);
+                    fitter.IncludeWholeSurface(index);
                     Refresh();
                 }
             for (int j = 0; j < selection.Pieces.Count; j++)
@@ -124,7 +124,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 using (new EditorGUI.DisabledScope(selection.Unresolved.Count > 0))
                     if (GUILayout.Button("Only", GUILayout.Width(55)))
                     {
-                        SurfaceWorkflow.UseOnlySurfacePiece(index, j);
+                        fitter.UseOnlySurfacePiece(index, j);
                         Refresh();
                     }
                 bool inspecting = inspectedSurface == selection.Source && inspectedPiece == j;
@@ -137,7 +137,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        void DrawFittingSurface(FittingSurfacePreview preview, Matrix4x4? placement = null)
+        void DrawFittingSurface(FittingSurfacePreview preview)
         {
             var triangles = preview.Triangles;
             if (inspectedSurface)
@@ -147,7 +147,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     var piece = selected.Pieces[inspectedPiece];
                     if (!piece.Usable) continue;
                     var bounds = piece.Bounds;
-                    using var locating = new Handles.DrawingScope(Color.yellow, placement ?? Matrix4x4.identity);
+                    using var locating = new Handles.DrawingScope(Color.yellow, Matrix4x4.identity);
                     Handles.DrawWireCube(bounds.center, bounds.size);
                     Handles.Label(bounds.center, $"{selected.Label} · Piece {inspectedPiece + 1}" +
                         (piece.Included ? "" : " (excluded)"));
@@ -169,7 +169,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Handles.zTest = CompareFunction.Always;
             try
             {
-                using var drawing = new Handles.DrawingScope(new Color(.35f, 1f, .65f, .4f), placement ?? Matrix4x4.identity);
+                using var drawing = new Handles.DrawingScope(new Color(.35f, 1f, .65f, .4f), Matrix4x4.identity);
                 if (fittingSurfaceLines.Length > 0) Handles.DrawLines(fittingSurfaceLines);
             }
             finally

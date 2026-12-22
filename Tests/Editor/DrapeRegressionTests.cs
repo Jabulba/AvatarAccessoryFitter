@@ -49,7 +49,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.AddFittingSurface(body);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var fit = fitter.PreviewAutomaticFit();
-            Assert.That(fit.LockHorizontalPosition, Is.True);
             Assert.That(fit.Path[0].x, Is.EqualTo(front.x).Within(.00001f));
             Assert.That(fit.Path[0].y, Is.EqualTo(front.y).Within(.00001f));
             Assert.That(fit.Path[0].z, Is.EqualTo(.11708f).Within(.00001f));

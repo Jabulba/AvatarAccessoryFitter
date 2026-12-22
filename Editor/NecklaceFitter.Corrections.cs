@@ -150,7 +150,6 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.IncrementCurrentGroup();
             Undo.RegisterCompleteObjectUndo(this, "Reset adjustments");
             frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
-            horizontalUnlocked = false;
             requestedClearanceMm = DefaultClearanceMm;
             ClearShoulderLift(CordLandmark.RightShoulder);
             ClearShoulderLift(CordLandmark.LeftShoulder);

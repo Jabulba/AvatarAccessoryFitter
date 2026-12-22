@@ -4,10 +4,6 @@ An avatar creator fits an accessory to a particular avatar. A necklace fit descr
 
 ## Language
 
-**Mobile counterpart**
-
-The mobile version of a PC accessory. Each version has its own fit and can belong to a different avatar.
-
 **Cord**
 
 The continuous, flexible part of a necklace that wraps around the neck and passes over the shoulders.

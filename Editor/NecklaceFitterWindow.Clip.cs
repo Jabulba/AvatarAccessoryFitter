@@ -9,7 +9,6 @@ namespace Jabulba.AvatarAccessoryFitter
     // Click fur or other loose parts in the Scene view to let the cord pass through them.
     public sealed partial class NecklaceFitterWindow
     {
-        FittingSurfacePreview displayedSurface;
         bool clipping, hoversBody;
         (int selection, IReadOnlyList<int> pieces)? hovered;
         Mesh clippedShape, hoveredShape;
@@ -18,7 +17,7 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly List<TrimmedMesh> trimmed = new();
         Hash128 trimmedSurface;
 
-        int ClippedParts => displayedSurfaceChoices?.Sum(choice => choice.Pieces.Count(piece => !piece.Included)) ?? 0;
+        int ClippedParts => SurfaceChoices.Sum(choice => choice.Pieces.Count(piece => !piece.Included));
 
         void DrawClipping()
         {
@@ -66,8 +65,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void ClearClipping()
         {
-            for (int i = 0; i < displayedSurfaceChoices.Count; i++)
-                if (displayedSurfaceChoices[i].Unresolved.Count == 0) fitter.IncludeWholeSurface(i);
+            for (int i = 0; i < SurfaceChoices.Count; i++)
+                if (SurfaceChoices[i].Unresolved.Count == 0) fitter.IncludeWholeSurface(i);
             Refresh();
         }
 

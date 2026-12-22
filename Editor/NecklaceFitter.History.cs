@@ -261,7 +261,6 @@ namespace Jabulba.AvatarAccessoryFitter
             claspClearanceMm = version.claspClearanceMm;
             pendantClearanceMm = version.pendantClearanceMm;
             frontDropMm = version.frontDropMm;
-            horizontalUnlocked = version.horizontalUnlocked;
             horizontalShiftMm = version.horizontalShiftMm;
             drapeWidthMm = version.drapeWidthMm;
             rightShoulderSpan = version.rightShoulderSpan;
@@ -288,7 +287,6 @@ namespace Jabulba.AvatarAccessoryFitter
             if (index < 0) return;
             if (index != tracedPiece) TracePiece(index);
             selectedPiece = index;
-            claspPath = version.claspPath;
             manual = version.manual;
             landmarks = version.landmarks.ToArray();
             marked = Enumerable.Repeat(true, landmarks.Length).ToArray();

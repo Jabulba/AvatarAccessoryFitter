@@ -222,13 +222,10 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<string> Failures => FailedChecks.Select(check => check.Message).ToArray();
         [SerializeField] internal string meshGuid;
         [SerializeField] internal CordSetup setup;
-        [SerializeField] internal string generatedFileStamp, necklaceName;
-        [SerializeField] internal string[] previousDirectDependencies, previousIndirectDependencies;
         [SerializeField] internal float requestedClearanceMm;
         [SerializeField] internal bool overrideClaspClearance, overridePendantClearance;
         [SerializeField] internal float claspClearanceMm, pendantClearanceMm;
         [SerializeField] internal float frontDropMm, horizontalShiftMm, drapeWidthMm;
-        [SerializeField] internal bool horizontalUnlocked;
         [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
         [SerializeField] internal LiftSpan rightShoulderSpan, leftShoulderSpan;
         [SerializeField] internal double measuredClearanceMm;
@@ -236,13 +233,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal Vector3[] landmarks, guides;
         [SerializeField] internal CordTrace.MarkAnchor[] anchors;
         [SerializeField] internal PieceAssignment[] pieces;
-        [SerializeField] internal ClaspPathChoice claspPath;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
-
-        // Bind deletion to the exact standalone mesh written by Bake. A GUID
-        // alone survives replacing the asset while keeping its .meta file.
-        internal static string FileStamp(string guid, string path) =>
-            guid + "/" + Hash128.Compute(System.IO.File.ReadAllBytes(path));
 
         public Mesh Mesh => setup.Mesh;
         public string MeshGuid => meshGuid;
@@ -253,7 +244,6 @@ namespace Jabulba.AvatarAccessoryFitter
         public float FrontDropMm => frontDropMm;
         public float DrapeWidthMm => drapeWidthMm;
         public float HorizontalShiftMm => horizontalShiftMm;
-        public bool LockHorizontalPosition => !horizontalUnlocked;
         public LiftSpan RightShoulderSpan => rightShoulderSpan;
         public LiftSpan LeftShoulderSpan => leftShoulderSpan;
         public float RightShoulderLiftMm => rightShoulderLiftMm;
@@ -358,14 +348,12 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var result = CaptureChoices();
             result.meshGuid = meshGuid;
-            result.generatedFileStamp = FitVersion.FileStamp(meshGuid, AssetDatabase.GUIDToAssetPath(meshGuid));
             result.setup = CaptureSetup(owner, preview);
             return result;
         }
 
         FitVersion CaptureChoices() => new()
         {
-            necklaceName = necklace.name,
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,
             overridePendantClearance = overridePendantClearance,
@@ -374,7 +362,6 @@ namespace Jabulba.AvatarAccessoryFitter
             frontDropMm = frontDropMm,
             drapeWidthMm = drapeWidthMm,
             horizontalShiftMm = horizontalShiftMm,
-            horizontalUnlocked = horizontalUnlocked,
             rightShoulderSpan = rightShoulderSpan,
             leftShoulderSpan = leftShoulderSpan,
             rightShoulderLiftMm = rightShoulderLiftMm,
@@ -384,7 +371,6 @@ namespace Jabulba.AvatarAccessoryFitter
             guides = guides.ToArray(),
             anchors = landmarks.Concat(guides).Select(mark => new CordTrace.MarkAnchor(mark, geometry)).ToArray(),
             pieces = pieces.Select(p => new PieceAssignment(p)).ToArray(),
-            claspPath = claspPath,
             surfaces = surfaceChoices.Select(choice => new SavedSurface
             {
                 id = NecklaceHistory.Id(choice.Source),

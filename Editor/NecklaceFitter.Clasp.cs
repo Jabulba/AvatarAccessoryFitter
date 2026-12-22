@@ -28,6 +28,36 @@ namespace Jabulba.AvatarAccessoryFitter
             claspClearanceMm = millimeters.GetValueOrDefault();
         }
 
+        NecklacePiece ClaspPiece() => pieces.Where((piece, i) => piece.Role == PieceRole.Clasp && i != tracedPiece).FirstOrDefault();
+
+        bool ConnectsCordEnds(NecklacePiece piece)
+        {
+            if (!geometry.OpenTube || piece == null) return false;
+            var source = piece.Role == PieceRole.Clasp ? ClaspSource(piece) :
+                UndoBakedPendant() * piece.Renderer.transform.localToWorldMatrix;
+            var matrix = source.inverse * cord.transform.localToWorldMatrix;
+            return piece.Connects(matrix.MultiplyPoint3x4(geometry.Start), matrix.MultiplyPoint3x4(geometry.End));
+        }
+
+        // Where a barrel sits along the tube. An open cord has no span between its ends.
+        static (int a, int b, float t) BarrelLocation(Vector3 center, Vector3[] points, bool closed)
+        {
+            float distance = float.PositiveInfinity;
+            (int, int, float) nearest = default;
+            for (int i = 0; i < points.Length - (closed ? 0 : 1); i++)
+            {
+                int j = (i + 1) % points.Length;
+                var span = points[j] - points[i];
+                if (span.sqrMagnitude == 0) continue;
+                float t = Mathf.Clamp01(Vector3.Dot(center - points[i], span) / span.sqrMagnitude);
+                float squared = (center - Vector3.Lerp(points[i], points[j], t)).sqrMagnitude;
+                if (squared >= distance) continue;
+                nearest = (i, j, t);
+                distance = squared;
+            }
+            return nearest;
+        }
+
         Matrix4x4 ClaspSource(NecklacePiece barrel)
         {
             var node = barrel.Renderer.transform;
@@ -43,7 +73,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // centerline. Use its posed, scaled exterior toward the neck.
         internal float RearClaspOffset(Vector3 back, Vector3 forward)
         {
-            var barrel = InspectionBarrel();
+            var barrel = ClaspPiece();
             if (barrel == null) return float.NegativeInfinity;
             var placement = ClaspSource(barrel);
             if (!barrel.Bounds.Contains(placement.inverse.MultiplyPoint3x4(back))) return float.NegativeInfinity;
@@ -53,7 +83,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void AppendClaspSignature(ref Hash128 signature)
         {
-            var barrel = InspectionBarrel();
+            var barrel = ClaspPiece();
             if (barrel == null) return;
             var transform = ClaspSource(barrel);
             signature.Append(RequestedClaspClearanceMm);
@@ -64,7 +94,7 @@ namespace Jabulba.AvatarAccessoryFitter
             signature.Append(barrel.Triangles.ToArray());
         }
 
-        internal bool EndsAtPendant => OpenCord && !ConnectsCordEnds(InspectionBarrel());
+        internal bool EndsAtPendant => OpenCord && !ConnectsCordEnds(ClaspPiece());
 
         internal void PrepareOpenMarks(Vector3[] path, Vector3[] marks)
         {
@@ -90,7 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 fitted[0] = source[0] + shift;
                 fitted[^1] = source[^1] + shift;
             }
-            var barrel = InspectionBarrel();
+            var barrel = ClaspPiece();
             if (barrel == null) return;
             var placement = ClaspSource(barrel);
             var move = MoveClasp(barrel, placement, source, fitted, preview.LandmarkSection(CordLandmark.Front), facing);

@@ -40,41 +40,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void ProjectAgainNeedsAFreshReviewAfterTheProposedSurfaceMoves()
-        {
-            var replacement = Object.Instantiate(surface);
-            try
-            {
-                window.ProjectAgain();
-                window.ReplaceFittingSurface(0, replacement);
-                var reviewed = window.Projection;
-                replacement.transform.position = Vector3.up * .001f;
-                // Recalculating for Scene view must not replace the review
-                // the creator saw before clicking Apply in the fitter.
-                Assert.That(window.Projection.Proposed.Clearance.MeasuredMm,
-                    Is.LessThan(reviewed.Proposed.Clearance.MeasuredMm));
-                window.ApplyProjection(reviewed);
-                Assert.That(window.Workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(surface));
-
-                // Undo must restore the selection and dismiss the confirmation
-                // even if both shirts have exactly the same geometry.
-                replacement.transform.position = Vector3.zero;
-                Assert.That(window.Projection.Proposed.Vertices, Is.EqualTo(reviewed.Proposed.Vertices));
-                window.ApplyProjection(window.Projection);
-                Assert.That(window.Workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(replacement));
-                Assert.That(window.ProjectionConfirmation, Is.Not.Null);
-                Undo.PerformUndo();
-                Assert.That(window.Workflow.CaptureFittingSurface().Selections.Single().Source, Is.SameAs(surface));
-                Assert.That(window.ProjectionConfirmation, Is.Null);
-            }
-            finally { Object.DestroyImmediate(replacement); }
-        }
-
-        [Test]
         public void WideningAPlainULeavesTheBottomRoundedAndPreservesEachRing()
         {
-            window.RequestFrontDrop(20);
             var fitter = window.Workflow;
+            fitter.SetFrontDrop(20);
             var start = fitter.PreviewAutomaticFit();
             var grip = start.WidthHandle.Value;
             window.BeginFrontDrag(FrontHandle.Width);
@@ -168,120 +137,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void AShortOpeningBetweenTwoFinsBeatsALargerChangeOfDrop()
-        {
-            var fitter = window.Workflow;
-            var front = fitter.PreviewEditedFit().Front;
-            var lip = front + Vector3.forward * .0013f;
-            Vector3 Edge(float mm) => lip + Vector3.down * (.001f * mm);
-            var depth = Vector3.forward * .01f;
-            patch.vertices = new[]
-            {
-                Edge(40), Edge(13.5f), Edge(13.5f) + depth, Edge(40) + depth,
-                Edge(9.5f), Edge(-15), Edge(-15) + depth, Edge(9.5f) + depth
-            };
-            patch.triangles = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
-            // A 4 mm opening, offset 1.3 mm in front of the path, clears
-            // the 1.08 mm tube at the middle but not near either edge.
-            fitter.SetFrontDrop(11.5f);
-            Assert.That(fitter.PreviewEditedFit().Clearance.Passes, Is.True);
-            fitter.SetFrontDrop(0);
-            window.RequestFrontDrop(20);
-            var fit = window.ProposedPlacement;
-            Assert.That(fit, Is.Not.Null);
-            Assert.That(fit.Clearance.Passes, Is.True);
-            Assert.That(fit.LockHorizontalPosition, Is.True);
-            Assert.That((front.y - fit.Front.y) * 1000, Is.InRange(11.5f, 12.1f));
-        }
-
-        [Test]
-        public void AFinAndShelfRequireBothASideStepAndASmallerDrop()
-        {
-            var fitter = window.Workflow;
-            fitter.SetLockHorizontalPosition(false);
-            var front = fitter.PreviewEditedFit().Front;
-            var y = Vector3.up;
-            var z = Vector3.forward * .001f;
-            float shelf = front.y - .0195f;
-            patch.vertices = new[]
-            {
-                front - y - z, front + y - z, front + y + z, front - y + z,
-                new Vector3(-1, shelf, -1), new Vector3(-1, shelf, 1),
-                new Vector3(1, shelf, 1), new Vector3(1, shelf, -1)
-            };
-            patch.triangles = new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
-            window.RequestFrontDrop(20);
-            var proposal = window.ProposedPlacement;
-            Assert.That(proposal, Is.Not.Null);
-            Assert.That(proposal.Clearance.Passes, Is.True);
-            Assert.That(proposal.Front.y, Is.EqualTo(front.y - .01742f).Within(.0001));
-            Assert.That(Mathf.Abs(proposal.HorizontalShiftMm), Is.InRange(1, 35));
-            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
-        }
-
-        [Test]
-        public void AVerticalFinRequiresExplicitConsentToUnlockTheBlockedFront()
-        {
-            var fitter = window.Workflow;
-            var front = fitter.PreviewEditedFit().Front;
-            var y = Vector3.up;
-            var z = Vector3.forward * .001f;
-            patch.vertices = new[] { front - y - z, front + y - z, front + y + z, front - y + z };
-            patch.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-            window.RequestFrontDrop(20);
-            Assert.That(window.RequestedPlacement.Clearance.Passes, Is.False);
-            var proposal = window.ProposedPlacement;
-            Assert.That(proposal, Is.Not.Null);
-            Assert.That(proposal.LockHorizontalPosition, Is.False);
-            Assert.That(proposal.Clearance.Passes, Is.True);
-            Assert.That(proposal.Front.y, Is.EqualTo(front.y - .02f).Within(.00001));
-            Assert.That(window.PlacementExplanation, Does.Contain("unlock").IgnoreCase);
-            Assert.That(fitter.LockHorizontalPosition, Is.True);
-            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
-            window.AcceptPlacement();
-            Assert.That(fitter.LockHorizontalPosition, Is.False);
-            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(proposal.Vertices));
-            Undo.PerformUndo();
-            Assert.That(fitter.LockHorizontalPosition, Is.True);
-            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
-            Assert.That(fitter.FrontDropMm, Is.Zero);
-        }
-
-        [Test]
-        public void ALocalShelfChangesDropWhileLockedAndOffersASideStepWhenUnlocked()
-        {
-            var fitter = window.Workflow;
-            var front = fitter.PreviewEditedFit().Front;
-            var ledge = front + Vector3.down * .0195f;
-            var x = Vector3.right * .001f;
-            var z = Vector3.forward * .001f;
-            patch.vertices = new[] { ledge - x - z, ledge - x + z, ledge + x + z, ledge + x - z };
-            patch.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-            window.RequestFrontDrop(20);
-            var locked = window.ProposedPlacement;
-            Assert.That(locked.Front.x, Is.EqualTo(front.x).Within(.00001));
-            Assert.That(locked.Front.y, Is.EqualTo(front.y - .01742f).Within(.00001));
-            Assert.That(locked.Clearance.Passes, Is.True);
-            fitter.SetLockHorizontalPosition(false);
-            window.AcceptPlacement();
-            Assert.That(window.ProposedPlacement, Is.Null);
-            Assert.That(fitter.FrontDropMm, Is.Zero, "The lock change invalidated the proposal.");
-            window.RequestFrontDrop(20);
-            var side = window.ProposedPlacement;
-            Assert.That(side.Front.y, Is.EqualTo(front.y - .02f).Within(.00001));
-            Assert.That(Mathf.Abs(side.HorizontalShiftMm), Is.GreaterThan(1));
-            Assert.That(side.Clearance.Passes, Is.True);
-            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(front));
-            window.AcceptPlacement();
-            Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(side.Vertices));
-            Undo.PerformUndo();
-            Assert.That(fitter.FrontDropMm, Is.Zero);
-            Assert.That(fitter.HorizontalShiftMm, Is.Zero);
-            Assert.That(fitter.LockHorizontalPosition, Is.False);
-        }
-
-        [Test]
-        public void DropFollowsTheMarkedFrontAndLateralDragRequiresUnlocking()
+        public void TheMarkedFrontMovesDownAndSideways()
         {
             var fitter = window.Workflow;
             var marked = fitter.CordPath[2];
@@ -293,37 +149,28 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.UpdateFrontDrag(20);
             window.EndFrontDrag();
             var dropped = fitter.PreviewEditedFit();
-            Assert.That(dropped.LockHorizontalPosition, Is.True);
             Assert.That(Vector3.Distance(dropped.Front, marked + Vector3.down * .02f), Is.LessThan(.00001f));
-            fitter.SetHorizontalShift(6);
-            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(dropped.Front));
-            fitter.SetLockHorizontalPosition(false);
             window.BeginFrontDrag(FrontHandle.Horizontal);
             window.UpdateFrontDrag(6);
             window.EndFrontDrag();
             var shifted = fitter.PreviewEditedFit();
-            Assert.That(shifted.LockHorizontalPosition, Is.False);
             Assert.That(shifted.Front.x - marked.x, Is.EqualTo(.006f).Within(.00001));
             Assert.That(shifted.HorizontalShiftMm, Is.EqualTo(6).Within(.001));
-            fitter.SetLockHorizontalPosition(true);
-            Assert.That(fitter.PreviewEditedFit().Front, Is.EqualTo(shifted.Front));
-            Undo.PerformUndo();
             Undo.PerformUndo();
             Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(dropped.Vertices));
-            Undo.PerformUndo();
             Undo.PerformUndo();
             Assert.That(fitter.FrontDropMm, Is.Zero);
         }
 
         [Test]
-        public void SpreadSurvivesDraggingAcrossZeroUntilResetAndStopsAtTheAvailableSpan()
+        public void SpreadSurvivesDraggingAcrossZeroUntilReset()
         {
             var shoulder = CordLandmark.RightShoulder;
             var fitter = window.Workflow;
             window.CommitShoulderLift(shoulder, 10);
             var local = fitter.PreviewEditedFit();
-            window.PreviewCorrection(shoulder);
-            window.AcceptCorrection();
+            fitter.SetLiftSpan(shoulder, LiftSpan.Spread);
+            Assert.That(fitter.PreviewEditedFit().Vertices, Is.Not.EqualTo(local.Vertices));
             window.BeginShoulderDrag(shoulder);
             window.UpdateShoulderDrag(-10);
             window.UpdateShoulderDrag(-10.1f);
@@ -332,12 +179,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.ResetShoulderLift(shoulder);
             window.CommitShoulderLift(shoulder, 10);
             Assert.That(fitter.PreviewEditedFit().Vertices, Is.EqualTo(local.Vertices));
-
-            necklace.transform.localScale = Vector3.one * .1f;
-            Assert.That(window.PreviewCorrection(shoulder), Is.Null);
-            Assert.That(window.CorrectionProblem, Does.Contain("limit"));
-            window.AcceptCorrection();
-            Assert.That(fitter.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Local));
         }
 
         [Test]
@@ -353,23 +194,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.CommitShoulderLift(side, 30);
             var fit = fitter.PreviewEditedFit();
             Assert.That(fit.PathFindings.Any(f => f.Kind == CordPathIssue.SelfIntersection && fit.Path[f.Section].x > .07f), Is.True);
-        }
-
-        [Test]
-        public void ChangedPoseClosesTheSpreadPreviewAndCannotApplyAnUnseenCorrection()
-        {
-            var shoulder = CordLandmark.LeftShoulder;
-            window.CommitShoulderLift(shoulder, 9);
-            window.Workflow.SetLiftSpan(shoulder, LiftSpan.Narrow);
-            window.SetFitComparisonVisible(true);
-            var proposal = window.PreviewCorrection(shoulder);
-            Assert.That(window.VisibleCorrection, Is.SameAs(proposal));
-            Assert.That(window.FitComparisonVisible, Is.False);
-            necklace.transform.position = Vector3.up * .01f;
-            window.AcceptCorrection();
-            Assert.That(window.VisibleCorrection, Is.Null);
-            Assert.That(window.Workflow.ShoulderSpan(shoulder), Is.EqualTo(LiftSpan.Narrow));
-            Assert.That(window.FitComparisonVisible, Is.True);
         }
 
         [TestCase(87, false)]
@@ -450,7 +274,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         [TestCase(.29f)]
         [TestCase(.72f)]
-        public void SuggestionUsesTheMeasuredShortfallAndRemeasuresTheEditedCord(float alongEdge)
+        public void LiftingUntilClearUsesTheMeasuredShortfall(float alongEdge)
         {
             var fitter = window.Workflow;
             var freeDrape = fitter.PreviewAutomaticFit();
@@ -467,12 +291,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             patch.triangles = new[] { 0, 1, 2, 0, 2, 3 };
             window.CommitCordClearance(-.5f);
             Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(-.8).Within(.0001));
-            Assert.That(window.SuggestedShoulderLift(CordLandmark.RightShoulder), Is.EqualTo("Lift 0.3 mm"));
-            Assert.That(window.SuggestedShoulderLift(CordLandmark.LeftShoulder), Is.Null);
-            window.ApplySuggestedShoulderLift(CordLandmark.RightShoulder);
-            Assert.That(fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3).Within(.0001));
-            window.ShowMinimumClearance();
-            Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(-.5).Within(.0001));
+            window.LiftUntilClear(CordLandmark.RightShoulder);
+            // Lifts go up to the next tenth of a millimeter.
+            Assert.That(fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.InRange(.2999f, .4001f));
+            Assert.That(fitter.ShoulderLiftMm(CordLandmark.LeftShoulder), Is.Zero);
+            Assert.That(window.VisibleSceneClearance.Value.Passes, Is.True);
             Assert.That(fitter.PreviewAutomaticFit().Clearance.MeasuredMm, Is.EqualTo(-.8).Within(.0001));
             Undo.PerformUndo();
             Assert.That(window.VisibleSceneClearance.Value.MeasuredMm, Is.EqualTo(-.8).Within(.0001));
@@ -526,7 +349,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 AssertLift(rightLift, left, 0, baseline);
                 AssertLift(rightLift, front, 0, baseline);
 
-                window.StepShoulderLift(CordLandmark.LeftShoulder, -1);
+                window.CommitShoulderLift(CordLandmark.LeftShoulder, -.1f);
                 var both = fitter.PreviewEditedFit();
                 AssertLift(both, right, .3f, baseline);
                 AssertLift(both, left, -.1f, baseline);

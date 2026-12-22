@@ -8,7 +8,6 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitterWindow
     {
         bool showAutomaticFit;
-        bool hasSurface;
         CordFitPreview displayedFit;
         int selectedSection = -1;
         bool automaticOutlineVisible = true;
@@ -18,7 +17,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool shoulderDragUndoRecorded;
 
         public bool AutomaticOutlineVisible => automaticOutlineVisible;
-        public bool FitComparisonVisible => fitComparisonVisible && !proposedSurfaces && VisibleCorrection == null && RequestedPlacement == null;
+        public bool FitComparisonVisible => fitComparisonVisible;
 
         public void SetAutomaticOutlineVisible(bool visible)
         {
@@ -90,12 +89,8 @@ namespace Jabulba.AvatarAccessoryFitter
             showAutomaticFit = displayedFit != null;
             if (!showAutomaticFit)
             {
-                if (proposedSurfaces) CancelProjection();
-                draggingFront = null;
-                FrontDragPreview = null;
-                DeclinePlacement();
+                CancelFrontDrag();
                 EndShoulderDrag();
-                CancelCorrection();
             }
             selectedSection = -1;
             Refresh();
@@ -109,7 +104,6 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void SelectAutomaticFitSection(int section)
         {
-            inspectProposal = false;
             selectedSection = section;
             Refresh();
         }
@@ -124,7 +118,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             get
             {
-                var fit = showAutomaticFit ? MagnifiedFit(fitter.PreviewEditedFit()) : null;
+                var fit = showAutomaticFit ? fitter.PreviewEditedFit() : null;
                 return fit == null ? null : Inspect(fit).Reading;
             }
         }
@@ -134,7 +128,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             get
             {
-                var fit = showAutomaticFit ? MagnifiedFit(fitter.PreviewEditedFit()) : null;
+                var fit = showAutomaticFit ? fitter.PreviewEditedFit() : null;
                 if (fit == null) yield break;
                 foreach (var edge in Inspect(fit).Surface) yield return (edge.Start, edge.End);
             }
@@ -153,17 +147,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 bool outline = EditorGUILayout.ToggleLeft("Automatic outline", automaticOutlineVisible);
                 if (outline != automaticOutlineVisible) SetAutomaticOutlineVisible(outline);
             }
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare with automatic fit"))
-                    SetFitComparisonVisible(!fitComparisonVisible);
-                if (GUILayout.Button("Try other surfaces")) ProjectAgain();
-            }
-            if (displayedFit == appliedFit)
-            {
-                EditorGUILayout.HelpBox(projectionConfirmation, MessageType.Info);
-                DrawRemainingFailures(projectionFailures);
-            }
+            if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare with automatic fit"))
+                SetFitComparisonVisible(!fitComparisonVisible);
             DrawRigidControls("Pendant", displayedFit.Pendant, fitter.OverridePendantClearance,
                 fitter.RequestedPendantClearanceMm, CommitPendantClearance);
             DrawRigidControls("Clasp", displayedFit.Clasp, fitter.OverrideClaspClearance,
@@ -179,40 +164,28 @@ namespace Jabulba.AvatarAccessoryFitter
             var baseline = fitter.PreviewAutomaticFit(surface);
             if (baseline == null) return;
             var edited = fitter.PreviewEditedFit(baseline);
-            bool choosing = requestedFront != null && placementSource == edited;
-            var proposedSurface = proposedSurfaces ? proposedSurfaces.CaptureFittingSurface() : null;
-            var proposed = proposedSurface != null ? ReviewProjection(edited, proposedSurface)?.Proposed :
-                choosing ? proposedFront?.Fit : CorrectionFor(edited);
-            edited = choosing ? requestedFront.Fit : FrontDragPreview ?? edited;
+            edited = FrontDragPreview ?? edited;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint)
             {
                 var camera = SceneView.currentDrawingSceneView.camera;
-                if (proposed != null || !proposedSurfaces && !choosing && fitComparisonVisible)
+                if (fitComparisonVisible)
                 {
-                    var other = proposed ?? baseline;
                     var right = camera.transform.right;
                     float min = float.PositiveInfinity, max = float.NegativeInfinity;
                     foreach (var point in edited.Path) min = Mathf.Min(min, Vector3.Dot(point, right));
-                    foreach (var point in other.Path) max = Mathf.Max(max, Vector3.Dot(point, right));
-                    var top = other.Path[other.LandmarkSection(CordLandmark.Back)];
+                    foreach (var point in baseline.Path) max = Mathf.Max(max, Vector3.Dot(point, right));
+                    var top = baseline.Path[baseline.LandmarkSection(CordLandmark.Back)];
                     float margin = HandleUtility.GetHandleSize(top) * .28f;
                     var offset = -right * (max - min + margin);
                     using (new Handles.DrawingScope(Matrix4x4.Translate(offset)))
                     {
-                        if (proposedSurface != null) DrawFittingSurface(proposedSurface, Handles.matrix);
-                        DrawFitGeometry(other);
-                        if (proposed != null)
-                        {
-                            DrawPathMarks(proposed, edited, camera);
-                            DrawFitReading(proposed, camera.transform.forward);
-                        }
+                        DrawFitGeometry(baseline);
                         Handles.color = Color.white;
-                        Handles.Label(top, choosing ? "Proposed placement" : proposed == null ? "Automatic fit" : "Proposed fit");
+                        Handles.Label(top, "Automatic fit");
                     }
                     Handles.color = Color.white;
-                    Handles.Label(edited.Path[edited.LandmarkSection(CordLandmark.Back)],
-                        choosing ? "Requested placement" : proposed == null ? "Edited fit" : "Current fit");
+                    Handles.Label(edited.Path[edited.LandmarkSection(CordLandmark.Back)], "Edited fit");
                 }
                 if (automaticOutlineVisible)
                 {
@@ -220,10 +193,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     Handles.DrawDottedLines(OutlineSegments(baseline), 4);
                 }
                 DrawFitGeometry(edited);
-                DrawPathMarks(edited, proposed ?? baseline, camera);
+                DrawPathMarks(edited, baseline, camera);
                 DrawFitReading(edited, camera.transform.forward);
             }
-            if (proposedSurfaces || choosing || proposed != null) return;
             DrawGrips(edited);
         }
 
@@ -285,11 +257,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var section = Inspect(fit);
             EditorGUI.BeginChangeCheck();
             int choice = EditorGUILayout.IntSlider("Inspect section", section.Index + 1, 1, fit.Path.Count);
-            if (EditorGUI.EndChangeCheck())
-            {
-                if (fit == correctionProposal) SelectCorrectionSection(choice - 1);
-                else SelectAutomaticFitSection(choice - 1);
-            }
+            if (EditorGUI.EndChangeCheck()) SelectAutomaticFitSection(choice - 1);
             if (GUILayout.Button("Show minimum")) ShowMinimumClearance();
 
             section = Inspect(fit);

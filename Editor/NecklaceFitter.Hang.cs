@@ -23,8 +23,7 @@ namespace Jabulba.AvatarAccessoryFitter
             internal FittingSurfacePreview Support;
         }
 
-        // Two entries, for the current surface and the one under review.
-        readonly List<BodyCache> bodies = new();
+        BodyCache lastBody;
 
         AvatarNeck? NeckFor(FittingSurfacePreview surface) =>
             AvatarNeck.Find(surface.Selections.Select(s => s.Source).Append(necklace));
@@ -35,18 +34,16 @@ namespace Jabulba.AvatarAccessoryFitter
             if (NeckFor(surface) is not AvatarNeck neck) return null;
             var signature = surface.Signature;
             neck.Append(ref signature);
-            var cached = bodies.Find(b => b.Signature == signature);
-            if (cached == null)
+            var cached = lastBody;
+            if (cached == null || cached.Signature != signature)
             {
-                cached = new BodyCache { Signature = signature };
+                lastBody = cached = new BodyCache { Signature = signature };
                 var volume = new BodyVolume(neck, surface.Triangles);
                 if (volume.Skin.Count > 0 && new NecklaceDrape(volume, false).HasNeck)
                 {
                     cached.Volume = volume;
                     cached.Support = FittingSurfacePreview.Layer(volume.Skin, surface.Selections.First(s => s.Problem == null).Source);
                 }
-                if (bodies.Count > 1) bodies.RemoveAt(0);
-                bodies.Add(cached);
             }
             return cached.Volume == null ? null : cached;
         }
@@ -91,7 +88,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var turn = facing;
             if (pendant != null) attachment = Lean(body, pendant, points, attachment, facing, support.ClearanceIndex, rough, ref nudge, out turn);
 
-            var barrel = InspectionBarrel();
+            var barrel = ClaspPiece();
             var place = barrel == null ? default : ClaspSource(barrel);
             var arc = LoopCurve.Along(source);
             int front = Enumerable.Range(0, source.Length).OrderBy(i => (origin - source[i]).sqrMagnitude).First();
@@ -194,11 +191,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 Forward = frame.Forward,
                 Facing = facing,
                 EndTurn = endTurn,
-                OnAvatar = true,
-                Move = (drop, shift, quick) => Hang(body, sections, support, indices, triangles, marks,
-                    PendantAt(marks[(int)CordLandmark.Front], support, FindSwingPivot()), drop, shift, points, quick, nudge)
+                Drag = (drop, shift) => Hang(body, sections, support, indices, triangles, marks,
+                    PendantAt(marks[(int)CordLandmark.Front], support, FindSwingPivot()), drop, shift, points, true, nudge)
             };
-            bool locked = LockHorizontalPosition && shiftMm == HorizontalShiftMm;
 
             // The volume is accurate to a fraction of a cell. Measure the exact surface,
             // hold the cord farther out wherever it is short, and let it settle again.
@@ -244,7 +239,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 drape.Relax(loop, Offset, 60);
                 fitted = Follow();
             }
-            return new CordFitPreview(this, fitted, sections, landmarks, support, indices, triangles, pendant, layout, locked);
+            return new CordFitPreview(this, fitted, sections, landmarks, support, indices, triangles, pendant, layout);
         }
 
         // Millimeters beyond the request, to cover what lies between the points checked while fitting.
