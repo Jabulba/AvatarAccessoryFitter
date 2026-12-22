@@ -286,7 +286,7 @@ namespace Jabulba.AvatarAccessoryFitter
             int index = pieces.FindIndex(p => p.Role == PieceRole.Cord);
             if (index < 0) return;
             if (index != tracedPiece) TracePiece(index);
-            selectedPiece = index;
+            SelectPiece(index);
             manual = version.manual;
             landmarks = version.landmarks.ToArray();
             marked = Enumerable.Repeat(true, landmarks.Length).ToArray();

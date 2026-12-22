@@ -13,7 +13,7 @@ Most necklaces only need the steps in the [README](../README.md). This page expl
 | **Pendant** | The rigid ornament with its hanging loop. |
 | **Ignore** | Anything that should stay as it is. |
 
-Click a piece in the Scene view or in the list, then set its role. There can be only one of each of the first three. If the clasp is welded to the cord, separate them in Blender first.
+Click a piece in the Scene view or in the list, then set its role. To change several at once, hold **Ctrl** to add pieces one by one, or **Shift** in the list to take a whole range. Double-click a piece in the list to see it up close. There can be only one of each of the first three. If the clasp is welded to the cord, separate them in Blender first.
 
 ## Trace the cord yourself
 

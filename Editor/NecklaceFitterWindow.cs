@@ -175,6 +175,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 try
                 {
                     Handles.zTest = CompareFunction.Always;
+                    if (showAdvanced && showPieces && !Dragging && !clipping && Event.current.type == EventType.Repaint) DrawSelectedPieces();
                     if (ShowsMeasurements) DrawFitPreview(fitter.CaptureFittingSurface());
                     else DrawFit();
                 }

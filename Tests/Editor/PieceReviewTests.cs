@@ -9,6 +9,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
     {
         NecklaceFitter fitter;
         GameObject root;
+        Mesh tube, ornament;
 
         [SetUp]
         public void SetUp()
@@ -22,6 +23,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Undo.ClearUndo(fitter);
             Object.DestroyImmediate(fitter);
             Object.DestroyImmediate(root);
+            Object.DestroyImmediate(tube);
+            Object.DestroyImmediate(ornament);
         }
 
         SkinnedMeshRenderer Load(string model)
@@ -34,6 +37,67 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             foreach (string control in new[] { "Width", "Depth", "Rise" })
                 Assert.That(renderer.sharedMesh.GetBlendShapeIndex(control), Is.GreaterThanOrEqualTo(0), control);
             return renderer;
+        }
+
+        // Two solid blocks and a small ring in one mesh, hanging from a plain cord.
+        void BuildTrimmedPendant(Vector3 ring)
+        {
+            root = new GameObject("Necklace");
+            var cord = new GameObject("Cord", typeof(MeshFilter), typeof(MeshRenderer));
+            cord.transform.SetParent(root.transform, false);
+            cord.GetComponent<MeshFilter>().sharedMesh = tube = CordPathTests.PlainLoop();
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var cube = pendant.GetComponent<MeshFilter>().sharedMesh;
+            pendant.name = "Pendant";
+            pendant.transform.SetParent(root.transform, false);
+            pendant.transform.localPosition = Vector3.forward * .08f;
+            ornament = new Mesh();
+            CombineInstance Part(Mesh mesh, Vector3 position, Vector3 scale) =>
+                new() { mesh = mesh, transform = Matrix4x4.TRS(position, Quaternion.identity, scale) };
+            ornament.CombineMeshes(new[]
+            {
+                Part(cube, Vector3.down * .02f, new Vector3(.03f, .01f, .03f)),
+                Part(cube, Vector3.zero, new Vector3(.004f, .012f, .004f)),
+                Part(tube, ring, Vector3.one * .1f)
+            });
+            pendant.GetComponent<MeshFilter>().sharedMesh = ornament;
+            fitter.SelectNecklace(root);
+            Assert.That(fitter.Pieces.Count, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void AThinRingOnTheOrnamentIsTrimButALooseOneIsAnExtraStrand()
+        {
+            BuildTrimmedPendant(Vector3.down * .015f);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Object.DestroyImmediate(root);
+            Object.DestroyImmediate(tube);
+            Object.DestroyImmediate(ornament);
+            BuildTrimmedPendant(Vector3.right * .1f);
+            Assert.That(fitter.ConfirmPath(), Is.False);
+            Assert.That(fitter.PathProblem, Does.Contain("strand"));
+        }
+
+        [Test]
+        public void SeveralPiecesChangeRoleInOneUndoStep()
+        {
+            BuildTrimmedPendant(Vector3.down * .015f);
+            PieceRole[] Roles() => fitter.Pieces.Select(piece => piece.Role).ToArray();
+            int[] Selected() => Enumerable.Range(0, 4).Where(fitter.IsSelected).ToArray();
+            var before = Roles();
+            fitter.SelectPiece(1);
+            fitter.SelectPiecesTo(3);
+            Assert.That(Selected(), Is.EqualTo(new[] { 1, 2, 3 }));
+            fitter.TogglePiece(2);
+            Assert.That(Selected(), Is.EqualTo(new[] { 1, 3 }));
+            fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(Roles(), Is.EqualTo(new[] { PieceRole.Cord, PieceRole.Ignore, PieceRole.Pendant, PieceRole.Ignore }));
+            Undo.PerformUndo();
+            Assert.That(Roles(), Is.EqualTo(before));
+
+            fitter.SelectPiece(2);
+            fitter.TogglePiece(2);
+            Assert.That(Selected(), Is.EqualTo(new[] { 2 }), "One piece always stays selected.");
         }
 
         [Test]

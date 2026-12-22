@@ -9,6 +9,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeField] List<NecklacePiece> pieces = new();
         [SerializeField] int selectedPiece = -1;
+        [SerializeField] List<int> otherSelected = new();
         [SerializeField] int tracedPiece = -1;
 
         public IReadOnlyList<NecklacePiece> Pieces
@@ -17,18 +18,48 @@ namespace Jabulba.AvatarAccessoryFitter
         }
         public int SelectedPiece => selectedPiece;
 
+        public bool IsSelected(int index) => index == selectedPiece || otherSelected.Contains(index);
+
+        public IEnumerable<NecklacePiece> SelectedPieces => Pieces.Where((_, i) => IsSelected(i));
+
         public void SelectPiece(int index)
         {
             if (index < 0 || index >= Pieces.Count) throw new ArgumentOutOfRangeException(nameof(index));
             selectedPiece = index;
+            otherSelected.Clear();
         }
 
         public bool SelectPiece(Ray ray)
         {
             int nearest = PickPiece(ray);
             if (nearest < 0) return false;
-            selectedPiece = nearest;
+            SelectPiece(nearest);
             return true;
+        }
+
+        /// <summary>Add a piece to the selection, or take it out again. One piece always stays selected.</summary>
+        public void TogglePiece(int index)
+        {
+            if (index < 0 || index >= Pieces.Count) throw new ArgumentOutOfRangeException(nameof(index));
+            if (otherSelected.Remove(index)) return;
+            if (index != selectedPiece)
+            {
+                otherSelected.Add(selectedPiece);
+                selectedPiece = index;
+            }
+            else if (otherSelected.Count > 0)
+            {
+                selectedPiece = otherSelected[^1];
+                otherSelected.RemoveAt(otherSelected.Count - 1);
+            }
+        }
+
+        /// <summary>Select everything from the last chosen piece to this one.</summary>
+        public void SelectPiecesTo(int index)
+        {
+            if (index < 0 || index >= Pieces.Count) throw new ArgumentOutOfRangeException(nameof(index));
+            int from = selectedPiece;
+            otherSelected = Enumerable.Range(Mathf.Min(from, index), Mathf.Abs(from - index) + 1).Where(i => i != from).ToList();
         }
 
         internal int PickPiece(Ray ray)
@@ -49,9 +80,10 @@ namespace Jabulba.AvatarAccessoryFitter
         public void AssignRole(PieceRole role)
         {
             RefreshCord();
-            if (selectedPiece < 0 || pieces[selectedPiece].Role == role) return;
+            var changed = SelectedPieces.Where(piece => piece.Role != role).ToArray();
+            if (changed.Length == 0) return;
             BeginEdit("Assign " + role);
-            pieces[selectedPiece].Role = role;
+            foreach (var piece in changed) piece.Role = role;
             int single = pieces.FindIndex(p => p.Role == PieceRole.Cord);
             if (single >= 0 && single != tracedPiece && single == pieces.FindLastIndex(p => p.Role == PieceRole.Cord))
                 TracePiece(single);
@@ -69,9 +101,12 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         [SerializeField] Transform validatedPivot;
+        // Check again when the scripts reload, in case the rules changed.
+        [NonSerialized] bool rolesChecked;
 
         void ValidateRoles()
         {
+            rolesChecked = true;
             validatedPivot = FindSwingPivot();
             foreach (var group in pieces.GroupBy(p => p.Role))
             {
@@ -90,12 +125,13 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (!geometry.Tube && pieces[tracedPiece].Role == PieceRole.Cord)
                 pieces[tracedPiece].Problem = "Select one unbranched cord. Separate a welded clasp or branch in a mesh editor.";
-            foreach (var rigid in pieces.Where(p => p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant))
-            {
-                if (rigid.Problem != null) continue;
-                if (rigid.IsSlender && CordTrace.Analyze(SourceMesh(rigid.Renderer), rigid).Tube)
-                    rigid.Problem = $"This strand cannot be the {rigid.Role}. Ignore the extra strand.";
-            }
+            var strands = pieces.Where(p => (p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant) && p.Problem == null &&
+                p.IsSlender && CordTrace.Analyze(SourceMesh(p.Renderer), p).Tube).ToArray();
+            // A thin ring on a larger solid part is trim, such as the rim around a gem.
+            foreach (var strand in strands)
+                if (!pieces.Any(p => p.Role == strand.Role && p.Renderer == strand.Renderer && p.Size > strand.Size &&
+                        !strands.Contains(p) && p.Bounds.Intersects(strand.Bounds)))
+                    strand.Problem = $"This strand cannot be the {strand.Role}. Ignore the extra strand.";
             // A separately driven assembly can only move as a whole.
             // Islands sharing the cord mesh are baked by vertex instead.
             foreach (var group in pieces.Where(p => p.Renderer != cord &&
@@ -172,7 +208,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 // A PhysBone can change its driven subtree without any
                 // transform, mesh or skinning input changing.
-                if (tracedPiece >= 0 && validatedPivot != FindSwingPivot()) ValidateRoles();
+                if (tracedPiece >= 0 && (!rolesChecked || validatedPivot != FindSwingPivot())) ValidateRoles();
                 return;
             }
             poseSignature = pose;
@@ -212,6 +248,7 @@ namespace Jabulba.AvatarAccessoryFitter
             rightShoulderSpan = leftShoulderSpan = LiftSpan.Local;
             pieces.Clear();
             tracedPiece = selectedPiece = -1;
+            otherSelected.Clear();
             cord = null;
             geometry = new CordGeometry();
             ResetMarks();
