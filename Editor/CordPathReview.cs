@@ -74,13 +74,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static float Reach(IReadOnlyList<Vector3> original, IReadOnlyList<Vector3> path) =>
             Mathf.Min(.016f, Mathf.Min(Length(original), Length(path)) / 8);
 
-        static float Length(IReadOnlyList<Vector3> curve)
-        {
-            float length = 0;
-            for (int i = 0; i < curve.Count; i++)
-                length += Vector3.Distance(curve[i], curve[(i + 1) % curve.Count]);
-            return length;
-        }
+        static float Length(IReadOnlyList<Vector3> curve) => LoopCurve.Along(curve)[^1];
 
         internal static float Bend(IReadOnlyList<Vector3> curve, int section, float reach)
         {

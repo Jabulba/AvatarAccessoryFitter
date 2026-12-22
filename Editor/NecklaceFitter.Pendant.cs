@@ -22,8 +22,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void SetHorizontalShift(float millimeters)
         {
             if (!float.IsFinite(millimeters) || millimeters == horizontalShiftMm) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Move front sideways");
+            Record("Move front sideways");
             horizontalShiftMm = millimeters;
         }
 
@@ -35,8 +34,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (millimeters == PendantClearanceOverrideMm ||
                 millimeters.HasValue && !float.IsFinite(millimeters.Value)) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Set pendant clearance");
+            Record("Set pendant clearance");
             overridePendantClearance = millimeters.HasValue;
             pendantClearanceMm = millimeters.GetValueOrDefault();
         }
@@ -47,8 +45,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void SetFrontDrop(float millimeters)
         {
             if (!float.IsFinite(millimeters) || millimeters == frontDropMm) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Move front up or down");
+            Record("Move front up or down");
             frontDropMm = millimeters;
         }
 

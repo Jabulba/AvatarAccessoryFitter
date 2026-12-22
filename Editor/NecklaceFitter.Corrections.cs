@@ -65,8 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void SetDrapeWidth(float millimeters)
         {
             if (!float.IsFinite(millimeters) || drapeWidthMm == millimeters) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Adjust drape width");
+            Record("Adjust drape width");
             drapeWidthMm = millimeters;
         }
 
@@ -90,8 +89,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             ref var current = ref SpanFor(shoulder);
             if (current == span) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Change shoulder lift span");
+            Record("Change shoulder lift span");
             current = span;
         }
 
@@ -111,19 +109,14 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             ref float lift = ref LiftFor(shoulder);
             if (!float.IsFinite(millimeters) || millimeters == lift) return;
-            if (recordUndo)
-            {
-                Undo.IncrementCurrentGroup();
-                Undo.RegisterCompleteObjectUndo(this, "Adjust " + ObjectNames.NicifyVariableName(shoulder.ToString()).ToLowerInvariant());
-            }
+            if (recordUndo) Record("Adjust " + ObjectNames.NicifyVariableName(shoulder.ToString()).ToLowerInvariant());
             lift = millimeters;
         }
 
         public void ResetShoulderLift(CordLandmark shoulder)
         {
             if (LiftFor(shoulder) == 0 && SpanFor(shoulder) == LiftSpan.Local) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Reset shoulder lift");
+            Record("Reset shoulder lift");
             ClearShoulderLift(shoulder);
         }
 
@@ -147,8 +140,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void ResetAdjustments()
         {
             if (!HasAdjustments) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Reset adjustments");
+            Record("Reset adjustments");
             frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
             requestedClearanceMm = DefaultClearanceMm;
             ClearShoulderLift(CordLandmark.RightShoulder);

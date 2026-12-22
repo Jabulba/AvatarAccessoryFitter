@@ -115,8 +115,7 @@ namespace Jabulba.AvatarAccessoryFitter
             out int[] landmarkSections, bool open)
         {
             var result = new Vector3[path.Length];
-            var indices = marks.Select(mark => Enumerable.Range(0, path.Length)
-                .OrderBy(i => (mark - path[i]).sqrMagnitude).First()).ToArray();
+            var indices = marks.Select(mark => Polyline.Nearest(path, mark)).ToArray();
             landmarkSections = indices;
             int Index(CordLandmark mark) => indices[(int)mark];
             int Along(CordLandmark mark) => (Index(mark) - Index(Front) + path.Length) % path.Length;

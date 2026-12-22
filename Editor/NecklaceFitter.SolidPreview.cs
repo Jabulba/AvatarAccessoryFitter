@@ -12,34 +12,34 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             internal void Show(Renderer source, Mesh mesh)
             {
-                var node = Copy(source.transform).gameObject;
                 Renderer shown;
                 if (source is SkinnedMeshRenderer skin)
                 {
-                    var copy = node.AddComponent<SkinnedMeshRenderer>();
-                    copy.quality = skin.quality;
-                    copy.sharedMesh = mesh;
-                    copy.bones = skin.bones.Select(Copy).ToArray();
-                    copy.rootBone = Copy(skin.rootBone);
-                    for (int i = 0; i < mesh.blendShapeCount; i++) copy.SetBlendShapeWeight(i, skin.GetBlendShapeWeight(i));
+                    var copy = CopySkin(skin, mesh);
                     copy.updateWhenOffscreen = true;
                     shown = copy;
                 }
                 else
                 {
+                    var node = Copy(source.transform).gameObject;
                     node.AddComponent<MeshFilter>().sharedMesh = mesh;
                     shown = node.AddComponent<MeshRenderer>();
                 }
-                node.layer = source.gameObject.layer;
-                shown.sharedMaterials = source.sharedMaterials;
-                shown.shadowCastingMode = source.shadowCastingMode;
-                var properties = new MaterialPropertyBlock();
-                source.GetPropertyBlock(properties);
-                shown.SetPropertyBlock(properties);
+                CopyLook(source, shown);
             }
 
             internal bool Alive => nodes.Values.All(node => node);
             internal IEnumerable<GameObject> Roots => nodes.Values.Where(node => node && !node.parent).Select(node => node.gameObject);
+        }
+
+        internal static void CopyLook(Renderer source, Renderer shown)
+        {
+            shown.gameObject.layer = source.gameObject.layer;
+            shown.sharedMaterials = source.sharedMaterials;
+            shown.shadowCastingMode = source.shadowCastingMode;
+            var properties = new MaterialPropertyBlock();
+            source.GetPropertyBlock(properties);
+            shown.SetPropertyBlock(properties);
         }
 
         /// <summary>

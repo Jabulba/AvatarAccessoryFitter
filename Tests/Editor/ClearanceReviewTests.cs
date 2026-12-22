@@ -63,7 +63,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             review.Mark(CordLandmark.RightShoulder, Vector3.right * .08f);
             review.Mark(CordLandmark.LeftShoulder, Vector3.left * .08f);
             Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
-            window.SetAutomaticFitVisible(true);
+            window.ContinueSetup();
             var fit = review.PreviewAutomaticFit();
             var source = tube.vertices;
             Assert.That(Mathf.Abs(fit.Path[0].y - fit.Path[^1].y), Is.GreaterThan(.0001f));
@@ -101,7 +101,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             };
             var review = window.Workflow;
             Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
-            window.SetAutomaticFitVisible(true);
+            window.ContinueSetup();
             window.CommitCordClearance(-.5f);
             var inherited = window.VisibleClaspClearance.Value;
             Assert.That(inherited.Label, Does.Contain("+0.96 mm / minimum -0.5 mm"));
@@ -143,7 +143,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             {
                 shirt.transform.position = Vector3.up * .002f;
                 window.Workflow.AddFittingSurface(shirt);
-                window.SetAutomaticFitVisible(true);
+                window.ContinueSetup();
                 window.SelectAutomaticFitSection(0);
                 var reading = window.VisibleSceneClearance.Value;
                 Assert.That(reading.MeasuredMm, Is.EqualTo(-1.25).Within(.00001));
@@ -175,7 +175,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void ClearanceEntryUndoAndSectionSelectionUpdateTheSceneDiagnostic()
         {
-            window.SetAutomaticFitVisible(true);
+            window.ContinueSetup();
             var minimum = window.VisibleSceneClearance.Value;
             Assert.That(minimum.Label, Does.Contain("+0.96 mm / minimum +1 mm").And.Contain("0.04 mm short"));
             Assert.That(minimum.Color, Is.EqualTo(Color.red));
@@ -216,7 +216,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 new Vector3(.003f, -.0204f, .079f)
             };
             Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
-            window.SetAutomaticFitVisible(true);
+            window.ContinueSetup();
             window.CommitCordClearance(-.5f);
             Assert.That(window.VisiblePendantClearance.Value.Passes, Is.True);
             window.CommitPendantClearance(1);
@@ -254,7 +254,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             seam.vertices = new[] { start - across, end - across, end + across, start + across };
             seam.triangles = new[] { 0, 1, 2, 0, 2, 3 };
             Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
-            window.SetAutomaticFitVisible(true);
+            window.ContinueSetup();
             var fit = window.Workflow.PreviewAutomaticFit();
             Assert.That(fit.Pendant.Clearance.Passes, Is.True, fit.Pendant.Clearance.Label);
             Assert.That(fit.Path[0].z, Is.EqualTo(.08f + travel).Within(.00002f));

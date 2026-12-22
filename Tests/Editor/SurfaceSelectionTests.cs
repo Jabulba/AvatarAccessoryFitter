@@ -73,6 +73,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(surface.TryGetOutermostPoint(new Ray(Vector3.right, Vector3.forward), out _), Is.False);
         }
 
+        [Test]
+        public void HidingAMeshForOurOwnPreviewDoesNotCallItHidden()
+        {
+            var shirt = Surface("Shirt", Chest);
+            Fitter.AddFittingSurface(shirt);
+            shirt.GetComponent<Renderer>().forceRenderingOff = true;
+            Assert.That(Fitter.CaptureFittingSurface().Selections.Single().Hidden, Is.False);
+        }
+
         [TestCase("Inactive")]
         [TestCase("Renderer disabled")]
         [TestCase("Scene hidden")]

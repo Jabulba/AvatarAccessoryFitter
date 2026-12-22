@@ -304,9 +304,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     // A manually traced tube may have no measurable rings.
                     // Follow the nearest authored vertex, retaining the offset.
-                    a = b = 0;
-                    for (int i = 1; i < pose.Surface.Length; i++)
-                        if ((point - pose.Surface[i]).sqrMagnitude < (point - pose.Surface[a]).sqrMagnitude) a = b = i;
+                    a = b = Polyline.Nearest(pose.Surface, point);
                     center = pose.Surface[a];
                     fraction = 0;
                     return;
@@ -331,19 +329,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
         static float Distance(Vector3 point, Vector3[] polyline, out float position, bool open)
         {
-            float best = float.PositiveInfinity;
-            position = 0;
-            for (int i = 0; i < polyline.Length - (open ? 1 : 0); ++i)
-            {
-                var a = polyline[i];
-                var ab = polyline[(i + 1) % polyline.Length] - a;
-                float t = ab.sqrMagnitude > 0 ? Mathf.Clamp01(Vector3.Dot(point - a, ab) / ab.sqrMagnitude) : 0;
-                float distance = (point - a - t * ab).sqrMagnitude;
-                if (distance >= best) continue;
-                best = distance;
-                position = i + t;
-            }
-            return Mathf.Sqrt(best);
+            var (a, _, t) = Polyline.Locate(polyline, point, open, out float squared);
+            position = a + t;
+            return Mathf.Sqrt(squared);
         }
 
         // The oriented solid angle of a closed mesh is ±4π inside, zero

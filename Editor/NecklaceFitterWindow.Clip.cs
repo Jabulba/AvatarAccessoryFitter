@@ -10,7 +10,6 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitterWindow
     {
         bool clipping, hoversBody;
-        (int selection, IReadOnlyList<int> pieces)? hovered;
         Mesh clippedShape, hoveredShape;
         FittingSurfacePreview shapedSurface;
         static Material clipMaterial;
@@ -55,8 +54,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void StopClipping()
         {
             if (!clipping) return;
-            clipping = false;
-            hovered = null;
+            clipping = hoversBody = false;
             shapedSurface = null;
             DestroyImmediate(clippedShape);
             DestroyImmediate(hoveredShape);
@@ -147,15 +145,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
                 copy = new GameObject("Avatar without clipped parts", typeof(MeshFilter), typeof(MeshRenderer))
                 {
-                    hideFlags = HideFlags.HideAndDontSave, layer = source.gameObject.layer
+                    hideFlags = HideFlags.HideAndDontSave
                 };
                 copy.GetComponent<MeshFilter>().sharedMesh = mesh;
-                var shown = copy.GetComponent<MeshRenderer>();
-                shown.sharedMaterials = source.sharedMaterials;
-                shown.shadowCastingMode = source.shadowCastingMode;
-                var properties = new MaterialPropertyBlock();
-                source.GetPropertyBlock(properties);
-                shown.SetPropertyBlock(properties);
+                NecklaceFitter.CopyLook(source, copy.GetComponent<MeshRenderer>());
                 source.forceRenderingOff = true;
             }
 
@@ -192,7 +185,6 @@ namespace Jabulba.AvatarAccessoryFitter
             if (shapedSurface != displayedSurface)
             {
                 shapedSurface = displayedSurface;
-                hovered = null;
                 Shape(ref hoveredShape, Enumerable.Empty<FittingSurfacePiece>());
                 Shape(ref clippedShape, displayedSurface.Selections.SelectMany(choice => choice.Pieces).Where(piece => !piece.Included));
             }
@@ -208,7 +200,6 @@ namespace Jabulba.AvatarAccessoryFitter
             bool hit = displayedSurface.TryPick(ray, out int selection, out int piece);
             hoversBody = hit && displayedSurface.IsBody(selection, piece);
             var pieces = !hit || hoversBody ? null : e.shift ? new[] { piece } : displayedSurface.LookAlikes(selection, piece);
-            hovered = pieces == null ? null : (selection, pieces);
             Shape(ref hoveredShape, pieces == null ? Enumerable.Empty<FittingSurfacePiece>()
                 : pieces.Select(i => displayedSurface.Selections[selection].Pieces[i]));
             HandleUtility.Repaint();

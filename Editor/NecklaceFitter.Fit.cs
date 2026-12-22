@@ -92,15 +92,6 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        internal int NearestSection(Vector3 point)
-        {
-            int nearest = 0;
-            for (int i = 1; i < Path.Count; i++)
-                if ((point - Path[i]).sqrMagnitude < (point - Path[nearest]).sqrMagnitude)
-                    nearest = i;
-            return nearest;
-        }
-
         internal ClearanceSurface ClearanceIndex => fittingSurface.ClearanceIndex;
         readonly FittingSurfacePreview fittingSurface;
         readonly CordSections sections;
@@ -120,7 +111,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 throw new System.ArgumentOutOfRangeException(nameof(section));
             if (section == inspectedIndex) return inspectedSection;
             bool minimum = section == -1;
-            int index = minimum ? NearestSection(Clearance.OutsidePoint) : section;
+            int index = minimum ? Polyline.Nearest(Path, Clearance.OutsidePoint) : section;
             inspectedSection = new CordClearanceSection(this, fittingSurface, index, sections.Radii[index], minimum, sections.Rim(index));
             inspectedIndex = section;
             return inspectedSection;
@@ -194,19 +185,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         bool InLiftSpan(Vector3 point, float[] weights)
         {
-            float shortest = float.PositiveInfinity;
-            float weight = 0;
-            for (int i = 0; i < Path.Count - (OpenCord ? 1 : 0); i++)
-            {
-                int next = (i + 1) % Path.Count;
-                var span = Path[next] - Path[i];
-                float t = span.sqrMagnitude == 0 ? 0 : Mathf.Clamp01(Vector3.Dot(point - Path[i], span) / span.sqrMagnitude);
-                float distance = (point - (Path[i] + span * t)).sqrMagnitude;
-                if (distance >= shortest) continue;
-                shortest = distance;
-                weight = Mathf.Lerp(weights[i], weights[next], t);
-            }
-            return weight > 0;
+            var (a, b, t) = Polyline.Locate(Path, point, OpenCord, out _);
+            return Mathf.Lerp(weights[a], weights[b], t) > 0;
         }
 
         internal int LandmarkSection(CordLandmark landmark) => landmarkSections[(int)landmark];
@@ -281,8 +261,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void SetCordClearance(float millimeters)
         {
             if (!float.IsFinite(millimeters) || millimeters == requestedClearanceMm) return;
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, "Set cord clearance");
+            Record("Set cord clearance");
             requestedClearanceMm = millimeters;
         }
 

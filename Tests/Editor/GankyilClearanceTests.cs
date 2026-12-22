@@ -102,7 +102,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var workflow = window.Workflow;
             workflow.AddFittingSurface(fittingSurface);
             Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
-            window.SetAutomaticFitVisible(true);
+            window.ContinueSetup();
             return workflow;
         }
 
@@ -221,7 +221,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var workflow = window.Workflow;
                 workflow.AddFittingSurface(fittingSurface);
                 Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
-                window.SetAutomaticFitVisible(true);
+                window.ContinueSetup();
                 const CordLandmark shoulder = CordLandmark.RightShoulder;
                 var mark = workflow.Landmark(shoulder).Value;
                 var path = workflow.CordPath;
@@ -470,7 +470,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var workflow = window.Workflow;
                 workflow.AddFittingSurface(fittingSurface);
                 Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
-                window.SetAutomaticFitVisible(true);
+                window.ContinueSetup();
                 workflow.SetCordClearance(-.5f);
                 workflow.SetPendantClearance(1);
                 workflow.SetClaspClearance(2);
@@ -530,7 +530,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var workflow = window.Workflow;
                 workflow.AddFittingSurface(fittingSurface);
                 Assert.That(workflow.ConfirmPath(), Is.True, workflow.PathProblem);
-                window.SetAutomaticFitVisible(true);
+                window.ContinueSetup();
                 window.BeginFrontDrag(FrontHandle.Drop);
                 window.UpdateFrontDrag(20);
                 window.EndFrontDrag();

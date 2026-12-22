@@ -84,7 +84,6 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public Placement Pendant => pendant;
         public Placement Pivot => pivot;
-        public Placement PendantRenderer => pendantRenderer;
         public Placement Clasp => clasp;
         public Mesh Mesh => mesh;
         public Bounds LocalBounds => localBounds;

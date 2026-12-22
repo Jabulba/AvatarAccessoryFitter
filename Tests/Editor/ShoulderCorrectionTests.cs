@@ -26,7 +26,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.Select(necklace);
             window.Workflow.AddFittingSurface(surface);
             Assert.That(window.Workflow.ConfirmPath(), Is.True, window.Workflow.PathProblem);
-            window.SetAutomaticFitVisible(true);
+            window.ContinueSetup();
         }
 
         [TearDown]
@@ -390,6 +390,18 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 }
             }
             finally { Selection.objects = previousSelection; }
+        }
+
+        [Test]
+        public void AnotherNecklaceStartsAtItsOwnClosestPoint()
+        {
+            var minimum = window.VisibleSceneClearance.Value.OutsidePoint;
+            window.SelectAutomaticFitSection(48);
+            Assert.That(window.VisibleSceneClearance.Value.OutsidePoint, Is.Not.EqualTo(minimum));
+            window.Select(null);
+            window.Select(necklace);
+            window.ContinueSetup();
+            Assert.That(window.VisibleSceneClearance.Value.OutsidePoint, Is.EqualTo(minimum));
         }
 
         static int Nearest(CordFitPreview fit, Vector3 mark) =>

@@ -58,6 +58,9 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static Mesh SharedMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skinned
             ? skinned.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
 
+        static Vector3[] PosedVertices(Renderer renderer) =>
+            renderer is SkinnedMeshRenderer skin ? NecklacePiece.CapturePose(skin) : SharedMesh(renderer).vertices;
+
         public void SelectNecklace(GameObject root)
         {
             Undo.ClearUndo(this);
@@ -152,10 +155,15 @@ namespace Jabulba.AvatarAccessoryFitter
             UpdatePath();
         }
 
-        void BeginEdit(string name)
+        void Record(string action)
         {
             Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, name);
+            Undo.RegisterCompleteObjectUndo(this, action);
+        }
+
+        void BeginEdit(string name)
+        {
+            Record(name);
             confirmed = false;
         }
 

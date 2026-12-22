@@ -94,27 +94,19 @@ namespace Jabulba.AvatarAccessoryFitter
         public void AddFittingSurface(GameObject source)
         {
             if (!CanChooseFittingSurface(source)) return;
-            RecordSurfaceEdit("Add fitting surface");
+            Record("Add fitting surface");
             surfaceChoices.Add(new SurfaceChoice(source));
         }
 
         public void ReplaceFittingSurface(int index, GameObject source)
         {
             if (!CanChooseFittingSurface(source)) return;
-            RecordSurfaceEdit("Replace fitting surface");
+            Record("Replace fitting surface");
             surfaceChoices[index].Replace(source);
         }
 
-        public void SetSurfacePieceIncluded(int surfaceIndex, int pieceIndex, bool included)
-        {
-            var choice = surfaceChoices[surfaceIndex];
-            var pieces = choice.Capture().Pieces;
-            var piece = pieces[pieceIndex];
-            if (!piece.Usable || piece.Included == included) return;
-            RecordSurfaceEdit(included ? "Include surface piece" : "Exclude surface piece");
-            if (included == choice.includeByDefault) choice.overrides.RemoveAt(piece.ChoiceIndex);
-            else choice.overrides.Add(new SurfacePieceChoice(pieces, pieceIndex));
-        }
+        public void SetSurfacePieceIncluded(int surfaceIndex, int pieceIndex, bool included) =>
+            SetSurfacePiecesIncluded(surfaceIndex, new[] { pieceIndex }, included);
 
         /// <summary>Include or leave out several pieces of one mesh in a single Undo step.</summary>
         public void SetSurfacePiecesIncluded(int surfaceIndex, IEnumerable<int> pieceIndices, bool included)
@@ -123,7 +115,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var pieces = choice.Capture().Pieces;
             var changed = pieceIndices.Distinct().Where(i => pieces[i].Usable && pieces[i].Included != included).ToArray();
             if (changed.Length == 0) return;
-            RecordSurfaceEdit(included ? "Include surface pieces" : "Exclude surface pieces");
+            Record(included ? "Include surface pieces" : "Exclude surface pieces");
             if (included != choice.includeByDefault)
                 choice.overrides.AddRange(changed.Select(i => new SurfacePieceChoice(pieces, i)));
             else
@@ -135,7 +127,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var choice = surfaceChoices[surfaceIndex];
             var selection = choice.Capture();
             if (selection.Unresolved.Count != 0 || !selection.Pieces[pieceIndex].Usable) return;
-            RecordSurfaceEdit("Use only this surface piece");
+            Record("Use only this surface piece");
             choice.includeByDefault = false;
             choice.overrides.Clear();
             choice.overrides.Add(new SurfacePieceChoice(selection.Pieces, pieceIndex));
@@ -145,7 +137,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var choice = surfaceChoices[surfaceIndex];
             if (choice.Capture().Unresolved.Count != 0) return;
-            RecordSurfaceEdit("Include whole mesh");
+            Record("Include whole mesh");
             choice.includeByDefault = true;
             choice.overrides.Clear();
         }
@@ -156,7 +148,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var selection = choice.Capture();
             var piece = selection.Pieces[pieceIndex];
             if (!piece.CanRepair) return;
-            RecordSurfaceEdit("Repair surface piece");
+            Record("Repair surface piece");
             choice.overrides[selection.ChoiceIndexForIssue(unresolvedIndex)] =
                 new SurfacePieceChoice(selection.Pieces, pieceIndex);
         }
@@ -165,24 +157,18 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var choice = surfaceChoices[surfaceIndex];
             var selection = choice.Capture();
-            RecordSurfaceEdit("Remove unresolved surface piece");
+            Record("Remove unresolved surface piece");
             choice.overrides.RemoveAt(selection.ChoiceIndexForIssue(unresolvedIndex));
         }
 
         public void RemoveFittingSurface(int index)
         {
-            RecordSurfaceEdit("Remove fitting surface");
+            Record("Remove fitting surface");
             surfaceChoices.RemoveAt(index);
         }
 
         bool CanChooseFittingSurface(GameObject source) =>
             source && source.scene.IsValid() && !surfaceChoices.Exists(choice => choice.Source == source);
-
-        void RecordSurfaceEdit(string label)
-        {
-            Undo.IncrementCurrentGroup();
-            Undo.RegisterCompleteObjectUndo(this, label);
-        }
 
         /// <summary>Capture the currently evaluated pose without changing the selection or scene.</summary>
         public FittingSurfacePreview CaptureFittingSurface()

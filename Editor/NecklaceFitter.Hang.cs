@@ -91,7 +91,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var barrel = ClaspPiece();
             var place = barrel == null ? default : ClaspSource(barrel);
             var arc = LoopCurve.Along(source);
-            int front = Enumerable.Range(0, source.Length).OrderBy(i => (origin - source[i]).sqrMagnitude).First();
+            int front = Polyline.Nearest(source, origin);
             float gap = OpenCord ? arc[^1] - arc[^2] : 0;
             float sourceLength = arc[^1];
             // Distance from the attachment in section order. The ends of an
@@ -101,7 +101,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (barrel != null)
             {
                 var middle = place.MultiplyPoint3x4(barrel.Bounds.center);
-                var (a, b, t) = BarrelLocation(middle, source, true);
+                var (a, b, t) = Polyline.Locate(source, middle, false, out _);
                 claspAt = Mathf.Repeat(Mathf.Lerp(arc[a], arc[a] + Vector3.Distance(source[a], source[b]), t) - zero, sourceLength);
                 var axis = (source[b] - source[a]).normalized;
                 var center = Vector3.Lerp(source[a], source[b], t);
@@ -181,7 +181,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 return best < 0 ? front : best;
             }
-            int rear = Enumerable.Range(0, source.Length).OrderBy(i => (back - source[i]).sqrMagnitude).First();
+            int rear = Polyline.Nearest(source, back);
             var landmarks = new[] { front, Extreme(1), rear, Extreme(-1) };
 
             var layout = new CordFitPreview.Layout

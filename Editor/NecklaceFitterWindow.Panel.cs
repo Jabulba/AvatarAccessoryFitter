@@ -14,7 +14,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] bool showAdvanced, showRestingOn;
         [SerializeField] bool showPieces, showPath, showSurfaces, showChecks, showSaved;
         GameObject suggestedFor;
-        string pickNote;
+        [System.NonSerialized] string pickNote;
         IReadOnlyList<GameObject> avatarChoices = System.Array.Empty<GameObject>();
         List<AvatarMesh> nearNeck;
         GameObject nearNeckOf;

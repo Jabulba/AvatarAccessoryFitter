@@ -76,8 +76,9 @@ namespace Jabulba.AvatarAccessoryFitter
             Source = source;
             Label = label;
             var renderer = source ? source.GetComponent<Renderer>() : null;
+            // Ignore forceRenderingOff, which this tool uses to swap in its own previews.
             Hidden = source && (!source.activeInHierarchy || SceneVisibilityManager.instance.IsHidden(source)
-                || (renderer && (!renderer.enabled || renderer.forceRenderingOff)));
+                || (renderer && !renderer.enabled));
             Problem = problem;
             Pieces = pieces.AsReadOnly();
         }

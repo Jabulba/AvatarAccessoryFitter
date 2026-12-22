@@ -81,6 +81,9 @@ namespace Jabulba.AvatarAccessoryFitter
             gapDraft = null;
             nearNeck = null;
             displayedSurface = null;
+            selectedSection = -1;
+            inspectedSurface = null;
+            attachTo = null;
             Refresh();
         }
 

@@ -26,16 +26,22 @@ namespace Jabulba.AvatarAccessoryFitter
                 return node;
             }
 
-            internal Vector3[] Pose(Renderer renderer, Mesh mesh)
+            SkinnedMeshRenderer CopySkin(SkinnedMeshRenderer skin, Mesh mesh)
             {
-                if (renderer is not SkinnedMeshRenderer skin) return mesh.vertices;
-                var copy = Copy(renderer.transform).gameObject.AddComponent<SkinnedMeshRenderer>();
-                copy.enabled = false;
+                var copy = Copy(skin.transform).gameObject.AddComponent<SkinnedMeshRenderer>();
                 copy.quality = skin.quality;
                 copy.sharedMesh = mesh;
                 copy.bones = skin.bones.Select(Copy).ToArray();
                 copy.rootBone = Copy(skin.rootBone);
                 for (int i = 0; i < mesh.blendShapeCount; i++) copy.SetBlendShapeWeight(i, skin.GetBlendShapeWeight(i));
+                return copy;
+            }
+
+            internal Vector3[] Pose(Renderer renderer, Mesh mesh)
+            {
+                if (renderer is not SkinnedMeshRenderer skin) return mesh.vertices;
+                var copy = CopySkin(skin, mesh);
+                copy.enabled = false;
                 return NecklacePiece.CapturePose(copy);
             }
 
@@ -99,8 +105,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 if (part == null) return;
                 var renderer = part.Renderer;
-                var local = renderer == cord ? pose : candidate != null ? candidate.Pose(renderer, SharedMesh(renderer)) :
-                    renderer is SkinnedMeshRenderer skin ? NecklacePiece.CapturePose(skin) : SharedMesh(renderer).vertices;
+                var local = renderer == cord ? pose : candidate != null ? candidate.Pose(renderer, SharedMesh(renderer)) : PosedVertices(renderer);
                 var node = Node(renderer.transform);
                 var points = part.SourceIndices.Select(i => node.TransformPoint(local[i])).ToArray();
                 if (points.Any(point => !float.IsFinite(point.sqrMagnitude)))
@@ -125,7 +130,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (name == "Clasp" && !twoEnds)
             {
                 var center = placement.MultiplyPoint3x4(assembly[0].Bounds.center);
-                var (a, b, t) = BarrelLocation(center, path.Path.ToArray(), !path.OpenCord);
+                var (a, b, t) = Polyline.Locate(path.Path, center, path.OpenCord, out _);
                 anchor = Vector3.Lerp(path.Path[a], path.Path[b], t);
                 axis = (path.Path[b] - path.Path[a]).normalized;
             }

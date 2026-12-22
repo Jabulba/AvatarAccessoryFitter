@@ -8,7 +8,7 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     public sealed partial class NecklaceFitter
     {
-        public string HistoryProblem { get; private set; }
+        [field: System.NonSerialized] public string HistoryProblem { get; private set; }
 
         public IReadOnlyList<string> HistoryConflicts { get; private set; } = System.Array.Empty<string>();
 

@@ -50,7 +50,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var root = chosen ? AvatarNeck.Find(new[] { chosen })?.Avatar.gameObject ?? chosen : null;
             if (root && root == Avatar && surfaceChoices.Count > 0) return;
             var meshes = root ? MeshesNearNeck(root) : new List<AvatarMesh>();
-            RecordSurfaceEdit("Choose avatar");
+            Record("Choose avatar");
             avatar = root;
             surfaceChoices.Clear();
             var resting = meshes.Where(mesh => mesh.Supports).ToList();
@@ -87,58 +87,41 @@ namespace Jabulba.AvatarAccessoryFitter
             const int angles = 36, slices = 6;
             var reach = new Bounds(neck.Neck - Vector3.up * neck.Shoulders * .15f, Vector3.one * neck.Shoulders * 1.4f);
             if (!renderer.bounds.Intersects(reach)) return 0;
-            var baked = new Mesh();
-            try
+            var vertices = PosedVertices(renderer);
+            var triangles = SharedMesh(renderer).triangles;
+            var world = renderer.transform.localToWorldMatrix;
+            for (int i = 0; i < vertices.Length; i++) vertices[i] = world.MultiplyPoint3x4(vertices[i]) - neck.Neck;
+            float best = 0;
+            for (int slice = 0; slice < slices; slice++)
             {
-                Vector3[] vertices;
-                int[] triangles;
-                if (renderer is SkinnedMeshRenderer skin)
+                // From partway up the neck down to the collarbones.
+                float height = Mathf.Lerp((neck.Head.y - neck.Neck.y) * .5f, -neck.Shoulders * .35f, slice / (slices - 1f));
+                var hit = new bool[angles];
+                for (int i = 0; i < triangles.Length; i += 3)
                 {
-                    skin.BakeMesh(baked, true);
-                    vertices = baked.vertices;
-                    triangles = baked.triangles;
-                }
-                else
-                {
-                    var mesh = SharedMesh(renderer);
-                    vertices = mesh.vertices;
-                    triangles = mesh.triangles;
-                }
-                var world = renderer.transform.localToWorldMatrix;
-                for (int i = 0; i < vertices.Length; i++) vertices[i] = world.MultiplyPoint3x4(vertices[i]) - neck.Neck;
-                float best = 0;
-                for (int slice = 0; slice < slices; slice++)
-                {
-                    // From partway up the neck down to the collarbones.
-                    float height = Mathf.Lerp((neck.Head.y - neck.Neck.y) * .5f, -neck.Shoulders * .35f, slice / (slices - 1f));
-                    var hit = new bool[angles];
-                    for (int i = 0; i < triangles.Length; i += 3)
+                    Vector3 a = vertices[triangles[i]], b = vertices[triangles[i + 1]], c = vertices[triangles[i + 2]];
+                    if (a.y > height == b.y > height && b.y > height == c.y > height) continue;
+                    Vector3? first = null;
+                    foreach (var (p, q) in new[] { (a, b), (b, c), (c, a) })
                     {
-                        Vector3 a = vertices[triangles[i]], b = vertices[triangles[i + 1]], c = vertices[triangles[i + 2]];
-                        if (a.y > height == b.y > height && b.y > height == c.y > height) continue;
-                        Vector3? first = null;
-                        foreach (var (p, q) in new[] { (a, b), (b, c), (c, a) })
-                        {
-                            if (p.y > height == q.y > height) continue;
-                            var point = Vector3.Lerp(p, q, (height - p.y) / (q.y - p.y));
-                            if (first is not Vector3 start) { first = point; continue; }
-                            // Short steps along the cut mark every direction it passes.
-                            int steps = 1 + Mathf.CeilToInt(Vector3.Distance(start, point) / (neck.Shoulders * .02f));
-                            for (int step = 0; step <= steps; step++) Mark(Vector3.Lerp(start, point, (float)step / steps));
-                        }
+                        if (p.y > height == q.y > height) continue;
+                        var point = Vector3.Lerp(p, q, (height - p.y) / (q.y - p.y));
+                        if (first is not Vector3 start) { first = point; continue; }
+                        // Short steps along the cut mark every direction it passes.
+                        int steps = 1 + Mathf.CeilToInt(Vector3.Distance(start, point) / (neck.Shoulders * .02f));
+                        for (int step = 0; step <= steps; step++) Mark(Vector3.Lerp(start, point, (float)step / steps));
                     }
-                    best = Mathf.Max(best, hit.Count(covered => covered) / (float)angles);
+                }
+                best = Mathf.Max(best, hit.Count(covered => covered) / (float)angles);
 
-                    void Mark(Vector3 point)
-                    {
-                        float x = Vector3.Dot(point, neck.Right), z = Vector3.Dot(point, neck.Forward);
-                        if (x * x + z * z > neck.Shoulders * neck.Shoulders * .6f) return;
-                        hit[(int)(Mathf.Repeat(Mathf.Atan2(x, z) / (2 * Mathf.PI), 1) * angles) % angles] = true;
-                    }
+                void Mark(Vector3 point)
+                {
+                    float x = Vector3.Dot(point, neck.Right), z = Vector3.Dot(point, neck.Forward);
+                    if (x * x + z * z > neck.Shoulders * neck.Shoulders * .6f) return;
+                    hit[(int)(Mathf.Repeat(Mathf.Atan2(x, z) / (2 * Mathf.PI), 1) * angles) % angles] = true;
                 }
-                return best;
             }
-            finally { DestroyImmediate(baked); }
+            return best;
         }
 
         internal static List<GameObject> AvatarsInScene() => FindObjectsByType<Animator>(FindObjectsSortMode.None)

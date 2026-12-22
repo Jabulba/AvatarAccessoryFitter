@@ -44,9 +44,7 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int j = 0; j < vertices.Length; j++)
             {
                 var point = sectionCenters.Length == 0 ? vertices[j] : sectionCenters[j];
-                int i = 0;
-                for (int k = 1; k < path.Length; k++)
-                    if ((point - path[k]).sqrMagnitude < (point - path[i]).sqrMagnitude) i = k;
+                int i = Polyline.Nearest(path, point);
                 // Manual traces need not coincide with mesh rings. Interpolate
                 // between the bracketing planes using signed axial distances.
                 float d = Vector3.Dot(point - path[i], tangents[i]);

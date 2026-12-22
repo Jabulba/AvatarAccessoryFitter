@@ -43,9 +43,6 @@ namespace Jabulba.AvatarAccessoryFitter
             Refresh();
         }
 
-        public void StepShoulderLift(CordLandmark shoulder, int steps) =>
-            CommitShoulderLift(shoulder, fitter.ShoulderLiftMm(shoulder) + steps * .1f);
-
         public void BeginShoulderDrag(CordLandmark shoulder)
         {
             shoulderDragStartMm = fitter.ShoulderLiftMm(shoulder);
@@ -65,23 +62,6 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         public void EndShoulderDrag() => draggingShoulder = null;
-
-        public string SuggestedShoulderLift(CordLandmark shoulder) =>
-            LiftActionLabel(fitter.PreviewEditedFit()?.ShoulderClearance(shoulder));
-
-        public void ApplySuggestedShoulderLift(CordLandmark shoulder)
-        {
-            var reading = fitter.PreviewEditedFit()?.ShoulderClearance(shoulder);
-            if (reading.HasValue && !reading.Value.Passes)
-                CommitShoulderLift(shoulder, fitter.ShoulderLiftMm(shoulder) + (float)reading.Value.ShortfallMm);
-        }
-
-        static string LiftActionLabel(ClearanceReading? reading)
-        {
-            if (!reading.HasValue || reading.Value.Passes) return null;
-            var shortfall = reading.Value.ShortfallMm;
-            return shortfall < .001 ? "Lift <0.001 mm" : FormattableString.Invariant($"Lift {shortfall:0.###} mm");
-        }
 
         public void SetAutomaticFitVisible(bool visible)
         {
@@ -222,16 +202,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     HandleUtility.GetHandleSize(pivot) * .04f);
             }
             DrawClaspFit(fit);
-            for (int i = 0; i < fit.FaceClearances.Count; i++)
-            {
-                Handles.color = fit.FaceClearances[i].Color;
-                for (int j = 0; j < 3; j++)
-                {
-                    var a = fit.Vertices[fit.Triangles[3 * i + j]];
-                    var b = fit.Vertices[fit.Triangles[3 * i + (j + 1) % 3]];
-                    Handles.DrawLine(a, b);
-                }
-            }
+            DrawFaces(fit.Vertices, fit.Triangles, fit.FaceClearances);
         }
 
         void DrawFitReading(CordFitPreview fit, Vector3 cameraForward)

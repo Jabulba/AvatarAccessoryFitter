@@ -184,9 +184,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal LoopCurve(Vector3[] points)
         {
             this.points = points;
-            lengths = new float[points.Length + 1];
-            for (int i = 0; i < points.Length; i++)
-                lengths[i + 1] = lengths[i] + Vector3.Distance(points[i], points[(i + 1) % points.Length]);
+            lengths = Along(points);
         }
 
         internal Vector3 At(float distance)

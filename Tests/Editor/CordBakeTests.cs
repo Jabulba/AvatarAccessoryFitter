@@ -257,7 +257,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var materials = first.GetComponent<MeshRenderer>().sharedMaterials;
             int components = scene.GetRootGameObjects().Sum(root => root.GetComponentsInChildren<Component>(true).Length);
 
-            window.SetAutomaticFitVisible(true);
+            window.ContinueSetup();
             var version = Bake();
             Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
             var filter = first.GetComponent<MeshFilter>();

@@ -183,7 +183,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void TheCordSinksIntoFurInsteadOfRidingOnTheTips()
         {
             Build(.05f);
-            float bare = Length(Fit(Neck, Quaternion.identity).Path);
+            float bare = AutomaticFitTests.Length(Fit(Neck, Quaternion.identity).Path);
             Object.DestroyImmediate(avatar);
             Object.DestroyImmediate(humanoid);
             Object.DestroyImmediate(fitter);
@@ -191,7 +191,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Build(.05f, true);
             var furry = Fit(Neck, Quaternion.identity);
             // The tips reach 60 mm beyond the neck. Riding on them would add far more.
-            Assert.That(Length(furry.Path), Is.EqualTo(bare).Within(.03f));
+            Assert.That(AutomaticFitTests.Length(furry.Path), Is.EqualTo(bare).Within(.03f));
             AssertSmooth(furry);
         }
 
@@ -220,7 +220,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var fit = Fit(Neck, Quaternion.identity);
             // The fallback may bend sharply over a flat sheet, but must not fold or cross itself.
             Assert.That(fit.PathFindings.Where(f => f.IsFailure).Select(f => f.Explanation), Is.Empty);
-            Assert.That(Length(fit.Path), Is.EqualTo(2 * Mathf.PI * .08f).Within(.1f));
+            Assert.That(AutomaticFitTests.Length(fit.Path), Is.EqualTo(2 * Mathf.PI * .08f).Within(.1f));
         }
 
         [Test]
@@ -377,8 +377,5 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         static void AssertSmooth(CordFitPreview fit) => Assert.That(fit.PathFindings
             .Select(f => $"{f.Section}: {f.Explanation} at {(fit.Path[f.Section] - Neck) * 1000:F0} mm"), Is.Empty);
-
-        static float Length(IReadOnlyList<Vector3> path) =>
-            Enumerable.Range(0, path.Count).Sum(i => Vector3.Distance(path[i], path[(i + 1) % path.Count]));
     }
 }

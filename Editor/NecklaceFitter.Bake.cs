@@ -88,7 +88,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     review.Advise($"Cord section {finding.Section + 1} · {finding.Explanation}. Check the silhouette or spread the lift.");
         }
 
-        public string LastBakeError { get; private set; }
+        // Unity would turn null into an empty message when scripts reload.
+        [field: System.NonSerialized] public string LastBakeError { get; private set; }
 
         string ValidateBake(out CordFitPreview preview)
         {
@@ -288,6 +289,11 @@ namespace Jabulba.AvatarAccessoryFitter
             root.position = displacement.MultiplyPoint3x4(root.position);
         }
 
+        static void KeepOverride(Component changed)
+        {
+            if (PrefabUtility.IsPartOfPrefabInstance(changed)) PrefabUtility.RecordPrefabInstancePropertyModifications(changed);
+        }
+
         void PlaceRigidParts(CordFitPreview preview)
         {
             var root = PendantRoot(preview);
@@ -295,16 +301,14 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 Undo.RecordObject(root, "Bake necklace");
                 MovePendant(root, preview.Pendant.Displacement);
-                if (PrefabUtility.IsPartOfPrefabInstance(root))
-                    PrefabUtility.RecordPrefabInstancePropertyModifications(root);
+                KeepOverride(root);
             }
             var node = ClaspRoot(preview);
             if (!node) return;
             var pose = ClaspPose(node, preview.Clasp);
             Undo.RecordObject(node, "Bake necklace");
             node.SetLocalPositionAndRotation(pose.position, pose.rotation);
-            if (PrefabUtility.IsPartOfPrefabInstance(node))
-                PrefabUtility.RecordPrefabInstancePropertyModifications(node);
+            KeepOverride(node);
         }
 
         FitVersion SaveVersion(Mesh mesh, CordFitPreview preview, BakeReview review)
@@ -352,8 +356,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     ((MeshFilter)owner).sharedMesh = mesh;
                     pose = mesh.vertices;
                 }
-                if (PrefabUtility.IsPartOfPrefabInstance(owner))
-                    PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
+                KeepOverride(owner);
                 Undo.FlushUndoRecordObjects();
                 var measured = MeasureOutput(preview, pose, null, out var clearance);
                 if (!review.Includes(measured))

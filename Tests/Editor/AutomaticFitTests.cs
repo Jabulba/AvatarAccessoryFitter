@@ -1026,7 +1026,51 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             AssertThickness(fit, source, sides);
         }
 
-        static float Length(IReadOnlyList<Vector3> path) =>
+        [Test]
+        public void AProtrudingSideCannotPushTheFrontTowardTheShoulder()
+        {
+            var front = fitter.CordPath[12];
+            Assert.That(front.x, Is.InRange(.056f, .057f));
+            fitter.Mark(CordLandmark.Front, front);
+            support.Clear();
+            support.vertices = new[]
+            {
+                new Vector3(-.2f, -.1f, .115f), new Vector3(.2f, -.1f, .115f), new Vector3(0, .1f, .115f),
+                new Vector3(.2f, -.1f, -.065f), new Vector3(-.2f, -.1f, -.065f), new Vector3(0, .1f, -.065f),
+                // The side catches the projected front and neighbouring rings.
+                new Vector3(.062f, -.02f, .1f), new Vector3(.062f, .02f, .1f), new Vector3(.062f, 0, .13f)
+            };
+            support.triangles = new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+            fitter.AddFittingSurface(body);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit.Path[0].x, Is.EqualTo(front.x).Within(.00001f));
+            Assert.That(fit.Path[0].y, Is.EqualTo(front.y).Within(.00001f));
+            Assert.That(fit.Path[0].z, Is.EqualTo(.11708f).Within(.00001f));
+        }
+
+        [Test]
+        public void PermittedOverlapAtAGrazingFoldStopsAtItsInnerEdge()
+        {
+            // The chest ray passes through the middle of a 20 mm fold
+            // with a rise of only two micrometres.
+            support.Clear();
+            support.vertices = new[]
+            {
+                new Vector3(-.02f, -.000001f, .105f), new Vector3(.02f, -.000001f, .105f),
+                new Vector3(0, .000001f, .125f)
+            };
+            support.triangles = new[] { 0, 1, 2 };
+            fitter.AddFittingSurface(body);
+            fitter.SetCordClearance(-2);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            // At most 0.92 mm of the allowance remains beyond the 1.08 mm radius.
+            Assert.That(fit.Path[0].z, Is.EqualTo(.10408f).Within(.00001f));
+            Assert.That(fit.Clearance.Passes, Is.True, fit.Clearance.Label);
+        }
+
+        internal static float Length(IReadOnlyList<Vector3> path) =>
             Enumerable.Range(0, path.Count).Sum(i => Vector3.Distance(path[i], path[(i + 1) % path.Count]));
 
         static void AssertThickness(CordFitPreview fit, Vector3[] source, int sides)
