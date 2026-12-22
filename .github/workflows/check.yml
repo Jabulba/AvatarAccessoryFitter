@@ -1,0 +1,15 @@
+name: Check
+
+# Unity tests need avatars that cannot be published, so they run on the maintainer's computer.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 .github/release.py check
