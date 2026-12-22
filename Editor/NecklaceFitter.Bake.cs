@@ -19,7 +19,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 // just the pendant if a fitted mesh has since been deleted.
                 // Only an unambiguous record for this root can replace a guess.
                 var saved = Histories.Values.Single();
-                return !confirmed && saved && saved.rootId == Id(necklace) ? saved : null;
+                return !confirmed && saved && Same(saved.rootId, Id(necklace)) ? saved : null;
             }
         }
         public CordSetup OriginalSetup => SelectedHistory?.original;
@@ -60,8 +60,8 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!necklace || string.IsNullOrEmpty(necklace.scene.path)) return;
             foreach (var renderer in necklace.GetComponentsInChildren<Renderer>(true))
             {
-                var saved = For(renderer);
-                if (saved && saved.rendererId == Id(renderer)) histories.Add(renderer, saved);
+                var saved = ForNecklaceOrCopy(renderer);
+                if (saved && Same(saved.rendererId, Id(renderer))) histories.Add(renderer, saved);
             }
         }
 
@@ -395,6 +395,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     record.rendererId = Id(cord);
                     record.rootId = Id(necklace);
                     record.original = original;
+                    record.RememberRoutes(cord.transform);
                     AssetDatabase.CreateAsset(record, PathFor(record.rendererId));
                 }
                 else
@@ -402,6 +403,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     record.original = original.WithMissingPlacements(before, original: true);
                     for (int i = 0; i < prior.Length; i++)
                         record.versions[i].setup = prior[i].WithMissingPlacements(before);
+                    record.RememberRoutes(cord.transform);
                     EditorUtility.SetDirty(record);
                     AssetDatabase.SaveAssetIfDirty(record);
                 }

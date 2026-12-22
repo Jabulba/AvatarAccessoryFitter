@@ -13,7 +13,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (!selection || !selection.scene.isLoaded) return selection;
             var renderer = selection.GetComponent<Renderer>();
-            if (renderer && NecklaceHistory.For(renderer) is { } saved)
+            if (renderer && NecklaceHistory.ForNecklaceOrCopy(renderer) is { } saved && saved)
             {
                 var root = NecklaceHistory.Resolve<GameObject>(saved.rootId);
                 if (root && renderer.transform.IsChildOf(root.transform)) return root;

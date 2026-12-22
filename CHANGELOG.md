@@ -9,5 +9,5 @@ First release.
 - Click fur in the Scene view to let the necklace pass through it instead of going around.
 - Attaches the necklace to a bone, directly or with a VRCFury Armature Link.
 - Solid preview, a switch between the fitted and original necklace, and an option to hide fur and hair while you work.
-- Bakes to a new mesh and keeps every fit, so you can adjust it later or restore the original.
+- Bakes to a new mesh and keeps every fit, so you can adjust it later or restore the original. Unpacking the prefab or copying the necklace, the avatar or the scene keeps them too.
 - Works with PC and mobile versions of a necklace.

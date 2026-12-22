@@ -58,14 +58,14 @@ namespace Jabulba.AvatarAccessoryFitter
             Component owner = renderer is SkinnedMeshRenderer ? renderer : renderer.GetComponent<MeshFilter>();
             if (!owner) return Reject("The cord mesh component is missing.");
 
-            bool Reparented(Transform node, string parentId) => parentId != null && ParentId(node) != parentId;
+            bool Reparented(Transform node, string parentId) => parentId != null && !Same(ParentId(node), parentId);
             var assigned = SharedMesh(renderer);
             var current = !assigned ? null : assigned == saved.original.Mesh ? refitBaseline ?? saved.original :
                 saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
             // Attaching the necklace to a bone or moving it to another avatar gives it a new parent.
             // Its saved position means nothing there, so leave it in place and restore only what is inside it.
             bool carried = Reparented(root.transform, setup.RootParentId) ||
-                current?.RootParentId != null && setup.RootParentId != null && current.RootParentId != setup.RootParentId;
+                current?.RootParentId != null && setup.RootParentId != null && !Same(current.RootParentId, setup.RootParentId);
             if (renderer.transform != root.transform && Reparented(renderer.transform, setup.CordParentId))
                 return Reject("Return the cord to its saved parent before restoring its local position.");
             var parts = saved.RigidParts(setup, action == SetupAction.Switch ? version : null).ToArray();
@@ -86,6 +86,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 foreach (var target in targets)
                 {
+                    if (!current.RecordsOverridesOf(target)) continue;
                     var recorded = SavedProperties(current, target).Select(change => change.Path).ToHashSet();
                     // Switching can require a new override to preserve a
                     // slider whose inherited default has changed since Bake.
@@ -152,7 +153,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.RegisterCompleteObjectUndo(this, action);
             try
             {
-                foreach (var target in targets.Where(t => PrefabUtility.GetCorrespondingObjectFromSource(t)).ToArray())
+                foreach (var target in targets.Where(setup.RecordsOverridesOf).ToArray())
                 {
                     RestorePrefabProperties(setup, target);
                     targets.Remove(target);
@@ -185,6 +186,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     else ((MeshFilter)owner).sharedMesh = setup.Mesh;
                     if (overrideDefaults) PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 }
+                foreach (var target in targets) KeepOverride(target);
 
                 DiscoverPieces();
                 if (version != null) LoadChoices(version, operation == SetupAction.Refit ? setup.Mesh : null);
@@ -276,7 +278,7 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var piece in pieces)
             {
                 string id = Id(piece.Renderer);
-                var match = version.pieces.FirstOrDefault(p => p.rendererId == id && p.firstIndex == piece.SourceIndices[0]);
+                var match = version.pieces.FirstOrDefault(p => Same(p.rendererId, id) && p.firstIndex == piece.SourceIndices[0]);
                 piece.Role = match?.role ?? PieceRole.Unknown;
                 unmatched.Remove(match);
             }
