@@ -1,0 +1,43 @@
+name: Release
+
+# Publishes the version in package.json, then refreshes the Creator Companion listing.
+on:
+  workflow_dispatch:
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the release if this version has none
+        run: |
+          version=$(python3 .github/release.py pack out)
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "$version is already released. Only the listing is refreshed."
+          else
+            gh release create "$version" out/*.zip out/package.json --title "$version" --notes-file out/notes.md --target "$GITHUB_SHA"
+          fi
+      - name: Build the listing from every release
+        run: |
+          gh release list --exclude-drafts --limit 1000 --json tagName -q '.[].tagName' | while read -r tag; do
+            gh release download "$tag" --pattern package.json --dir "manifests/$tag"
+          done
+          python3 .github/release.py list manifests site
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: pages
+        uses: actions/deploy-pages@v5
