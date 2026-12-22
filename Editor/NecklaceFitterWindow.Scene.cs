@@ -1,0 +1,201 @@
+using System;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    public sealed partial class NecklaceFitterWindow
+    {
+        [SerializeField] bool showMeasurements, hideCovering;
+        readonly System.Collections.Generic.List<Renderer> hiddenCovering = new();
+        bool showOriginal;
+        NecklaceFitter.SolidPreview solid;
+        CordFitPreview solidFit;
+
+        // Comparing two fits or explaining a measurement needs the technical overlay.
+        bool ShowsMeasurements => showMeasurements || fitComparisonVisible;
+
+        void UpdateSolidPreview()
+        {
+            bool hide = showAutomaticFit && hideCovering && !Playing;
+            UpdateTrimmed(hide && !clipping);
+            UpdateCovering(hide);
+            CordFitPreview wanted = null;
+            if (showAutomaticFit && !showOriginal && !Playing && !ShowsBakedResult)
+                wanted = FrontDragPreview ?? displayedFit;
+            // The copies belong to the scene that was open and can vanish with it.
+            if (wanted == solidFit && (solid == null || solid.Alive)) return;
+            RemoveSolidPreview();
+            solidFit = wanted;
+            if (wanted == null) return;
+            try { solid = new NecklaceFitter.SolidPreview(fitter, wanted); }
+            // The bake review explains a fit that cannot become a mesh. Keep the window usable.
+            catch (InvalidOperationException) { solid = null; }
+        }
+
+        void UpdateCovering(bool hide)
+        {
+            var wanted = hide ? Covering().Select(source => source.GetComponent<Renderer>()).Where(covering => covering).ToArray()
+                : Array.Empty<Renderer>();
+            foreach (var covering in hiddenCovering)
+                // A mesh the necklace has just been rested on may already be drawn by a trimmed copy.
+                if (covering && !wanted.Contains(covering) && !trimmed.Any(mesh => mesh.Source == covering)) covering.forceRenderingOff = false;
+            foreach (var covering in wanted) covering.forceRenderingOff = true;
+            hiddenCovering.Clear();
+            hiddenCovering.AddRange(wanted);
+        }
+
+        void RestoreScene()
+        {
+            StopClipping();
+            UpdateCovering(false);
+            UpdateTrimmed(false);
+            RemoveSolidPreview();
+        }
+
+        void RemoveSolidPreview()
+        {
+            solid?.Dispose();
+            solid = null;
+            solidFit = null;
+        }
+
+        void OnBecameInvisible() => RestoreScene();
+
+        void OnBecameVisible() => Refresh();
+
+        void OnPlayModeChanged(PlayModeStateChange change)
+        {
+            if (change == PlayModeStateChange.ExitingEditMode) RestoreScene();
+            Refresh();
+        }
+
+        void DrawFit()
+        {
+            var fit = FrontDragPreview ?? displayedFit;
+            if (fit == null || showOriginal) return;
+            using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
+            if (Event.current.type == EventType.Repaint && !Dragging) DrawProblems(fit);
+            if (!clipping) DrawGrips(fit);
+        }
+
+        // Mark only what needs attention.
+        void DrawProblems(CordFitPreview fit)
+        {
+            var camera = SceneView.currentDrawingSceneView.camera.transform;
+            if (status != null)
+                foreach (var issue in status.FailedChecks)
+                {
+                    if (issue.Check != "clearance") continue;
+                    if (issue.Part == "Cord") Tint(fit.Vertices, fit.Triangles, fit.FaceClearances, fit.Clearance);
+                    else if ((issue.Part == "Pendant" ? fit.Pendant : fit.Clasp) is RigidFitPreview part)
+                        Tint(part.Vertices, part.Triangles, part.FaceClearances, part.Clearance);
+                }
+            foreach (var finding in fit.PathFindings)
+            {
+                if (!finding.IsFailure && finding.Section != selectedSection) continue;
+                var point = fit.Path[finding.Section];
+                Handles.color = finding.IsFailure ? IssueColor : new Color(1, .71f, .12f);
+                Handles.DrawWireDisc(point, camera.forward, HandleUtility.GetHandleSize(point) * .1f, 3);
+                Callout(point, finding.IsFailure ? "!  Cord folds here" : "Sharp bend");
+            }
+
+            void Tint(System.Collections.Generic.IReadOnlyList<Vector3> vertices, System.Collections.Generic.IReadOnlyList<int> triangles,
+                System.Collections.Generic.IReadOnlyList<ClearanceReading> faces, ClearanceReading worst)
+            {
+                Handles.color = new Color(IssueColor.r, IssueColor.g, IssueColor.b, .65f);
+                for (int i = 0; i < faces.Count; i++)
+                    if (!faces[i].Passes)
+                        Handles.DrawAAConvexPolygon(vertices[triangles[3 * i]], vertices[triangles[3 * i + 1]], vertices[triangles[3 * i + 2]]);
+                Handles.color = IssueColor;
+                Callout(worst.OutsidePoint, $"!  {Math.Max(worst.ShortfallMm, .01):0.0#} mm too close");
+            }
+
+            void Callout(Vector3 point, string text)
+            {
+                var label = point + (camera.up + camera.right) * (HandleUtility.GetHandleSize(point) * .35f);
+                Handles.DrawAAPolyLine(2, point, label);
+                SceneLabel(label, text, Handles.color);
+            }
+        }
+
+        void DrawGrips(CordFitPreview fit)
+        {
+            Grip("Height", fit.Front, Vector3.up, -LiveFrontValue(FrontHandle.Drop), draggingFront == FrontHandle.Drop,
+                () => BeginFrontDrag(FrontHandle.Drop), mm => UpdateFrontDrag(-mm), EndFrontDrag);
+            if (fit.WidthHandle is Vector3 side)
+                Grip("Width", side, fit.Right, LiveFrontValue(FrontHandle.Width), draggingFront == FrontHandle.Width,
+                    () => BeginFrontDrag(FrontHandle.Width), UpdateFrontDrag, EndFrontDrag);
+            foreach (var shoulder in new[] { CordLandmark.LeftShoulder, CordLandmark.RightShoulder })
+                Grip(ObjectNames.NicifyVariableName(shoulder.ToString()), fit.Path[fit.LandmarkSection(shoulder)], Vector3.up,
+                    fitter.ShoulderLiftMm(shoulder), draggingShoulder == shoulder,
+                    () => BeginShoulderDrag(shoulder), UpdateShoulderDrag, EndShoulderDrag);
+        }
+
+        Vector3 gripOrigin;
+        int hoveredGrip;
+
+        void Grip(string label, Vector3 point, Vector3 axis, float valueMm, bool dragging, Action begin, Action<float> update, Action end)
+        {
+            int id = GUIUtility.GetControlID(label.GetHashCode(), FocusType.Passive);
+            bool hot = GUIUtility.hotControl == id;
+            bool hover = GUIUtility.hotControl == 0 && HandleUtility.nearestControl == id;
+            float size = HandleUtility.GetHandleSize(point);
+            using var draw = new Handles.DrawingScope(hot || hover ? Color.white : new Color(.2f, .93f, .88f));
+            EditorGUI.BeginChangeCheck();
+            var moved = Handles.Slider(id, point, axis, size * .055f, Dot, 0);
+            bool changed = EditorGUI.EndChangeCheck();
+            if (!hot && GUIUtility.hotControl == id)
+            {
+                gripOrigin = point;
+                begin();
+            }
+            if (changed && dragging) update(Vector3.Dot(moved - gripOrigin, axis) * 1000);
+            if (hot && GUIUtility.hotControl != id && dragging)
+            {
+                end();
+                Refresh();
+            }
+            if (Event.current.type == EventType.MouseMove && hover != (hoveredGrip == id))
+            {
+                hoveredGrip = hover ? id : 0;
+                HandleUtility.Repaint();
+            }
+            if (Event.current.type != EventType.Repaint || !hot && !hover) return;
+            Handles.DrawLine(point - axis * size * .3f, point + axis * size * .3f, 2);
+            var camera = SceneView.currentDrawingSceneView.camera.transform;
+            SceneLabel(point + (camera.up + camera.right) * (size * .12f), $"{label}  {valueMm:+0.#;-0.#;0} mm", Color.white);
+        }
+
+        static void Dot(int id, Vector3 position, Quaternion rotation, float size, EventType type)
+        {
+            if (type is EventType.Layout or EventType.MouseMove)
+            {
+                HandleUtility.AddControl(id, HandleUtility.DistanceToCircle(position, size));
+                return;
+            }
+            if (type != EventType.Repaint) return;
+            var facing = SceneView.currentDrawingSceneView.camera.transform.forward;
+            var color = Handles.color;
+            Handles.color = new Color(0, 0, 0, .7f);
+            Handles.DrawSolidDisc(position, facing, size * 1.3f);
+            Handles.color = color;
+            Handles.DrawSolidDisc(position, facing, size);
+        }
+
+        static void SceneLabel(Vector3 position, string text, Color color)
+        {
+            var content = new GUIContent(text);
+            var style = new GUIStyle(EditorStyles.boldLabel) { padding = new RectOffset(5, 5, 2, 2) };
+            style.normal.textColor = style.hover.textColor = color;
+            var size = style.CalcSize(content);
+            var corner = HandleUtility.WorldToGUIPoint(position);
+            Handles.BeginGUI();
+            var rect = new Rect(corner.x, corner.y - size.y, size.x, size.y);
+            EditorGUI.DrawRect(rect, new Color(.1f, .1f, .1f, .85f));
+            GUI.Label(rect, content, style);
+            Handles.EndGUI();
+        }
+    }
+}

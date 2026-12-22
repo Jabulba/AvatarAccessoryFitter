@@ -1,0 +1,20 @@
+{
+  "name": "com.jabulba.avatar-accessory-fitter",
+  "version": "0.1.0",
+  "displayName": "Avatar Accessory Fitter",
+  "description": "Fit a necklace to a VRChat avatar in the Unity Editor. Choose the necklace and the avatar, adjust it and bake.",
+  "unity": "6000.0",
+  "license": "MIT",
+  "author": {
+    "name": "Jabulba",
+    "url": "https://github.com/Jabulba"
+  },
+  "documentationUrl": "https://github.com/Jabulba/AvatarAccessoryFitter#readme",
+  "changelogUrl": "https://github.com/Jabulba/AvatarAccessoryFitter/blob/main/CHANGELOG.md",
+  "keywords": [
+    "vrchat",
+    "avatar",
+    "necklace",
+    "accessory"
+  ]
+}

@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    /// <summary>
+    /// Finds how a necklace hangs on a body. A loop starts wider than the neck and tightens
+    /// around it, pulled down by its own weight, with its front held at the attachment point.
+    /// The length of the loop is an outcome, so any necklace fits any neck.
+    /// </summary>
+    internal sealed class NecklaceDrape
+    {
+        readonly BodyVolume body;
+        readonly AvatarNeck frame;
+        readonly bool pendant;
+        readonly Vector3 center;
+        readonly float girth;
+        // Share of the weight that lets a plain cord rest at the chosen height. Found while settling.
+        float heft = 1;
+
+        /// <summary>The narrowest slice of the neck, where a tight loop would sit.</summary>
+        internal Vector3 NeckCenter => center;
+        internal float NeckRadius => girth;
+        /// <summary>False when the surface has no neck to go around, such as a lone piece of clothing.</summary>
+        internal bool HasNeck { get; }
+        internal float Shoulders => frame.Shoulders;
+
+        internal NecklaceDrape(BodyVolume body, bool pendant)
+        {
+            this.body = body;
+            this.pendant = pendant;
+            frame = body.Frame;
+            var neck = Narrowest();
+            HasNeck = neck.HasValue;
+            (center, girth) = neck ?? (frame.Neck, frame.Shoulders * .2f);
+        }
+
+        (Vector3 center, float radius)? Narrowest()
+        {
+            var axis = (frame.Head - frame.Neck).normalized;
+            if (axis.y < .3f) axis = Vector3.up;
+            float height = Mathf.Max(Vector3.Distance(frame.Neck, frame.Head), frame.Shoulders * .2f);
+            var forward = Vector3.ProjectOnPlane(frame.Forward, axis).normalized;
+            const int angles = 48;
+            Vector3 best = frame.Neck;
+            float smallest = float.PositiveInfinity;
+            for (int step = 0; step <= 12; step++)
+            {
+                var slice = frame.Neck + axis * (height * Mathf.Lerp(-.3f, .9f, step / 12f));
+                float total = 0;
+                var middle = Vector3.zero;
+                int hits = 0;
+                for (int i = 0; i < angles; i++)
+                {
+                    var direction = Quaternion.AngleAxis(360f * i / angles, axis) * forward;
+                    if (body.Exit(slice, direction, 0, frame.Shoulders) is not Vector3 edge) continue;
+                    total += Vector3.Distance(slice, edge);
+                    middle += edge;
+                    hits++;
+                }
+                if (hits < angles * 3 / 4 || total / hits >= smallest) continue;
+                smallest = total / hits;
+                best = middle / hits;
+            }
+            return float.IsInfinity(smallest) ? null : (best, smallest);
+        }
+
+        /// <summary>The attachment point on the chest at this height, resting on the body.</summary>
+        internal Vector3 Attachment(float height, float sideways, float offset)
+        {
+            // Look forward from the spine so that arms and muzzle stay out of the way.
+            float t = Mathf.InverseLerp(frame.Neck.y, frame.Hips.y, height);
+            var start = height > frame.Neck.y ? center : Vector3.Lerp(frame.Neck, frame.Hips, t);
+            start.y = height;
+            start += frame.Right * (sideways - Vector3.Dot(start - frame.Neck, frame.Right));
+            return body.Exit(start, frame.Forward, offset, frame.Shoulders) ?? start + frame.Forward * (girth + offset);
+        }
+
+        /// <summary>
+        /// Closed loop starting at the attachment and running over the avatar's right shoulder first.
+        /// The offset is the distance from the body to the centerline at a fraction of the loop.
+        /// </summary>
+        internal Vector3[] Solve(Vector3 attachment, Func<float, float> offset)
+        {
+            int count = 24;
+            var loop = new Vector3[count];
+            float wide = girth * 1.7f;
+            for (int i = 0; i < count; i++)
+            {
+                float angle = 2 * Mathf.PI * i / count;
+                float front = (1 + Mathf.Cos(angle)) * .5f;
+                var around = center + (frame.Right * Mathf.Sin(angle) + frame.Forward * Mathf.Cos(angle)) * wide;
+                around.y = Mathf.Lerp(center.y, attachment.y, front * front);
+                loop[i] = around;
+            }
+            loop[0] = attachment;
+            heft = 1;
+            Relax(loop, offset, 400);
+            while (loop.Length < 192)
+            {
+                loop = Refine(loop);
+                Relax(loop, offset, loop.Length < 100 ? 300 : 240);
+            }
+            return loop;
+        }
+
+        /// <summary>Settle the loop under tension, weight, and a little stiffness. Point 0 is the attachment.</summary>
+        internal void Relax(Vector3[] loop, Func<float, float> offset, int passes)
+        {
+            int n = loop.Length;
+            var curve = loop;
+            var next = new Vector3[n];
+            var clear = new float[n];
+            for (int i = 0; i < n; i++) clear[i] = offset((float)i / n);
+            // Weigh a fixed length so that a sagging loop cannot grow heavier and run away.
+            float spacing = 2 * Mathf.PI * girth * 1.5f / n;
+            // In free air the curve settles where its bend radius equals the slack.
+            // A pendant pulls its cord into a V. An unweighted cord sags into a U.
+            float slack = girth * (pendant ? 5f : 1.6f);
+            var weight = Vector3.down * (spacing * spacing / slack);
+            // Stiffness spreads a bend over about this length instead of creasing.
+            float spread = girth * .12f, stiff = spread * spread / (spacing * spacing);
+            float height = curve[0].y;
+            for (int pass = 0; pass < passes; pass++)
+            {
+                next[0] = curve[0];
+                if (!pendant)
+                {
+                    // The front keeps its height. Balance the weight until that is
+                    // where the cord would settle, or it would peak at the front.
+                    var rest = Settle(0, true);
+                    float pull = weight.magnitude * .5f;
+                    heft = Mathf.Clamp(heft * (1 + Mathf.Clamp((rest.y - height) / pull, -1, 1) * .02f), .02f, 3);
+                    rest.y = height;
+                    rest += frame.Right * Vector3.Dot(curve[0] - rest, frame.Right);
+                    float buried = clear[0] - body.Distance(rest);
+                    if (buried > 0) rest += frame.Forward * buried;
+                    next[0] = rest;
+                }
+                for (int i = 1; i < n; i++)
+                {
+                    // A loaded pendant makes a real corner. Do not stiffen across it.
+                    var p = Settle(i, !pendant || i > 1 && i < n - 1);
+                    float depth = clear[i] - body.Distance(p);
+                    if (depth > 0) p += body.Outward(p) * depth;
+                    next[i] = p;
+                }
+                (curve, next) = (next, curve);
+            }
+            if (curve != loop) curve.CopyTo(loop, 0);
+
+            Vector3 Settle(int i, bool bends)
+            {
+                Vector3 Point(int at) => curve[(at + n) % n];
+                var near = Point(i - 1) + Point(i + 1);
+                float k = bends ? stiff : 0;
+                var target = (near + k * (4 * near - Point(i - 2) - Point(i + 2)) + weight * heft) / (2 + 6 * k);
+                // Stiffness overshoots unless it moves halfway.
+                return k == 0 ? target : Vector3.Lerp(curve[i], target, .6f);
+            }
+        }
+
+        static Vector3[] Refine(Vector3[] loop)
+        {
+            int n = loop.Length;
+            var result = new Vector3[n * 2];
+            for (int i = 0; i < n; i++)
+            {
+                result[2 * i] = loop[i];
+                result[2 * i + 1] = (loop[i] + loop[(i + 1) % n]) * .5f;
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Points at even or uneven distances along a closed loop.</summary>
+    internal sealed class LoopCurve
+    {
+        readonly Vector3[] points;
+        readonly float[] lengths;
+        internal float Length => lengths[^1];
+
+        internal LoopCurve(Vector3[] points)
+        {
+            this.points = points;
+            lengths = Along(points);
+        }
+
+        internal Vector3 At(float distance)
+        {
+            distance = Mathf.Repeat(distance, Length);
+            int i = Array.BinarySearch(lengths, distance);
+            if (i < 0) i = ~i - 1;
+            i = Mathf.Clamp(i, 0, points.Length - 1);
+            float t = Mathf.InverseLerp(lengths[i], lengths[i + 1], distance);
+            int n = points.Length;
+            Vector3 a = points[(i + n - 1) % n], b = points[i], c = points[(i + 1) % n], d = points[(i + 2) % n];
+            // The attachment is a real corner under load. Do not round it past the body.
+            if (i == 0) a = b;
+            if (i == n - 1) d = c;
+            return .5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * (t * t) + (3 * b - a - 3 * c + d) * (t * t * t));
+        }
+
+        internal static float[] Along(IReadOnlyList<Vector3> loop)
+        {
+            var result = new float[loop.Count + 1];
+            for (int i = 0; i < loop.Count; i++) result[i + 1] = result[i] + Vector3.Distance(loop[i], loop[(i + 1) % loop.Count]);
+            return result;
+        }
+    }
+}

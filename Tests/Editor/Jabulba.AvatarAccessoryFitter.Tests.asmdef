@@ -1,0 +1,14 @@
+{
+  "name": "Jabulba.AvatarAccessoryFitter.Tests",
+  "rootNamespace": "Jabulba.AvatarAccessoryFitter.Tests",
+  "references": ["Jabulba.AvatarAccessoryFitter.Editor"],
+  "includePlatforms": ["Editor"],
+  "versionDefines": [
+    {
+      "name": "com.vrchat.avatars",
+      "expression": "3.11.0-beta.3",
+      "define": "AAF_VRCHAT_PLATFORM_OVERRIDES"
+    }
+  ],
+  "optionalUnityReferences": ["TestAssemblies"]
+}
