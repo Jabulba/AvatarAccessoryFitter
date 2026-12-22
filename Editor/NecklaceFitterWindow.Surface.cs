@@ -37,19 +37,11 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawFittingSurfaceControls()
         {
-            EditorGUILayout.LabelField("Fitting surface", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Pose the avatar in the Scene view or preview a clip in the Animation window. " +
                 "The fitting surface follows the current pose.", MessageType.Info);
             if (GUILayout.Button("Add selected surface meshes")) AddSelectedFittingSurfaces();
 
-            if (Event.current.type == EventType.Layout || displayedSurfaceChoices == null)
-            {
-                var surface = SurfaceWorkflow.CaptureFittingSurface();
-                displayedSurfaceChoices = surface.Selections;
-                hasSurface = surface.HasUsableSurface;
-                displayedFit = showAutomaticFit && !proposedSurfaces ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(surface)) : null;
-            }
             if (displayedSurfaceChoices.Count == 0)
                 EditorGUILayout.HelpBox("Select the fitting mesh in the Scene view or Hierarchy and add it.",
                     MessageType.Warning);

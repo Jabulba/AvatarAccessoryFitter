@@ -1,0 +1,316 @@
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter.Tests
+{
+    /// <summary>Fits on a humanoid, where the skeleton places and sizes the loop.</summary>
+    public class AvatarFitTests
+    {
+        const int Rings = 96, Sides = 8;
+        static readonly Vector3 Neck = new(0, 1.45f, 0);
+
+        NecklaceFitter fitter;
+        NecklaceFitterWindow window;
+        GameObject avatar, loop;
+        Avatar humanoid;
+        readonly List<Object> meshes = new();
+
+        [SetUp]
+        public void SetUp() => fitter = ScriptableObject.CreateInstance<NecklaceFitter>();
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (window) Object.DestroyImmediate(window);
+            Undo.ClearUndo(fitter);
+            Object.DestroyImmediate(fitter);
+            Object.DestroyImmediate(avatar);
+            Object.DestroyImmediate(loop);
+            Object.DestroyImmediate(humanoid);
+            foreach (var mesh in meshes) Object.DestroyImmediate(mesh);
+            meshes.Clear();
+        }
+
+        void Build(float neckRadius, bool fur = false)
+        {
+            avatar = new GameObject("Avatar");
+            var bones = new Dictionary<string, Transform>();
+            void Bone(string name, string parent, float x, float y)
+            {
+                var bone = new GameObject(name).transform;
+                bone.SetParent(parent == null ? avatar.transform : bones[parent]);
+                bone.position = new Vector3(x, y, 0);
+                bones.Add(name, bone);
+            }
+            Bone("Hips", null, 0, .95f);
+            Bone("Spine", "Hips", 0, 1.1f);
+            Bone("Neck", "Spine", Neck.x, Neck.y);
+            Bone("Head", "Neck", 0, 1.55f);
+            foreach (var (side, x) in new[] { ("Left", -1), ("Right", 1) })
+            {
+                Bone(side + "UpperArm", "Spine", x * .16f, 1.4f);
+                Bone(side + "LowerArm", side + "UpperArm", x * .4f, 1.4f);
+                Bone(side + "Hand", side + "LowerArm", x * .62f, 1.4f);
+                Bone(side + "UpperLeg", "Hips", x * .09f, .9f);
+                Bone(side + "LowerLeg", side + "UpperLeg", x * .09f, .5f);
+                Bone(side + "Foot", side + "LowerLeg", x * .09f, .08f);
+            }
+            humanoid = AvatarBuilder.BuildHumanAvatar(avatar, new HumanDescription
+            {
+                human = bones.Keys.Select(name => new HumanBone
+                {
+                    boneName = name, humanName = name, limit = new HumanLimit { useDefaultValues = true }
+                }).ToArray(),
+                skeleton = avatar.GetComponentsInChildren<Transform>().Select(t => new SkeletonBone
+                {
+                    name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale
+                }).ToArray(),
+                upperArmTwist = .5f, lowerArmTwist = .5f, upperLegTwist = .5f, lowerLegTwist = .5f,
+                armStretch = .05f, legStretch = .05f
+            });
+            Assert.That(humanoid.isValid && humanoid.isHuman, Is.True);
+            avatar.AddComponent<Animator>().avatar = humanoid;
+
+            var parts = new List<CombineInstance>
+            {
+                Part(PrimitiveType.Sphere, new Vector3(0, 1.2f, 0), new Vector3(.18f, .28f, .12f), Quaternion.identity),
+                Part(PrimitiveType.Cylinder, new Vector3(0, 1.47f, 0), new Vector3(neckRadius, .12f, neckRadius), Quaternion.identity),
+                Part(PrimitiveType.Sphere, new Vector3(0, 1.66f, 0), new Vector3(.1f, .12f, .11f), Quaternion.identity)
+            };
+            for (int i = 0; fur && i < 12; i++)
+            {
+                var turn = Quaternion.AngleAxis(i * 30 + 15, Vector3.up);
+                parts.Add(Part(PrimitiveType.Sphere, Neck + turn * new Vector3(0, 0, neckRadius + .02f),
+                    new Vector3(.006f, .006f, .04f), turn * Quaternion.Euler(20, 0, 0)));
+            }
+            var mesh = new Mesh();
+            mesh.CombineMeshes(parts.ToArray(), true, true);
+            meshes.Add(mesh);
+            Assert.That(mesh.bounds.extents.x, Is.EqualTo(.18f).Within(.001f));
+            var body = new GameObject("Body", typeof(MeshFilter), typeof(MeshRenderer));
+            body.transform.SetParent(avatar.transform, false);
+            body.GetComponent<MeshFilter>().sharedMesh = mesh;
+        }
+
+        // The built-in shapes extend one unit from their center.
+        static CombineInstance Part(PrimitiveType type, Vector3 position, Vector3 halfSize, Quaternion rotation) => new()
+        {
+            mesh = Resources.GetBuiltinResource<Mesh>(type + ".fbx"), transform = Matrix4x4.TRS(position, rotation, halfSize)
+        };
+
+        void PlaceLoop(Vector3 position, Quaternion rotation)
+        {
+            Object.DestroyImmediate(loop);
+            loop = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
+            var tube = CordPathTests.PlainLoop(Rings, Sides);
+            meshes.Add(tube);
+            loop.GetComponent<MeshFilter>().sharedMesh = tube;
+            loop.transform.SetPositionAndRotation(position, rotation);
+        }
+
+        // The user's whole setup: one necklace, one avatar.
+        void SetUpWindow()
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(loop);
+            window.ChooseAvatar(avatar);
+            window.ContinueSetup();
+        }
+
+        GameObject Wear(string name)
+        {
+            var clothes = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            clothes.transform.SetParent(avatar.transform, false);
+            clothes.transform.position = new Vector3(0, 1.38f, 0);
+            clothes.transform.localScale = new Vector3(.2f, .1f, .15f);
+            clothes.GetComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
+            return clothes;
+        }
+
+        CordFitPreview Fit(Vector3 position, Quaternion rotation)
+        {
+            PlaceLoop(position, rotation);
+            fitter.SelectNecklace(loop);
+            fitter.AddFittingSurface(avatar.transform.Find("Body").gameObject);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            var fit = fitter.PreviewAutomaticFit();
+            Assert.That(fit, Is.Not.Null, fitter.AutomaticFitProblem);
+            return fit;
+        }
+
+        // The original loop has an 80 mm radius. One neck is far thinner, the other thicker.
+        [TestCase(.035f)]
+        [TestCase(.095f)]
+        public void TheLoopSizesItselfToTheNeckAndKeepsItsThickness(float neckRadius)
+        {
+            Build(neckRadius);
+            var fit = Fit(Neck, Quaternion.identity);
+
+            Assert.That(fit.Clearance.Passes, Is.True, fit.Clearance.Label);
+            AssertSmooth(fit);
+            float turns = 0;
+            for (int i = 0; i < fit.Path.Count; i++)
+            {
+                var a = Vector3.ProjectOnPlane(fit.Path[i] - Neck, Vector3.up);
+                var b = Vector3.ProjectOnPlane(fit.Path[(i + 1) % fit.Path.Count] - Neck, Vector3.up);
+                turns += Vector3.SignedAngle(a, b, Vector3.up);
+            }
+            Assert.That(Mathf.Abs(turns), Is.EqualTo(360).Within(.1f), "The cord does not go around the neck.");
+            Assert.That(-fit.Path.Min(p => p.z), Is.InRange(neckRadius, neckRadius + .04f), "The cord is not resting behind the neck.");
+
+            var vertices = new Vector3[fit.Vertices.Count];
+            for (int i = 0; i < vertices.Length; i++) vertices[fit.SourceIndices[i]] = fit.Vertices[i];
+            for (int i = 0; i < vertices.Length; i += Sides)
+                Assert.That(Vector3.Distance(vertices[i], vertices[i + Sides / 2]), Is.EqualTo(.002f).Within(.0001f));
+        }
+
+        [Test]
+        public void WhereTheNecklaceStartsDoesNotMatter()
+        {
+            Build(.05f);
+            var expected = Fit(Neck, Quaternion.identity).Path.ToArray();
+            var actual = Fit(new Vector3(3, -1, 2), Quaternion.Euler(0, 140, 0)).Path;
+            for (int i = 0; i < expected.Length; i++)
+                Assert.That(Vector3.Distance(actual[i], expected[i]), Is.LessThan(.001f), $"Section {i}");
+        }
+
+        [Test]
+        public void TheCordSinksIntoFurInsteadOfRidingOnTheTips()
+        {
+            Build(.05f);
+            float bare = Length(Fit(Neck, Quaternion.identity).Path);
+            Object.DestroyImmediate(avatar);
+            Object.DestroyImmediate(humanoid);
+            Object.DestroyImmediate(fitter);
+            SetUp();
+            Build(.05f, true);
+            var furry = Fit(Neck, Quaternion.identity);
+            // The tips reach 60 mm beyond the neck. Riding on them would add far more.
+            Assert.That(Length(furry.Path), Is.EqualTo(bare).Within(.03f));
+            AssertSmooth(furry);
+        }
+
+        [Test]
+        public void TheFrontMovesByTheRequestedDrop()
+        {
+            Build(.05f);
+            float before = Fit(Neck, Quaternion.identity).Front.y;
+            fitter.SetFrontDrop(20);
+            var lowered = fitter.PreviewAutomaticFit();
+            Assert.That(before - lowered.Front.y, Is.EqualTo(.02f).Within(.0005f));
+            Assert.That(lowered.Clearance.Passes, Is.True, lowered.Clearance.Label);
+        }
+
+        [Test]
+        public void ASurfaceWithoutANeckStillFitsWhereTheNecklaceWasPlaced()
+        {
+            Build(.05f);
+            var patch = new Mesh
+            {
+                vertices = new[] { new Vector3(-.2f, 1.3f, .1f), new Vector3(.2f, 1.3f, .1f), new Vector3(.2f, 1.5f, .1f), new Vector3(-.2f, 1.5f, .1f) },
+                triangles = new[] { 0, 1, 2, 0, 2, 3 }
+            };
+            meshes.Add(patch);
+            avatar.transform.Find("Body").GetComponent<MeshFilter>().sharedMesh = patch;
+            var fit = Fit(Neck, Quaternion.identity);
+            // The fallback may bend sharply over a flat sheet, but must not fold or cross itself.
+            Assert.That(fit.PathFindings.Where(f => f.IsFailure).Select(f => f.Explanation), Is.Empty);
+            Assert.That(Length(fit.Path), Is.EqualTo(2 * Mathf.PI * .08f).Within(.1f));
+        }
+
+        [Test]
+        public void ANecklaceAndAnAvatarAreAllTheWindowNeeds()
+        {
+            SetUpWindow();
+            Assert.That(window.Workflow.PathConfirmed, Is.True);
+            Assert.That(window.Workflow.Avatar, Is.EqualTo(avatar));
+            Assert.That(window.VisibleSceneClearance?.Passes, Is.True);
+        }
+
+        [Test]
+        public void AnAvatarGivenAsTheNecklaceIsUsedAsTheAvatar()
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(avatar);
+            Assert.That(!window.Workflow.Necklace, Is.True);
+
+            window.ChooseNecklace(loop);
+            window.ContinueSetup();
+            Assert.That(window.Workflow.Avatar, Is.EqualTo(avatar));
+            Assert.That(window.VisibleSceneClearance?.Passes, Is.True);
+        }
+
+        [Test]
+        public void TheNecklaceRestsOnTheBodyAndClothesButNotOnHair()
+        {
+            Build(.06f);
+            var shirt = Wear("Shirt");
+            var hair = Wear("Hair");
+            PlaceLoop(Neck, Quaternion.identity);
+            fitter.SelectNecklace(loop);
+            fitter.SelectAvatar(avatar);
+            Assert.That(fitter.RestsOn(avatar.transform.Find("Body").gameObject), Is.True);
+            Assert.That(fitter.RestsOn(shirt), Is.True);
+            Assert.That(fitter.RestsOn(hair), Is.False);
+            fitter.SetRestsOn(hair, true);
+            Assert.That(fitter.RestsOn(hair), Is.True);
+        }
+
+        [Test]
+        public void ADraggedHeightStaysAndUndoesInOneStep()
+        {
+            SetUpWindow();
+            window.BeginFrontDrag(FrontHandle.Drop);
+            window.UpdateFrontDrag(-10);
+            window.UpdateFrontDrag(-20);
+            var dragged = window.FrontDragPreview.Front;
+            window.EndFrontDrag();
+            Assert.That(window.RequestedPlacement, Is.Null);
+            Assert.That(window.Workflow.FrontDropMm, Is.EqualTo(-20).Within(.001f));
+            var fit = window.Workflow.PreviewEditedFit();
+            Assert.That(fit.Clearance.Passes, Is.True, fit.Clearance.Label);
+            Assert.That(Vector3.Distance(fit.Front, dragged), Is.LessThan(.005f), "The necklace jumped on release.");
+            Undo.PerformUndo();
+            Assert.That(window.Workflow.FrontDropMm, Is.Zero);
+        }
+
+        [Test]
+        public void LiftingAShoulderOnceClearsIt()
+        {
+            SetUpWindow();
+            window.CommitShoulderLift(CordLandmark.LeftShoulder, -15);
+            Assert.That(window.Workflow.PreviewEditedFit().Clearance.Passes, Is.False);
+            window.LiftUntilClear(CordLandmark.LeftShoulder);
+            Assert.That(window.Workflow.PreviewEditedFit().Clearance.Passes, Is.True);
+        }
+
+        [Test]
+        public void AllAdjustmentsResetInOneStep()
+        {
+            SetUpWindow();
+            var workflow = window.Workflow;
+            workflow.SetFrontDrop(-10);
+            workflow.SetDrapeWidth(3);
+            workflow.SetShoulderLift(CordLandmark.RightShoulder, 2);
+            workflow.SetCordClearance(2);
+            workflow.ResetAdjustments();
+            Assert.That((workflow.FrontDropMm, workflow.DrapeWidthMm, workflow.ShoulderLiftMm(CordLandmark.RightShoulder),
+                workflow.RequestedClearanceMm), Is.EqualTo((0f, 0f, 0f, 1f)));
+            Undo.PerformUndo();
+            Assert.That(workflow.FrontDropMm, Is.EqualTo(-10));
+        }
+
+        static void AssertSmooth(CordFitPreview fit) => Assert.That(fit.PathFindings
+            .Select(f => $"{f.Section}: {f.Explanation} at {(fit.Path[f.Section] - Neck) * 1000:F0} mm"), Is.Empty);
+
+        static float Length(IReadOnlyList<Vector3> path) =>
+            Enumerable.Range(0, path.Count).Sum(i => Vector3.Distance(path[i], path[(i + 1) % path.Count]));
+    }
+}

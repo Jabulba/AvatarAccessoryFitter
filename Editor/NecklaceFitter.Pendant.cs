@@ -70,23 +70,31 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // The cord is traced on its original mesh even when a version is
-        // assigned. Account for that version's translation in the same frame.
-        Vector3 BakedPendantOffset()
+        // assigned. Map that version's pendant back to its original pose.
+        Matrix4x4 UndoBakedPendant()
         {
-            if (!histories.TryGetValue(cord, out var saved) || !saved) return Vector3.zero;
+            var undo = Matrix4x4.identity;
+            if (!histories.TryGetValue(cord, out var saved) || !saved) return undo;
             var assigned = SharedMesh(cord);
             var setup = saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
             var renderer = pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer;
-            if (setup == null || !renderer || renderer == cord) return Vector3.zero;
-            var offset = Vector3.zero;
+            if (setup == null || !renderer || renderer == cord) return undo;
             foreach (var (_, fitted) in saved.RigidParts(setup))
             {
                 var root = fitted.Transform;
                 var original = saved.original.PlacementFor(fitted.TransformId);
-                if (original != null && root && root.parent && renderer.transform.IsChildOf(root))
-                    offset += root.parent.TransformVector(fitted.LocalPosition - original.LocalPosition);
+                if (original == null || !root || !root.parent || !renderer.transform.IsChildOf(root)) continue;
+                if (original.LocalRotation == fitted.LocalRotation)
+                {
+                    // Matrix products would round a pure move and leave stray overrides behind.
+                    undo = Matrix4x4.Translate(root.parent.TransformVector(original.LocalPosition - fitted.LocalPosition)) * undo;
+                    continue;
+                }
+                var parent = root.parent.localToWorldMatrix;
+                undo = parent * Matrix4x4.TRS(original.LocalPosition, original.LocalRotation, Vector3.one) *
+                    Matrix4x4.TRS(fitted.LocalPosition, fitted.LocalRotation, Vector3.one).inverse * parent.inverse * undo;
             }
-            return offset;
+            return undo;
         }
 
         // A threaded section can be off center. Keep the existing shoulder
@@ -94,7 +102,7 @@ namespace Jabulba.AvatarAccessoryFitter
         Vector3 SuggestAttachment(Vector3[] sections)
         {
             var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
-            var toWorld = Matrix4x4.Translate(BakedPendantOffset()) * cord.transform.localToWorldMatrix;
+            var toWorld = UndoBakedPendant().inverse * cord.transform.localToWorldMatrix;
             foreach (var piece in assembly)
             {
                 var local = piece.Renderer.transform.worldToLocalMatrix * toWorld;
@@ -165,7 +173,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
             return assembly.Length == 0 ? null : new PendantPlacement(assembly,
-                source + BakedPendantOffset(), surface, RequestedPendantClearanceMm, pivot);
+                source, UndoBakedPendant(), surface, RequestedPendantClearanceMm, pivot);
         }
     }
 
@@ -174,27 +182,44 @@ namespace Jabulba.AvatarAccessoryFitter
         internal readonly Transform SwingPivot;
         readonly NecklacePiece[] assembly;
         readonly Vector3 source;
+        readonly Matrix4x4 undo;
+        Quaternion turn = Quaternion.identity;
         readonly FittingSurfacePreview surface;
         readonly float requestMm;
         Vector3 attachment;
         RigidFitPreview preview;
 
-        internal PendantPlacement(NecklacePiece[] assembly, Vector3 source, FittingSurfacePreview surface, float requestMm, Transform pivot)
+        internal PendantPlacement(NecklacePiece[] assembly, Vector3 source, Matrix4x4 undo, FittingSurfacePreview surface, float requestMm, Transform pivot)
         {
             SwingPivot = pivot;
             this.assembly = assembly;
             this.source = source;
+            this.undo = undo;
             this.surface = surface;
             this.requestMm = requestMm;
         }
 
-        // Always translate from the original world pose. The swing pivot
+        internal float RequestMm => requestMm;
+        internal Vector3 Source => source;
+
+        /// <summary>World points of the pendant in its original pose.</summary>
+        internal Vector3[] OriginalPoints(System.Func<NecklacePiece, Matrix4x4, Vector3[]> sample) =>
+            assembly.SelectMany(piece => sample(piece, undo * piece.Renderer.transform.localToWorldMatrix)).ToArray();
+
+        internal void Face(Quaternion rotation)
+        {
+            turn = rotation;
+            preview = null;
+        }
+
+        // Always move from the original world pose. The swing pivot
         // and every island keep their offsets from the cord attachment.
         internal RigidFitPreview At(Vector3 point)
         {
             if (preview != null && attachment.Equals(point)) return preview;
             attachment = point;
-            return preview = new RigidFitPreview(assembly, Matrix4x4.Translate(point - source), surface, requestMm);
+            return preview = new RigidFitPreview(assembly,
+                Matrix4x4.TRS(point - turn * source, turn, Vector3.one) * undo, surface, requestMm);
         }
 
         internal Vector3 Clear(Vector3 point, Vector3 forward, float reach)

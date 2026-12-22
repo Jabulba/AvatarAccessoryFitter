@@ -41,7 +41,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var leaving = path[(i + 1) % path.Count] - path[i];
                 if (bend >= 125 || Vector3.Angle(entering, leaving) >= 125)
                     findings.Add(new CordPathFinding(CordPathIssue.Reversal, i, "Cord doubles back"));
-                else if (bend >= 40 && bend - before >= 30)
+                else if (bend >= 40 && bend - before >= 30 && !fit.UnderLoad(i))
                     findings.Add(new CordPathFinding(CordPathIssue.Kink, i,
                         $"Sharp bend {bend:0.#}° (original {before:0.#}°)"));
             }

@@ -160,6 +160,17 @@ namespace Jabulba.AvatarAccessoryFitter
             return farthest >= 0;
         }
 
+        /// <summary>One continuous layer, already reduced to its visible outside.</summary>
+        internal static FittingSurfacePreview Layer(IReadOnlyList<FittingSurfaceTriangle> triangles, GameObject source)
+        {
+            var piece = new FittingSurfacePiece { Included = true };
+            piece.Faces.AddRange(triangles);
+            return new FittingSurfacePreview(new List<FittingSurfaceTriangle>(triangles), new List<FittingSurfaceSelection>
+            {
+                new(source, source ? source.name : "", null, new List<FittingSurfacePiece> { piece }, new List<(int, string)>())
+            });
+        }
+
         internal FittingSurfacePreview(List<FittingSurfaceTriangle> triangles, List<FittingSurfaceSelection> selections)
         {
             var signature = Hash128.Compute(triangles);

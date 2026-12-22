@@ -140,6 +140,22 @@ namespace Jabulba.AvatarAccessoryFitter
             throw new ArgumentOutOfRangeException(nameof(shoulder));
         }
 
+        internal bool HasAdjustments => frontDropMm != 0 || horizontalShiftMm != 0 || !Corrections.Equals(default(DrapeCorrections)) ||
+            requestedClearanceMm != DefaultClearanceMm;
+
+        /// <summary>Return to the automatic fit in one step.</summary>
+        public void ResetAdjustments()
+        {
+            if (!HasAdjustments) return;
+            Undo.IncrementCurrentGroup();
+            Undo.RegisterCompleteObjectUndo(this, "Reset adjustments");
+            frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
+            horizontalUnlocked = false;
+            requestedClearanceMm = DefaultClearanceMm;
+            ClearShoulderLift(CordLandmark.RightShoulder);
+            ClearShoulderLift(CordLandmark.LeftShoulder);
+        }
+
         public CordFitPreview PreviewEditedFit() => PreviewEditedFit(PreviewAutomaticFit());
 
         internal CordFitPreview PreviewEditedFit(CordFitPreview baseline)

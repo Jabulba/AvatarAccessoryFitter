@@ -66,8 +66,6 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawCounterpartControls()
         {
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Counterpart", EditorStyles.boldLabel);
             var counterpart = Counterpart;
             if (counterpart)
             {

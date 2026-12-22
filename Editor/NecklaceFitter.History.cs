@@ -303,10 +303,11 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitterWindow
     {
         public bool SwitchToFit(FitVersion version, bool overwriteEdits = false) =>
-            FinishHistoryAction(fitter.SwitchToFit(version, overwriteEdits));
+            expectBaked = FinishHistoryAction(fitter.SwitchToFit(version, overwriteEdits));
 
+        // Show what was restored instead of previewing the next fit over it.
         public bool RestoreOriginal(bool overwriteEdits = false) =>
-            FinishHistoryAction(fitter.RestoreOriginal(overwriteEdits));
+            showOriginal = FinishHistoryAction(fitter.RestoreOriginal(overwriteEdits));
 
         public bool Refit(FitVersion version, bool overwriteEdits = false) =>
             FinishHistoryAction(fitter.Refit(version, overwriteEdits));
@@ -330,7 +331,6 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var versions = fitter.FitVersions;
             if (versions.Count == 0) return;
-            EditorGUILayout.LabelField("Retained fits", EditorStyles.boldLabel);
             int number = 0;
             foreach (var version in versions)
             {

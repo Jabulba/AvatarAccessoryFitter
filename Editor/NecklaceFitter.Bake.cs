@@ -26,6 +26,10 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<FitVersion> FitVersions =>
             (IReadOnlyList<FitVersion>)SelectedHistory?.versions ?? Array.Empty<FitVersion>();
 
+        /// <summary>The fit the necklace is wearing in the scene, or null while it has its original mesh.</summary>
+        internal FitVersion BakedVersion => cord && SharedMesh(cord) is Mesh worn && worn
+            ? FitVersions.FirstOrDefault(version => version.Mesh == worn) : null;
+
         // Keep the fitting draft on its source across repeated bakes, Undo and Redo.
         readonly Dictionary<Renderer, NecklaceHistory> histories = new();
 
@@ -277,13 +281,20 @@ namespace Jabulba.AvatarAccessoryFitter
             return (local.MultiplyPoint3x4(Vector3.zero), turn.rotation);
         }
 
+        static void MovePendant(Transform root, Matrix4x4 displacement)
+        {
+            // Leave the rotation untouched when the pendant only moves, so no override is recorded for it.
+            if (displacement.rotation != Quaternion.identity) root.rotation = displacement.rotation * root.rotation;
+            root.position = displacement.MultiplyPoint3x4(root.position);
+        }
+
         void PlaceRigidParts(CordFitPreview preview)
         {
             var root = PendantRoot(preview);
             if (root)
             {
                 Undo.RecordObject(root, "Bake necklace");
-                root.position = preview.Pendant.Displacement.MultiplyPoint3x4(root.position);
+                MovePendant(root, preview.Pendant.Displacement);
                 if (PrefabUtility.IsPartOfPrefabInstance(root))
                     PrefabUtility.RecordPrefabInstancePropertyModifications(root);
             }
@@ -413,6 +424,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (AwaitingDecision) return null;
             var result = fitter.Bake();
+            expectBaked |= result != null;
             Refresh();
             return result;
         }
@@ -422,26 +434,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (AwaitingDecision || confirm == null) return null;
             var draft = fitter;
             var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision);
+            expectBaked |= result != null;
             Refresh();
             return result;
-        }
-
-        void DrawBakeControls()
-        {
-            if (AwaitingDecision) return;
-            EditorGUILayout.Space();
-            var review = fitter.ReviewBake();
-            foreach (string advisory in review.Advisories)
-                EditorGUILayout.HelpBox(advisory, MessageType.Info);
-            string issue = review.Problem;
-            if (issue != null) EditorGUILayout.HelpBox(issue, MessageType.Warning);
-            using (new EditorGUI.DisabledScope(issue != null))
-                if (GUILayout.Button("Bake")) Bake();
-            if (review.HardStop == null && review.Failures.Count != 0 && GUILayout.Button("Bake Anyway"))
-                BakeAnyway(current => EditorUtility.DisplayDialog("Accept failures for this version only?",
-                    current.Problem, "Bake Anyway", "Go Back"));
-            if (fitter.LastBakeError != null && fitter.LastBakeError != issue)
-                EditorGUILayout.HelpBox(fitter.LastBakeError, MessageType.Error);
         }
     }
 }

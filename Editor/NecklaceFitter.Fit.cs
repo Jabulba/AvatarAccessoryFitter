@@ -23,15 +23,41 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<int> Triangles { get; }
         public bool LockHorizontalPosition { get; }
         public Vector3 Front { get; private set; }
-        public float HorizontalShiftMm => Vector3.Dot(Front - marks[(int)CordLandmark.Front], Right) * 1000;
-        readonly Vector3[] marks;
-        readonly CordDrape drape;
-        internal Vector3 Forward => drape.Forward;
-        internal Vector3 Right => drape.Right;
+        public float HorizontalShiftMm => Vector3.Dot(Front - layout.Origin, Right) * 1000;
+        readonly Layout layout;
+        /// <summary>Hung on the body around an avatar's neck, which keeps its clearance at any height.</summary>
+        internal bool OnAvatar => layout.OnAvatar;
+        internal Vector3 Forward => layout.Forward;
+        internal Vector3 Right => layout.Right;
+
+        /// <summary>What a fit keeps while its cord is edited or its front is moved.</summary>
+        internal sealed class Layout
+        {
+            internal Vector3 Origin, Right, Forward;
+            /// <summary>Turns the original necklace to face the same way as the avatar.</summary>
+            internal Quaternion Facing = Quaternion.identity;
+            internal Quaternion? EndTurn;
+            internal bool OnAvatar;
+            /// <summary>Repeat this fit with another front drop and sideways shift.
+            /// While dragging, a rough fit may touch the body by a fraction of a millimeter.</summary>
+            internal System.Func<float, float, bool, CordFitPreview> Move;
+        }
         public float RequestedClearanceMm { get; }
-        public ClearanceReading Clearance { get; }
-        public IReadOnlyList<ClearanceReading> FaceClearances { get; }
-        internal IEnumerable<FittingSurfaceTriangle> ExposedTriangles { get; }
+        // Measuring every face against the body is slow. Wait until someone asks.
+        ClearanceReading? clearance;
+        IReadOnlyList<ClearanceReading> faceClearances;
+        IEnumerable<FittingSurfaceTriangle> exposedTriangles;
+        public ClearanceReading Clearance { get { Measure(); return clearance.Value; } }
+        public IReadOnlyList<ClearanceReading> FaceClearances { get { Measure(); return faceClearances; } }
+
+        void Measure()
+        {
+            if (clearance.HasValue) return;
+            clearance = fittingSurface.ClearanceIndex.Measure(Vertices, Triangles, RequestedClearanceMm, out var readings);
+            faceClearances = System.Array.AsReadOnly(readings);
+            exposedTriangles = fittingSurface.ClearanceIndex.ExposedTriangles;
+        }
+        internal IEnumerable<FittingSurfaceTriangle> ExposedTriangles { get { Measure(); return exposedTriangles; } }
 
         // Recheck the path on the generated skin. Carry the measured
         // displacement of each section, preserving off-center guide marks.
@@ -107,8 +133,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return inspectedSection;
         }
 
-        internal CordFitPreview ProjectFront(NecklaceFitter fitter, float dropMm, float shiftMm) =>
-            Project(fitter, sections, fittingSurface, SourceIndices, Triangles, marks, pendant, dropMm, shiftMm);
+        internal CordFitPreview ProjectFront(float dropMm, float shiftMm, bool rough = false) => layout.Move(dropMm, shiftMm, rough);
 
         internal static CordFitPreview Project(NecklaceFitter fitter, CordSections sections, FittingSurfacePreview surface,
             IReadOnlyList<int> indices, IReadOnlyList<int> triangles, Vector3[] marks, PendantPlacement pendant,
@@ -117,28 +142,33 @@ namespace Jabulba.AvatarAccessoryFitter
             var drape = new CordDrape(marks, surface, pendant, dropMm, shiftMm);
             var fitted = drape.Project(sections.SourcePath, sections.Radii, fitter.RequestedClearanceMm * .001f,
                 fitter.RearClaspOffset(marks[(int)CordLandmark.Back], drape.Forward), out var landmarkSections, fitter.OpenCord);
-            return new CordFitPreview(fitter, fitted, sections, landmarkSections, surface, indices, triangles,
-                fitter.RequestedClearanceMm, pendant, marks, drape,
+            var layout = new Layout
+            {
+                Origin = marks[(int)CordLandmark.Front],
+                Right = drape.Right,
+                Forward = drape.Forward,
+                Move = (drop, shift, _) => Project(fitter, sections, surface, indices, triangles, marks, pendant, drop, shift)
+            };
+            return new CordFitPreview(fitter, fitted, sections, landmarkSections, surface, indices, triangles, pendant, layout,
                 fitter.LockHorizontalPosition && shiftMm == fitter.HorizontalShiftMm);
         }
 
-        CordFitPreview(NecklaceFitter fitter, Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
-            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, float clearanceMm, PendantPlacement pendant,
-            Vector3[] marks, CordDrape drape, bool locked, CordFitPreview baseline = null,
+        internal CordFitPreview(NecklaceFitter fitter, Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
+            IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, PendantPlacement pendant,
+            Layout layout, bool locked, CordFitPreview baseline = null,
             float[] rightWeights = null, float[] leftWeights = null)
         {
             fittingSurface = surface;
             this.sections = sections;
             this.landmarkSections = landmarkSections;
-            RequestedClearanceMm = clearanceMm;
+            RequestedClearanceMm = fitter.RequestedClearanceMm;
             SourceIndices = sourceIndices;
             Triangles = triangles;
             OpenCord = fitter.OpenCord;
-            fitter.FitClasp(this, sections.SourcePath, fitted, surface);
+            fitter.FitClasp(this, sections.SourcePath, fitted, surface, layout.Facing, layout.EndTurn.HasValue);
             this.pendant = pendant;
             LockHorizontalPosition = locked;
-            this.marks = marks;
-            this.drape = drape;
+            this.layout = layout;
             EndsAtPendant = fitter.EndsAtPendant;
             Front = EndsAtPendant ? (fitted[0] + fitted[^1]) * .5f :
                 fitted[LandmarkSection(CordLandmark.Front)];
@@ -153,11 +183,9 @@ namespace Jabulba.AvatarAccessoryFitter
             rightShoulderWeights = rightWeights ?? ShoulderWeights(CordLandmark.RightShoulder);
             leftShoulderWeights = leftWeights ?? ShoulderWeights(CordLandmark.LeftShoulder);
             Vertices = System.Array.AsReadOnly(sections.Bend(fitted, out var turns,
-                fitter.EndsAtPendant ? Quaternion.identity : OpenCord ? Clasp?.Displacement.rotation : null));
+                fitter.EndsAtPendant ? layout.EndTurn ?? Quaternion.identity : OpenCord ? Clasp?.Displacement.rotation : null,
+                layout.Facing));
             VertexTurns = turns;
-            Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
-            ExposedTriangles = surface.ClearanceIndex.ExposedTriangles;
-            FaceClearances = System.Array.AsReadOnly(readings);
         }
 
         internal ClearanceReading? ShoulderClearance(CordLandmark shoulder)
@@ -204,7 +232,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 fitted[i].y += (edits.RightMm * right[i] + edits.LeftMm * left[i]) * .001f;
             }
             return new CordFitPreview(fitter, fitted, sections, landmarkSections, fittingSurface, SourceIndices, Triangles,
-                RequestedClearanceMm, pendant, marks, drape, LockHorizontalPosition, this, right, left);
+                pendant, layout, LockHorizontalPosition, this, right, left);
         }
 
         float[] ShoulderWeights(CordLandmark shoulder, LiftSpan span = LiftSpan.Local)
@@ -260,7 +288,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         readonly AutomaticFitCache automatic = new();
 
-        [SerializeField] float requestedClearanceMm = 1;
+        internal const float DefaultClearanceMm = 1;
+        [SerializeField] float requestedClearanceMm = DefaultClearanceMm;
         public float RequestedClearanceMm => requestedClearanceMm;
 
         public void SetCordClearance(float millimeters)
@@ -283,6 +312,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (AutomaticFitProblem != null || !surface.HasUsableSurface) return null;
             // Scene repaints reuse a fit until the actual pose or input changes.
             var signature = surface.Signature;
+            NeckFor(surface)?.Append(ref signature);
             var transform = cord.transform.localToWorldMatrix;
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
@@ -307,9 +337,14 @@ namespace Jabulba.AvatarAccessoryFitter
             var sections = new CordSections(sourcePath, World(geometry.Surface), World(centers), geometry);
             var marks = World(landmarks);
             if (OpenCord) PrepareOpenMarks(sourcePath, marks);
-            var pendant = PendantAt(marks[(int)CordLandmark.Front], surface, pivot);
-            cache.Fit = CordFitPreview.Project(this, sections, surface, System.Array.AsReadOnly(indices),
-                System.Array.AsReadOnly(triangles), marks, pendant, FrontDropMm, HorizontalShiftMm);
+            var body = BodyFor(surface);
+            var support = body?.Support ?? surface;
+            var pendant = PendantAt(marks[(int)CordLandmark.Front], support, pivot);
+            var sourceIndices = System.Array.AsReadOnly(indices);
+            var faces = System.Array.AsReadOnly(triangles);
+            cache.Fit = body != null
+                ? Hang(body.Volume, sections, support, sourceIndices, faces, marks, pendant, FrontDropMm, HorizontalShiftMm)
+                : CordFitPreview.Project(this, sections, surface, sourceIndices, faces, marks, pendant, FrontDropMm, HorizontalShiftMm);
             cache.Signature = signature;
             return cache.Fit;
         }

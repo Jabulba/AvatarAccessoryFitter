@@ -14,8 +14,20 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<int> Triangles { get; }
         public Matrix4x4 Displacement { get; }
         public Matrix4x4 RendererToWorld { get; }
-        public ClearanceReading Clearance { get; }
-        public IReadOnlyList<ClearanceReading> FaceClearances { get; }
+        // Measuring every face against the body is slow. Wait until someone asks.
+        readonly FittingSurfacePreview surface;
+        internal float RequestedMm { get; }
+        ClearanceReading? clearance;
+        IReadOnlyList<ClearanceReading> faceClearances;
+        public ClearanceReading Clearance { get { Measure(); return clearance.Value; } }
+        public IReadOnlyList<ClearanceReading> FaceClearances { get { Measure(); return faceClearances; } }
+
+        void Measure()
+        {
+            if (clearance.HasValue) return;
+            clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, RequestedMm, out var readings);
+            faceClearances = System.Array.AsReadOnly(readings);
+        }
 
         internal RigidFitPreview(IEnumerable<NecklacePiece> pieces, Matrix4x4 displacement,
             FittingSurfacePreview surface, float clearanceMm, Matrix4x4? sourceToWorld = null)
@@ -36,8 +48,8 @@ namespace Jabulba.AvatarAccessoryFitter
             Vertices = vertices.AsReadOnly();
             Triangles = triangles.AsReadOnly();
             SourceIndices = indices.AsReadOnly();
-            Clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, clearanceMm, out var readings);
-            FaceClearances = System.Array.AsReadOnly(readings);
+            this.surface = surface;
+            RequestedMm = clearanceMm;
         }
     }
 }

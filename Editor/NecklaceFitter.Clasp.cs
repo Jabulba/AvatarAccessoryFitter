@@ -81,9 +81,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 marks[back] = midpoint;
         }
 
-        internal void FitClasp(CordFitPreview preview, Vector3[] source, Vector3[] fitted, FittingSurfacePreview surface)
+        internal void FitClasp(CordFitPreview preview, Vector3[] source, Vector3[] fitted, FittingSurfacePreview surface,
+            Quaternion facing, bool endsPlaced)
         {
-            if (EndsAtPendant)
+            if (EndsAtPendant && !endsPlaced)
             {
                 var shift = ((fitted[0] - source[0]) + (fitted[^1] - source[^1])) * .5f;
                 fitted[0] = source[0] + shift;
@@ -92,17 +93,19 @@ namespace Jabulba.AvatarAccessoryFitter
             var barrel = InspectionBarrel();
             if (barrel == null) return;
             var placement = ClaspSource(barrel);
-            var pivot = placement.MultiplyPoint3x4(barrel.Bounds.center);
-            var move = OpenCord && ConnectsCordEnds(barrel)
-                ? CarryEnds(source, fitted, preview.LandmarkSection(CordLandmark.Front)) : AlongCord(pivot, source, fitted);
+            var move = MoveClasp(barrel, placement, source, fitted, preview.LandmarkSection(CordLandmark.Front), facing);
             preview.Clasp = new RigidFitPreview(new[] { barrel }, move, surface, RequestedClaspClearanceMm, placement);
         }
 
-        static Matrix4x4 CarryEnds(Vector3[] source, Vector3[] fitted, int front)
+        Matrix4x4 MoveClasp(NecklacePiece barrel, Matrix4x4 placement, Vector3[] source, Vector3[] fitted, int front, Quaternion facing) =>
+            OpenCord && ConnectsCordEnds(barrel) ? CarryEnds(source, fitted, front, facing)
+                : AlongCord(placement.MultiplyPoint3x4(barrel.Bounds.center), source, fitted, facing);
+
+        static Matrix4x4 CarryEnds(Vector3[] source, Vector3[] fitted, int front, Quaternion facing)
         {
             // The two rims are constrained to the fastener. Read the
             // change in axis from the first free section on either side.
-            var turn = Quaternion.FromToRotation(source[^2] - source[1], fitted[^2] - fitted[1]);
+            var turn = Quaternion.FromToRotation(facing * (source[^2] - source[1]), fitted[^2] - fitted[1]) * facing;
             // A front mark on a rim is itself the placement anchor.
             // Turn the rigid clasp about that rim instead of its midpoint.
             bool markedRim = front == 0 || front == source.Length - 1;
@@ -116,12 +119,12 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // Locate the barrel on the original centerline, including between
         // rings, then carry the same point and local axis onto the fitted tube.
-        Matrix4x4 AlongCord(Vector3 center, Vector3[] source, Vector3[] fitted)
+        Matrix4x4 AlongCord(Vector3 center, Vector3[] source, Vector3[] fitted, Quaternion facing)
         {
             var (a, b, t) = BarrelLocation(center, source, !OpenCord);
             Vector3 Axis(Vector3[] path) => Vector3.Lerp(CordSections.Tangent(path, a, OpenCord),
                 CordSections.Tangent(path, b, OpenCord), t).normalized;
-            var turn = Quaternion.FromToRotation(Axis(source), Axis(fitted));
+            var turn = Quaternion.FromToRotation(facing * Axis(source), Axis(fitted)) * facing;
             var start = Vector3.Lerp(source[a], source[b], t);
             var target = Vector3.Lerp(fitted[a], fitted[b], t);
             return Matrix4x4.TRS(target - turn * start, turn, Vector3.one);

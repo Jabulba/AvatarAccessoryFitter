@@ -72,11 +72,11 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        public Vector3[] Bend(Vector3[] target, out Quaternion[] vertexTurns, Quaternion? endTurn = null)
+        public Vector3[] Bend(Vector3[] target, out Quaternion[] vertexTurns, Quaternion? endTurn, Quaternion facing)
         {
             var turns = new Quaternion[path.Length];
             for (int i = 0; i < path.Length; i++)
-                turns[i] = Quaternion.FromToRotation(tangents[i], Tangent(target, i, open));
+                turns[i] = Quaternion.FromToRotation(facing * tangents[i], Tangent(target, i, open)) * facing;
             if (endTurn.HasValue) turns[0] = turns[^1] = endTurn.Value;
             vertexTurns = new Quaternion[positions.Length];
             var vertices = new Vector3[positions.Length];

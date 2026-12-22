@@ -14,7 +14,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool automaticOutlineVisible = true;
         bool fitComparisonVisible;
         CordLandmark? draggingShoulder;
-        float shoulderDragStartMm, shoulderHandleStartY;
+        float shoulderDragStartMm;
         bool shoulderDragUndoRecorded;
 
         public bool AutomaticOutlineVisible => automaticOutlineVisible;
@@ -140,85 +140,38 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        void DrawFitControls()
+        void DrawChecks()
         {
-            var problem = fitter.AutomaticFitProblem;
-            bool ready = problem == null && hasSurface && placement == Placement.None;
-            if (!ready) showAutomaticFit = false;
-            using (new EditorGUI.DisabledScope(!ready))
+            bool measurements = EditorGUILayout.ToggleLeft("Show measurements in the Scene view", showMeasurements);
+            if (measurements != showMeasurements)
             {
-                if (GUILayout.Button(showAutomaticFit ? "Hide automatic fit" : "Preview automatic fit"))
-                    SetAutomaticFitVisible(!showAutomaticFit);
+                showMeasurements = measurements;
+                Refresh();
             }
-            if (!showAutomaticFit) return;
-            if (CurrentRequest != null)
-            {
-                DrawPlacementChoice();
-                return;
-            }
-            using (new EditorGUILayout.HorizontalScope())
+            if (showMeasurements)
             {
                 bool outline = EditorGUILayout.ToggleLeft("Automatic outline", automaticOutlineVisible);
                 if (outline != automaticOutlineVisible) SetAutomaticOutlineVisible(outline);
-                using (new EditorGUI.DisabledScope(correctionProposal != null))
-                    if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare"))
-                        SetFitComparisonVisible(!fitComparisonVisible);
             }
-            if (correctionProposal == null && GUILayout.Button("Project again")) ProjectAgain();
-            if (displayedFit != null && displayedFit == appliedFit)
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare with automatic fit"))
+                    SetFitComparisonVisible(!fitComparisonVisible);
+                if (GUILayout.Button("Try other surfaces")) ProjectAgain();
+            }
+            if (displayedFit == appliedFit)
             {
                 EditorGUILayout.HelpBox(projectionConfirmation, MessageType.Info);
                 DrawRemainingFailures(projectionFailures);
             }
-            EditorGUILayout.HelpBox("Drag the shoulders or front vertically and the width handle sideways. White clears the minimum. " +
-                "Amber permits overlap. Red needs more room.", MessageType.Info);
-            EditorGUI.BeginChangeCheck();
-            float requested = EditorGUILayout.DelayedFloatField("Cord clearance (mm)", fitter.RequestedClearanceMm);
-            if (EditorGUI.EndChangeCheck()) CommitCordClearance(requested);
-            if (correctionProposal == null) DrawFrontControls();
-            if (displayedFit != null)
-            {
-                DrawRigidControls("Pendant", displayedFit.Pendant, fitter.OverridePendantClearance,
-                    fitter.RequestedPendantClearanceMm, CommitPendantClearance);
-                DrawRigidControls("Clasp", displayedFit.Clasp, fitter.OverrideClaspClearance,
-                    fitter.RequestedClaspClearanceMm, CommitClaspClearance);
-                if (CorrectionFor(displayedFit) != null)
-                    inspectProposal = GUILayout.Toolbar(inspectProposal ? 1 : 0, new[] { "Current gap", "Proposed gap" }) == 1;
-                DrawClearanceReview(MagnifiedFit(displayedFit));
-                DrawPathReview(displayedFit);
-                if (correctionProposal == null)
-                {
-                    DrawShoulderControls(displayedFit, CordLandmark.LeftShoulder);
-                    DrawShoulderControls(displayedFit, CordLandmark.RightShoulder);
-                }
-            }
-        }
-
-        void DrawShoulderControls(CordFitPreview fit, CordLandmark shoulder)
-        {
-            string label = ObjectNames.NicifyVariableName(shoulder.ToString());
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                if (GUILayout.Button(label, GUILayout.Width(105)))
-                    SelectAutomaticFitSection(fit.LandmarkSection(shoulder));
-                if (GUILayout.Button("−0.1", GUILayout.Width(44))) StepShoulderLift(shoulder, -1);
-                EditorGUI.BeginChangeCheck();
-                float lift = fitter.ShoulderLiftMm(shoulder);
-                float entered = EditorGUILayout.DelayedFloatField(lift, GUILayout.MinWidth(40));
-                if (EditorGUI.EndChangeCheck()) CommitShoulderLift(shoulder, entered);
-                EditorGUILayout.LabelField("mm", GUILayout.Width(22));
-                if (GUILayout.Button("+0.1", GUILayout.Width(44))) StepShoulderLift(shoulder, 1);
-                using (new EditorGUI.DisabledScope(lift == 0 && fitter.ShoulderSpan(shoulder) == LiftSpan.Local))
-                    if (GUILayout.Button("Reset", GUILayout.Width(50))) ResetShoulderLift(shoulder);
-            }
-            DrawLiftSpan(shoulder);
-            var reading = fit.ShoulderClearance(shoulder);
-            if (LiftActionLabel(reading) is string action)
-            {
-                using var actions = new EditorGUILayout.HorizontalScope();
-                EditorGUILayout.LabelField(reading.Value.Label, EditorStyles.wordWrappedLabel);
-                if (GUILayout.Button(action, GUILayout.ExpandWidth(false))) ApplySuggestedShoulderLift(shoulder);
-            }
+            DrawRigidControls("Pendant", displayedFit.Pendant, fitter.OverridePendantClearance,
+                fitter.RequestedPendantClearanceMm, CommitPendantClearance);
+            DrawRigidControls("Clasp", displayedFit.Clasp, fitter.OverrideClaspClearance,
+                fitter.RequestedClaspClearanceMm, CommitClaspClearance);
+            DrawLiftSpan(CordLandmark.LeftShoulder);
+            DrawLiftSpan(CordLandmark.RightShoulder);
+            DrawClearanceReview(displayedFit);
+            DrawPathReview(displayedFit);
         }
 
         void DrawFitPreview(FittingSurfacePreview surface)
@@ -271,9 +224,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 DrawFitReading(edited, camera.transform.forward);
             }
             if (proposedSurfaces || choosing || proposed != null) return;
-            DrawFrontHandles(edited);
-            DrawShoulderHandle(edited, CordLandmark.LeftShoulder);
-            DrawShoulderHandle(edited, CordLandmark.RightShoulder);
+            DrawGrips(edited);
         }
 
         static Vector3[] OutlineSegments(CordFitPreview fit)
@@ -286,57 +237,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 points[i * 2 + 1] = fit.Path[(i + 1) % fit.Path.Count];
             }
             return points;
-        }
-
-        void DrawShoulderHandle(CordFitPreview fit, CordLandmark shoulder)
-        {
-            int section = fit.LandmarkSection(shoulder);
-            var point = fit.Path[section];
-            bool selected = selectedSection == section;
-            using var draw = new Handles.DrawingScope(selected ? Color.yellow : new Color(.35f, .7f, 1f));
-            var size = HandleUtility.GetHandleSize(point);
-            int previousControl = GUIUtility.hotControl;
-            EditorGUI.BeginChangeCheck();
-            var moved = Handles.Slider(point, Vector3.up, size * .42f, Handles.ArrowHandleCap, 0);
-            bool changed = EditorGUI.EndChangeCheck();
-            if (previousControl == 0 && GUIUtility.hotControl != 0)
-            {
-                shoulderHandleStartY = point.y;
-                BeginShoulderDrag(shoulder);
-                SelectAutomaticFitSection(section);
-            }
-            if (changed && draggingShoulder == shoulder)
-                UpdateShoulderDrag((moved.y - shoulderHandleStartY) * 1000);
-            if (previousControl != 0 && GUIUtility.hotControl == 0) EndShoulderDrag();
-            Handles.Label(point + Vector3.up * size * .45f, ObjectNames.NicifyVariableName(shoulder.ToString()));
-        }
-
-        void DrawFrontControls()
-        {
-            EditorGUI.BeginChangeCheck();
-            float width = EditorGUILayout.DelayedFloatField(
-                new GUIContent("Drape width (mm)", "Positive moves each side outward by this distance."), fitter.DrapeWidthMm);
-            if (EditorGUI.EndChangeCheck())
-            {
-                fitter.SetDrapeWidth(width);
-                Refresh();
-            }
-            bool locked = EditorGUILayout.ToggleLeft("Lock Horizontal Position", fitter.LockHorizontalPosition);
-            if (locked != fitter.LockHorizontalPosition)
-            {
-                fitter.SetLockHorizontalPosition(locked);
-                Refresh();
-            }
-            if (!locked && displayedFit != null)
-                EditorGUILayout.LabelField("Actual lateral shift", $"{displayedFit.HorizontalShiftMm:+0.###;-0.###;0} mm");
-            EditorGUI.BeginChangeCheck();
-            float drop = EditorGUILayout.DelayedFloatField(
-                new GUIContent("Front drop (mm)", "Positive lowers the front from its original height."), fitter.FrontDropMm);
-            if (EditorGUI.EndChangeCheck())
-            {
-                RequestFrontDrop(drop);
-                Refresh();
-            }
         }
 
         void DrawFitGeometry(CordFitPreview fit)

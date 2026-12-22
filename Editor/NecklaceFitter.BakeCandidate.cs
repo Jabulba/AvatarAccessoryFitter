@@ -10,7 +10,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         // Reproduce only the transform chain and skinning inputs. A candidate
         // must not swap scene references, touch prefabs or create Undo entries.
-        sealed class CandidatePose : IDisposable
+        sealed partial class CandidatePose : IDisposable
         {
             readonly Dictionary<Transform, Transform> nodes = new();
 
@@ -54,14 +54,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 mesh = Instantiate(SourceMesh(cord));
                 ShapeCord(mesh, preview);
                 using var candidate = new CandidatePose();
-                var root = PendantRoot(preview);
-                if (root) candidate.Copy(root).position = preview.Pendant.Displacement.MultiplyPoint3x4(root.position);
-                var clasp = ClaspRoot(preview);
-                if (clasp)
-                {
-                    var pose = ClaspPose(clasp, preview.Clasp);
-                    candidate.Copy(clasp).SetLocalPositionAndRotation(pose.position, pose.rotation);
-                }
+                PlaceParts(candidate, preview);
                 return MeasureOutput(preview, candidate.Pose(cord, mesh), candidate, out _);
             }
             catch (Exception error)
@@ -91,7 +84,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     throw new InvalidOperationException("Check the fitting surface after placement. " +
                         string.Join(" ", invalid));
                 }
-                surface = live.ClearanceIndex;
+                surface = SupportFor(live).ClearanceIndex;
             }
             var reading = surface.Measure(world, preview.Triangles, preview.RequestedClearanceMm, out _);
             measuredMm = reading.MeasuredMm;
@@ -113,7 +106,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (points.Any(point => !float.IsFinite(point.sqrMagnitude)))
                     throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
                 CheckRigidShape(name, part, points, review);
-                review.CheckClearance(name, surface.Measure(points, part.Triangles, part.Clearance.RequestedMm, out _));
+                review.CheckClearance(name, surface.Measure(points, part.Triangles, part.RequestedMm, out _));
                 bool pendant = part == preview.Pendant;
 
                 var role = pendant ? PieceRole.Pendant : PieceRole.Clasp;

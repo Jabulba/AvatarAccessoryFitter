@@ -690,19 +690,26 @@ namespace Jabulba.AvatarAccessoryFitter
         // cached neighborhood of a previously measured part.
         internal ClearanceReading Nearest(Vector3 point) => source.Nearest(point);
 
+        /// <summary>Shortest signed distance from each point, in millimeters. Fast enough to fit with.
+        /// Points should be dense, because faces between them are not checked.</summary>
+        internal float[] Probe(IReadOnlyList<Vector3> points)
+        {
+            var result = new float[points.Count];
+            System.Threading.Tasks.Parallel.For(0, result.Length, i => result[i] = (float)source.Nearest(points[i]).MeasuredMm);
+            return result;
+        }
+
         internal ClearanceReading Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices,
             float request, out ClearanceReading[] readings)
         {
-            exposed = source.ForPart(vertices, indices);
-            readings = new ClearanceReading[indices.Count / 3];
+            var layer = exposed = source.ForPart(vertices, indices);
+            var results = new ClearanceReading[indices.Count / 3];
+            System.Threading.Tasks.Parallel.For(0, results.Length, i => results[i] = layer.Measure(
+                new Triangle(vertices[indices[3 * i]], vertices[indices[3 * i + 1]], vertices[indices[3 * i + 2]]), request));
+            readings = results;
             int worst = 0;
-            for (int i = 0; i < readings.Length; i++)
-            {
-                var part = new Triangle(vertices[indices[3 * i]], vertices[indices[3 * i + 1]], vertices[indices[3 * i + 2]]);
-                var best = exposed.Measure(part, request);
-                readings[i] = best;
-                if (best.MeasuredMm < readings[worst].MeasuredMm) worst = i;
-            }
+            for (int i = 1; i < readings.Length; i++)
+                if (readings[i].MeasuredMm < readings[worst].MeasuredMm) worst = i;
             return readings[worst];
         }
     }

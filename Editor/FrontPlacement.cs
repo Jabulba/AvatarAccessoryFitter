@@ -12,12 +12,12 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly NecklaceFitter fitter;
         BakeReview candidate;
 
-        internal FrontPlacement(NecklaceFitter fitter, CordFitPreview baseline, float dropMm, float shiftMm)
+        internal FrontPlacement(NecklaceFitter fitter, CordFitPreview baseline, float dropMm, float shiftMm, bool rough = false)
         {
             this.fitter = fitter;
             DropMm = dropMm;
             ShiftMm = shiftMm;
-            Fit = baseline.ProjectFront(fitter, dropMm, shiftMm).WithCorrections(fitter, fitter.Corrections);
+            Fit = baseline.ProjectFront(dropMm, shiftMm, rough).WithCorrections(fitter, fitter.Corrections);
         }
 
         internal string Problem

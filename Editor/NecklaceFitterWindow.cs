@@ -21,14 +21,16 @@ namespace Jabulba.AvatarAccessoryFitter
         [MenuItem("Tools/Avatar Accessory Fitter/Necklace")]
         public static void Open()
         {
-            GetWindow<NecklaceFitterWindow>("Necklace Fitter").ReviewSelection();
+            var window = GetWindow<NecklaceFitterWindow>("Necklace Fitter");
+            window.minSize = new Vector2(330, 420);
+            window.ReviewSelection();
         }
 
         public void ReviewSelection()
         {
             if (!fitter.Necklace && Selection.activeGameObject &&
                 !EditorUtility.IsPersistent(Selection.activeGameObject))
-                Select(Selection.activeGameObject);
+                ChooseNecklace(Selection.activeGameObject);
         }
 
         void OnEnable()
@@ -37,6 +39,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!fitter) fitter = DraftFor(null);
             SceneView.duringSceneGui += DrawScene;
             Undo.undoRedoPerformed += RefreshAfterUndo;
+            EditorApplication.playModeStateChanged += OnPlayModeChanged;
         }
 
         void OnDisable()
@@ -44,6 +47,8 @@ namespace Jabulba.AvatarAccessoryFitter
             if (proposedSurfaces) CancelProjection();
             SceneView.duringSceneGui -= DrawScene;
             Undo.undoRedoPerformed -= RefreshAfterUndo;
+            EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+            RestoreScene();
             SceneView.RepaintAll();
         }
 
@@ -60,6 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void Refresh()
         {
+            stale = true;
             Repaint();
             SceneView.RepaintAll();
         }
@@ -78,44 +84,20 @@ namespace Jabulba.AvatarAccessoryFitter
             draggingFront = null;
             FrontDragPreview = null;
             DeclinePlacement();
+            RestoreScene();
             fitter = DraftFor(ResolveNecklace(root));
+            displayedFit = bakedFit = null;
+            status = null;
+            expectBaked = showOriginal = panelDrag = false;
+            gapDraft = null;
+            nearNeck = null;
             displayedSurfaceChoices = null;
             ClearCounterpartPicker();
             Refresh();
         }
 
-        void OnGUI()
-        {
-            scroll = EditorGUILayout.BeginScrollView(scroll);
-            if (proposedSurfaces)
-            {
-                DrawProjectionControls();
-                EditorGUILayout.EndScrollView();
-                return;
-            }
-            var selected = (GameObject)EditorGUILayout.ObjectField("Necklace", fitter.Necklace, typeof(GameObject), true);
-            if (selected != fitter.Necklace && !EditorUtility.IsPersistent(selected)) Select(selected);
-            DrawHistoryControls();
-            DrawGeneratedMeshes();
-            DrawPieceControls();
-            DrawClaspInspection();
-            if (fitter.CordRenderer) DrawPathControls();
-            if (fitter.PathProblem != null)
-                EditorGUILayout.HelpBox(fitter.PathProblem, MessageType.Warning);
-            else if (fitter.PathConfirmed)
-                EditorGUILayout.HelpBox("Cord path confirmed.", MessageType.Info);
-            using (new EditorGUI.DisabledScope(fitter.PathProblem != null || fitter.PathConfirmed))
-                if (GUILayout.Button("Confirm path")) fitter.ConfirmPath();
-            DrawFittingSurfaceControls();
-            DrawFitControls();
-            if (showAutomaticFit && requestedFront == null) DrawBakeControls();
-            if (fitter.Necklace) DrawCounterpartControls();
-            EditorGUILayout.EndScrollView();
-        }
-
         void DrawPathControls()
         {
-            EditorGUILayout.LabelField("Cord path", EditorStyles.boldLabel);
             GUILayout.Label(fitter.CordRenderer.name, EditorStyles.miniLabel);
             bool detected = fitter.HasDetectedCord;
             if (detected)
@@ -179,24 +161,28 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawScene(SceneView view)
         {
             if (!fitter) return;
-            bool repaint = Event.current.type == EventType.Repaint;
-            if (repaint || showAutomaticFit)
+            if (Event.current.type == EventType.Layout)
             {
-                var preview = fitter.CaptureFittingSurface();
-                if (repaint) DrawFittingSurface(preview);
-                if (showAutomaticFit)
-                {
-                    var depth = Handles.zTest;
-                    try
-                    {
-                        Handles.zTest = CompareFunction.Always;
-                        DrawFitPreview(preview);
-                    }
-                    finally { Handles.zTest = depth; }
-                    return;
-                }
+                if (stale) Sync();
+                UpdateSolidPreview();
             }
-            if (!fitter.CordRenderer) return;
+            if (showSurfaces && showAdvanced || inspectedSurface || ShowsMeasurements)
+                if (Event.current.type == EventType.Repaint) DrawFittingSurface(fitter.CaptureFittingSurface());
+            if (showAutomaticFit)
+            {
+                var depth = Handles.zTest;
+                try
+                {
+                    Handles.zTest = CompareFunction.Always;
+                    if (ShowsMeasurements) DrawFitPreview(fitter.CaptureFittingSurface());
+                    else DrawFit();
+                }
+                finally { Handles.zTest = depth; }
+                return;
+            }
+            if (!fitter.CordRenderer || AlreadyFitted) return;
+            // Outline the pieces and the cord path only while there is something to decide about them.
+            if (!NeedsHelp && placement == Placement.None && !(showAdvanced && (showPieces || showPath))) return;
             DrawPieces();
             if (Event.current.type == EventType.Repaint)
             {
