@@ -28,10 +28,21 @@ Some tests skip themselves unless these files are present:
 
 To check that saved fits survive closing Unity, run the two `GankyilHistorySurvivesSourceReimportAndProtectsLaterHandEdits` cases with the environment variable `AAF_HISTORY_RESTART=save`, close Unity, then run them again with `AAF_HISTORY_RESTART=reopen`.
 
-## Release a version
+## Branches
 
-1. Change `version` in `package.json` and add a section with the same number to `CHANGELOG.md`.
-2. Merge to `main`.
-3. On GitHub, open **Actions → Release** and press **Run workflow**.
+Features go into `develop` through a pull request. For a release, `develop` goes into `main` with a merge commit, never a squash, so that the two do not drift apart. `main` is what people have installed.
 
-The workflow creates the release and refreshes the Creator Companion listing. It needs a public repository with **Settings → Pages → Source** set to **GitHub Actions**. To see what goes into the zip, run `python3 .github/release.py pack /tmp/aaf-release`.
+Write `Closes #12` in the pull request into `main`. GitHub ignores it in one into `develop`.
+
+GitHub only checks that the package can be zipped and that the `.meta` files are complete (`python3 .github/release.py check`). The Unity tests need avatars that cannot be published, so run them for Windows, Android and iOS on your own computer before merging into `develop` and before a release, and write the results in the pull request.
+
+## Publish a beta or a release
+
+`develop` holds the next version. After a release, raise `version` in `package.json` there and add a section with the same number to `CHANGELOG.md`. Leave beta numbers out.
+
+- **Beta:** on GitHub, open **Actions → Release**, press **Run workflow** and choose **Beta**. This publishes `develop` as `1.2.3-beta.1`, then `-beta.2` and so on.
+- **Release:** merge `develop` into `main`, then run the same workflow with **Release**.
+
+Leave **Use workflow from** on `main` for both. The workflow also refreshes the Creator Companion listing. If it fails halfway, run it again: it does not publish the same commit twice.
+
+It needs a public repository with **Settings → Pages → Source** set to **GitHub Actions**. To see what goes into the zip, run `python3 .github/release.py pack /tmp/aaf-release`.

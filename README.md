@@ -14,7 +14,7 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 
 ## Install
 
-**With the VRChat Creator Companion:** open the [install page](https://jabulba.github.io/AvatarAccessoryFitter/) and press **Add to Creator Companion**. Then open your project in the Creator Companion, choose **Manage Project** and add **Avatar Accessory Fitter**.
+**With the VRChat Creator Companion:** open the [install page](https://jabulba.github.io/AvatarAccessoryFitter/) and press **Add to Creator Companion**. Then open your project in the Creator Companion, choose **Manage Project** and add **Avatar Accessory Fitter**. To try betas, turn on **Settings → Packages → Show Pre-Release Packages** first.
 
 **Without it:** download the zip from the [latest release](https://github.com/Jabulba/AvatarAccessoryFitter/releases/latest) and unpack it anywhere outside your project’s `Assets` folder. In Unity, open **Window → Package Manager**, press **+**, choose **Install package from disk** and select the unpacked `package.json`.
 

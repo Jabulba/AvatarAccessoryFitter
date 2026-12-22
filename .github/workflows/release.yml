@@ -1,8 +1,14 @@
 name: Release
 
-# Publishes the version in package.json, then refreshes the Creator Companion listing.
+# Publishes a beta from develop or a release from main, then refreshes the Creator Companion listing.
 on:
   workflow_dispatch:
+    inputs:
+      kind:
+        description: Beta publishes develop. Release publishes main.
+        type: choice
+        options: [Beta, Release]
+        default: Beta
 
 concurrency: release
 
@@ -19,15 +25,20 @@ jobs:
       url: ${{ steps.pages.outputs.page_url }}
     env:
       GH_TOKEN: ${{ github.token }}
+      BETA: ${{ inputs.kind == 'Beta' && 'beta' || '' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.kind == 'Beta' && 'develop' || github.sha }}
+          fetch-depth: 0 # The tags number the betas.
       - name: Create the release if this version has none
         run: |
-          version=$(python3 .github/release.py pack out)
+          version=$(python3 .github/release.py pack out $BETA)
           if gh release view "$version" >/dev/null 2>&1; then
             echo "$version is already released. Only the listing is refreshed."
           else
-            gh release create "$version" out/*.zip out/package.json --title "$version" --notes-file out/notes.md --target "$GITHUB_SHA"
+            gh release create "$version" out/*.zip out/package.json --title "$version" --notes-file out/notes.md \
+              --target "$(git rev-parse HEAD)" ${BETA:+--prerelease}
           fi
       - name: Build the listing from every release
         run: |
