@@ -59,8 +59,15 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!owner) return Reject("The cord mesh component is missing.");
 
             bool Reparented(Transform node, string parentId) => parentId != null && ParentId(node) != parentId;
-            if (Reparented(root.transform, setup.RootParentId) || Reparented(renderer.transform, setup.CordParentId))
-                return Reject("Return the necklace and cord to their saved parents before restoring their local positions.");
+            var assigned = SharedMesh(renderer);
+            var current = !assigned ? null : assigned == saved.original.Mesh ? refitBaseline ?? saved.original :
+                saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
+            // Attaching the necklace to a bone or moving it to another avatar gives it a new parent.
+            // Its saved position means nothing there, so leave it in place and restore only what is inside it.
+            bool carried = Reparented(root.transform, setup.RootParentId) ||
+                current?.RootParentId != null && setup.RootParentId != null && current.RootParentId != setup.RootParentId;
+            if (renderer.transform != root.transform && Reparented(renderer.transform, setup.CordParentId))
+                return Reject("Return the cord to its saved parent before restoring its local position.");
             var parts = saved.RigidParts(setup, action == SetupAction.Switch ? version : null).ToArray();
             foreach (var (label, part) in parts)
             {
@@ -72,9 +79,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             var targets = new HashSet<Component> { owner, root.transform, renderer.transform };
             foreach (var item in parts) targets.Add(item.part.Transform);
-            var assigned = SharedMesh(renderer);
-            var current = !assigned ? null : assigned == saved.original.Mesh ? refitBaseline ?? saved.original :
-                saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
+            if (carried) targets.Remove(root.transform);
             var conflicts = new List<string>();
             if (current == null) conflicts.Add(assigned ? "cord mesh" : "cord (missing mesh, placement cannot be verified)");
             else
@@ -93,8 +98,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     var live = SetupOverride.Capture(target).Select(change => change.Path).Where(FittingField);
                     if (!recorded.SetEquals(live)) conflicts.Add(target.name + " prefab overrides");
                 }
-                CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
-                if (root.transform != renderer.transform)
+                if (root.transform != renderer.transform || !carried)
+                    CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
+                if (root.transform != renderer.transform && !carried)
                     CheckTransform(conflicts, "Necklace", root.transform, current.RootPosition, current.RootRotation, current.RootScale);
                 foreach (var (label, destination) in parts)
                 {

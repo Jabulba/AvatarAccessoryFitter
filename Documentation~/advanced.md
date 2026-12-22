@@ -29,7 +29,7 @@ The cord must be a single tube. It can be a closed loop, or have two ends that m
 
 ## Choose exactly what the necklace rests on
 
-**Rests on** is enough for most clothing. **Advanced → Fitting surfaces** gives finer control:
+**Rests on** is enough for most clothing, and **Let Fur Clip Through** for most fur. Fur that is joined to the body without a gap cannot be chosen separately. **Advanced → Fitting surfaces** gives finer control:
 
 - **Add selected surface meshes** adds whatever you have selected in the Hierarchy. Use this for an avatar without a humanoid rig.
 - Open a mesh to include or leave out separate pieces of it. **Only** keeps just that piece, and **Locate** shows where it is.

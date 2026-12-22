@@ -307,6 +307,75 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(workflow.FrontDropMm, Is.EqualTo(-10));
         }
 
+        [Test]
+        public void ClickingATuftLetsTheWholeManeClip()
+        {
+            Build(.06f, fur: true);
+            PlaceLoop(Neck, Quaternion.identity);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(loop);
+            window.ChooseAvatar(avatar);
+            window.ContinueSetup();
+            int Clipped() => window.Workflow.CaptureFittingSurface().Selections[0].Pieces.Count(piece => !piece.Included);
+            var turn = Quaternion.AngleAxis(15, Vector3.up);
+            var tuft = new Ray(Neck + turn * new Vector3(0, .5f, .11f), Vector3.down);
+            var chest = new Ray(new Vector3(0, 1.15f, 2), Vector3.back);
+
+            Assert.That(window.ToggleClipping(chest), Is.False, "The body holds the necklace up.");
+            Assert.That(Clipped(), Is.Zero);
+            Assert.That(window.ToggleClipping(tuft), Is.True);
+            Assert.That(Clipped(), Is.EqualTo(12));
+            Assert.That(window.Workflow.PreviewEditedFit(), Is.Not.Null, window.Workflow.AutomaticFitProblem);
+            Undo.PerformUndo();
+            Assert.That(Clipped(), Is.Zero);
+            Undo.PerformRedo();
+            Assert.That(window.ToggleClipping(tuft, alone: true), Is.True);
+            Assert.That(Clipped(), Is.EqualTo(11));
+            window.ContinueSetup();
+        }
+
+        [Test]
+        public void MovingTheNecklaceUnderABoneLeavesItInPlace()
+        {
+            SetUpWindow();
+            var workflow = window.Workflow;
+            var pose = loop.transform.localToWorldMatrix;
+            Assert.That(workflow.AttachmentAvatar, Is.EqualTo(avatar));
+            Assert.That(workflow.Attachment, Is.Null);
+            Assert.That(workflow.AttachmentBones, Is.EqualTo(new[] { HumanBodyBones.Spine, HumanBodyBones.Neck }));
+
+            Assert.That(workflow.MoveUnderBone(HumanBodyBones.Spine), Is.True);
+            Assert.That(loop.transform.parent.name, Is.EqualTo("Spine"));
+            Assert.That(workflow.Attachment, Does.Contain("Spine"));
+            AssertSame(pose);
+            Undo.PerformUndo();
+            Assert.That(loop.transform.parent, Is.Null);
+            Assert.That(workflow.Attachment, Is.Null);
+            AssertSame(pose);
+        }
+
+        [Test]
+        public void AVRCFuryLinkKeepsTheNecklaceInTheAvatarRoot()
+        {
+            if (!NecklaceFitter.HasVRCFury) Assert.Ignore("VRCFury is not installed in this project.");
+            SetUpWindow();
+            var workflow = window.Workflow;
+            var pose = loop.transform.localToWorldMatrix;
+            int components = loop.GetComponents<Component>().Length;
+            Assert.That(workflow.LinkWithVRCFury(HumanBodyBones.Spine), Is.True);
+            Assert.That(loop.transform.parent, Is.EqualTo(avatar.transform));
+            Assert.That(workflow.Attachment, Does.Contain("VRCFury"));
+            AssertSame(pose);
+            Undo.PerformUndo();
+            Assert.That(loop.transform.parent, Is.Null);
+            Assert.That(loop.GetComponents<Component>().Length, Is.EqualTo(components));
+        }
+
+        void AssertSame(Matrix4x4 pose)
+        {
+            for (int i = 0; i < 16; i++) Assert.That(loop.transform.localToWorldMatrix[i], Is.EqualTo(pose[i]).Within(1e-5f));
+        }
+
         static void AssertSmooth(CordFitPreview fit) => Assert.That(fit.PathFindings
             .Select(f => $"{f.Section}: {f.Explanation} at {(fit.Path[f.Section] - Neck) * 1000:F0} mm"), Is.Empty);
 

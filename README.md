@@ -27,7 +27,14 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 3. **Adjust it if you want to.** Use the sliders, or drag the round dots in the Scene view. Undo works for every change.
 4. **Press Bake.** The necklace in your scene is now the fitted one.
 
-Attach the necklace to your avatar the way you normally would, before or after fitting. For example, put it under the Chest bone.
+### Attach it to the avatar
+
+After baking, the window offers two ways to make the necklace follow a bone, with the upper chest or chest suggested:
+
+- **VRCFury Armature Link** keeps the necklace in the avatar’s root and joins it to the bone when you upload. This appears if VRCFury is installed.
+- **Move Under Bone** puts the necklace inside the bone right away.
+
+You can also skip this and attach it your own way, before or after fitting. The necklace is never moved unless you press one of these buttons.
 
 ### Adjustments
 
@@ -43,7 +50,15 @@ Attach the necklace to your avatar the way you normally would, before or after f
 
 ### Fur, hair and clothes
 
-The necklace rests on the body and may pass through fur. Tick **Hide fur and hair near the neck** to see what you are doing. It only affects the view while the window is open.
+Small tufts and separate fur meshes never push the cord away. A big mane that is part of the body can, and then the necklace goes around it. To let it clip instead:
+
+1. Press **Let Fur Clip Through**.
+2. Click the fur in the Scene view. Similar tufts are chosen together. Hold **Shift** to choose just one, or click again to undo.
+3. Press **Done**.
+
+![A mane being chosen, and the necklace resting under it](Documentation~/images/fur.png)
+
+**Hide fur and hair near the neck** keeps the necklace in sight while you adjust it. It only affects the view while the window is open.
 
 To lay the necklace over a shirt or jacket, open **Rests on** and tick that piece of clothing.
 

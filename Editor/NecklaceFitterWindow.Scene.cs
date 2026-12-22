@@ -19,7 +19,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void UpdateSolidPreview()
         {
-            UpdateCovering(showAutomaticFit && hideCovering && !EditorApplication.isPlayingOrWillChangePlaymode);
+            bool hide = showAutomaticFit && hideCovering && !EditorApplication.isPlayingOrWillChangePlaymode;
+            UpdateCovering(hide);
+            UpdateTrimmed(hide && !clipping);
             CordFitPreview wanted = null;
             if (showAutomaticFit && !showOriginal && !EditorApplication.isPlayingOrWillChangePlaymode && !ShowsBakedResult)
                 wanted = requestedFront?.Fit ?? FrontDragPreview ?? (proposedSurfaces ? fitter.PreviewEditedFit() : displayedFit);
@@ -46,7 +48,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void RestoreScene()
         {
+            StopClipping();
             UpdateCovering(false);
+            UpdateTrimmed(false);
             RemoveSolidPreview();
         }
 
@@ -73,7 +77,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (fit == null || showOriginal) return;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint && !Dragging) DrawProblems(fit);
-            DrawGrips(fit);
+            if (!clipping) DrawGrips(fit);
         }
 
         // Mark only what needs attention.

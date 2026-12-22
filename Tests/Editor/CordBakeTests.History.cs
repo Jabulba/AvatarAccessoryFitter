@@ -4,11 +4,43 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
     public sealed partial class CordBakeTests
     {
+        [Test]
+        public void ANecklaceMovedUnderABoneKeepsItsFits()
+        {
+            var fit = Bake();
+            Assert.That(fit, Is.Not.Null, Fitter.LastBakeError);
+            var bone = new GameObject("Chest").transform;
+            try
+            {
+                SceneManager.MoveGameObjectToScene(bone.gameObject, first.scene);
+                bone.SetPositionAndRotation(new Vector3(.3f, 1, -.2f), Quaternion.Euler(20, 50, 0));
+                bone.localScale = Vector3.one * .5f;
+                // Dragging in the Hierarchy does the same. It also records the new position on a prefab.
+                Undo.SetTransformParent(first.transform, bone, true, "Attach");
+                var position = first.transform.position;
+                var size = first.transform.lossyScale;
+
+                Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+                Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(source));
+                Assert.That(window.SwitchToFit(fit), Is.True, Fitter.HistoryProblem);
+                Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.EqualTo(fit.Mesh));
+                Assert.That(first.transform.parent, Is.EqualTo(bone));
+                Assert.That(Vector3.Distance(first.transform.position, position), Is.LessThan(1e-5f));
+                Assert.That(Vector3.Distance(first.transform.lossyScale, size), Is.LessThan(1e-5f));
+            }
+            finally
+            {
+                first.transform.SetParent(null, true);
+                Object.DestroyImmediate(bone.gameObject);
+            }
+        }
+
         [Test]
         public void AStaticPendantDoesNotRequireThePivotOfALaterReplacement()
         {

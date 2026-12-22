@@ -30,13 +30,17 @@ namespace Jabulba.AvatarAccessoryFitter
         internal Hash128 Signature;
         internal Hash128 SourceIdentity;
         internal readonly List<FittingSurfaceTriangle> Faces = new();
+        /// <summary>Vertex indices in the source mesh.</summary>
+        internal IReadOnlyList<(int, int, int)> SourceFaces = System.Array.Empty<(int, int, int)>();
         internal bool Usable => Faces.Count != 0;
         internal bool CanRepair => Usable && ChoiceIndex < 0;
         public bool Included { get; internal set; }
+        Bounds? measured;
         public Bounds Bounds
         {
             get
             {
+                if (measured is Bounds known) return known;
                 if (Faces.Count == 0) return default;
                 var bounds = new Bounds(Faces[0].A, Vector3.zero);
                 foreach (var face in Faces)
@@ -45,6 +49,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     bounds.Encapsulate(face.B);
                     bounds.Encapsulate(face.C);
                 }
+                measured = bounds;
                 return bounds;
             }
         }
@@ -159,6 +164,64 @@ namespace Jabulba.AvatarAccessoryFitter
             point = farthest >= 0 ? outward.GetPoint(farthest) : default;
             return farthest >= 0;
         }
+
+        /// <summary>The first piece this ray meets, whether or not it is included.</summary>
+        public bool TryPick(Ray ray, out int selection, out int piece)
+        {
+            selection = piece = -1;
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < Selections.Count; i++)
+                for (int j = 0; j < Selections[i].Pieces.Count; j++)
+                {
+                    var candidate = Selections[i].Pieces[j];
+                    if (!candidate.Usable || !candidate.Bounds.IntersectRay(ray)) continue;
+                    foreach (var face in candidate.Faces)
+                    {
+                        Vector3 ab = face.B - face.A, ac = face.C - face.A, p = Vector3.Cross(ray.direction, ac);
+                        float det = Vector3.Dot(ab, p);
+                        if (det == 0) continue;
+                        var offset = ray.origin - face.A;
+                        float u = Vector3.Dot(offset, p) / det;
+                        if (u < 0 || u > 1) continue;
+                        var q = Vector3.Cross(offset, ab);
+                        float v = Vector3.Dot(ray.direction, q) / det, distance = Vector3.Dot(ac, q) / det;
+                        if (v < 0 || u + v > 1 || distance <= 0 || distance >= nearest) continue;
+                        (nearest, selection, piece) = (distance, i, j);
+                    }
+                }
+            return piece >= 0;
+        }
+
+        /// <summary>This piece and the others built like it, such as every tuft of one mane.</summary>
+        public IReadOnlyList<int> LookAlikes(int selection, int piece)
+        {
+            var pieces = Selections[selection].Pieces;
+            float size = pieces[piece].Bounds.size.magnitude;
+            var alike = new List<int>();
+            for (int i = 0; i < pieces.Count; i++)
+            {
+                if (pieces[i].Faces.Count != pieces[piece].Faces.Count) continue;
+                float other = pieces[i].Bounds.size.magnitude;
+                if (i == piece || other < size * 3 && size < other * 3 && !IsBody(selection, i)) alike.Add(i);
+            }
+            return alike;
+        }
+
+        /// <summary>The largest piece holds the necklace up, so it cannot be left out.</summary>
+        public bool IsBody(int selection, int piece)
+        {
+            if (body == null)
+            {
+                float largest = -1;
+                for (int i = 0; i < Selections.Count; i++)
+                    for (int j = 0; j < Selections[i].Pieces.Count; j++)
+                        if (Selections[i].Pieces[j] is { Usable: true } candidate && candidate.Bounds.size.sqrMagnitude > largest)
+                            (largest, body) = (candidate.Bounds.size.sqrMagnitude, (i, j));
+            }
+            return body == (selection, piece);
+        }
+
+        (int selection, int piece)? body;
 
         /// <summary>One continuous layer, already reduced to its visible outside.</summary>
         internal static FittingSurfacePreview Layer(IReadOnlyList<FittingSurfaceTriangle> triangles, GameObject source)
@@ -281,7 +344,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     {
                         SourceMesh = mesh,
                         Signature = island.Signature,
-                        SourceIdentity = island.SourceIdentity
+                        SourceIdentity = island.SourceIdentity,
+                        SourceFaces = island.Faces
                     };
                     piece.Faces.Capacity = island.Faces.Count;
                     foreach (var (a, b, c) in island.Faces)

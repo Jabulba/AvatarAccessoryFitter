@@ -124,6 +124,20 @@ namespace Jabulba.AvatarAccessoryFitter
             else choice.overrides.Add(new SurfacePieceChoice(pieces, pieceIndex));
         }
 
+        /// <summary>Include or leave out several pieces of one mesh in a single Undo step.</summary>
+        public void SetSurfacePiecesIncluded(int surfaceIndex, IEnumerable<int> pieceIndices, bool included)
+        {
+            var choice = surfaceChoices[surfaceIndex];
+            var pieces = choice.Capture().Pieces;
+            var changed = pieceIndices.Distinct().Where(i => pieces[i].Usable && pieces[i].Included != included).ToArray();
+            if (changed.Length == 0) return;
+            RecordSurfaceEdit(included ? "Include surface pieces" : "Exclude surface pieces");
+            if (included != choice.includeByDefault)
+                choice.overrides.AddRange(changed.Select(i => new SurfacePieceChoice(pieces, i)));
+            else
+                foreach (int i in changed.Select(i => pieces[i].ChoiceIndex).OrderByDescending(i => i)) choice.overrides.RemoveAt(i);
+        }
+
         public void UseOnlySurfacePiece(int surfaceIndex, int pieceIndex)
         {
             var choice = surfaceChoices[surfaceIndex];

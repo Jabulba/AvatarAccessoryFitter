@@ -166,6 +166,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (stale) Sync();
                 UpdateSolidPreview();
             }
+            if (clipping) ClipInScene(view);
             if (showSurfaces && showAdvanced || inspectedSurface || ShowsMeasurements)
                 if (Event.current.type == EventType.Repaint) DrawFittingSurface(fitter.CaptureFittingSurface());
             if (showAutomaticFit)

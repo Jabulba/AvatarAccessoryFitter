@@ -106,6 +106,7 @@ namespace Jabulba.AvatarAccessoryFitter
             ContinueSetup();
             var surface = SurfaceWorkflow.CaptureFittingSurface();
             displayedSurfaceChoices = surface.Selections;
+            displayedSurface = surface;
             hasSurface = surface.HasUsableSurface;
             if (!proposedSurfaces && (!hasSurface || fitter.AutomaticFitProblem != null || placement != Placement.None))
                 showAutomaticFit = false;
@@ -287,6 +288,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (GUILayout.Button("Adjust This Fit", GUILayout.Height(26))) ChooseSetup(fitter.BakedVersion);
             if (GUILayout.Button("Restore Original")) ChooseSetup(null);
             if (fitter.HistoryProblem != null) EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
+            DrawAttachment();
         }
 
         void DrawAdvanced()
@@ -343,7 +345,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 showOriginal = shown == 1;
                 Refresh();
             }
-            if (Covering().Any())
+            if (ClippedParts > 0 || Covering().Any())
             {
                 bool hide = EditorGUILayout.ToggleLeft(new GUIContent("Hide fur and hair near the neck",
                     "Only while this window is open. Your avatar does not change."), hideCovering);
@@ -353,7 +355,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     Refresh();
                 }
             }
-            EditorGUILayout.LabelField("Use the sliders, or drag the dots in the Scene view.", EditorStyles.wordWrappedMiniLabel);
+            DrawClipping();
+            if (!clipping) EditorGUILayout.LabelField("Use the sliders, or drag the dots in the Scene view.", EditorStyles.wordWrappedMiniLabel);
 
             // Raising reads better than a negative drop.
             FrontRow(FrontHandle.Drop, "Height", "Higher or lower on the chest.", -1);
@@ -455,6 +458,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (ShowsBakedResult)
             {
                 Status("✓  Baked. The necklace in your scene is the fitted one.", ClearColor);
+                DrawAttachment();
                 if (GUILayout.Button("Restore Original", GUILayout.Height(26))) ChooseSetup(null);
                 if (fitter.HistoryProblem != null) EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
                 return;
