@@ -200,7 +200,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var index = support.ClearanceIndex;
             var edges = CordEdges(sections, triangles, fitted);
             var claspPoints = barrel == null ? null : Samples(barrel, place);
-            for (int pass = 0; pass < (rough ? 1 : 10); pass++)
+            for (int pass = 0; pass < (rough ? 1 : 14); pass++)
             {
                 var missing = new float[fitted.Length];
                 var vertices = sections.Bend(fitted, out _, EndsAtPendant ? turn : null, facing);
@@ -209,8 +209,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     float shortfall = RequestedClearanceMm + Margin - gaps[i];
                     if (shortfall <= 0) continue;
-                    int section = sections.SectionOf(edges[i].t > .5f ? edges[i].b : edges[i].a);
-                    missing[section] = Mathf.Max(missing[section], shortfall);
+                    // Far from both ends, the edge only rises enough if both of them do.
+                    if (edges[i].t < .75f) Miss(edges[i].a, shortfall);
+                    if (edges[i].t > .25f) Miss(edges[i].b, shortfall);
                 }
                 if (barrel != null)
                 {
@@ -218,23 +219,51 @@ namespace Jabulba.AvatarAccessoryFitter
                     float shortfall = RequestedClaspClearanceMm + Margin - Gaps(body, index, claspPoints.Select(move.MultiplyPoint3x4).ToArray()).Min();
                     var middle = move.MultiplyPoint3x4(place.MultiplyPoint3x4(barrel.Bounds.center));
                     float reach = claspHalf + .004f;
-                    for (int i = 0; shortfall > 0 && i < fitted.Length; i++)
-                        if (Vector3.Distance(fitted[i], middle) <= reach) missing[i] = Mathf.Max(missing[i], shortfall);
+                    int count = fitted.Length;
+                    for (int i = 0; shortfall > 0 && i < count; i++)
+                    {
+                        if (Vector3.Distance(fitted[i], middle) > reach) continue;
+                        // The tube runs straight through the barrel, so the sections beside it decide where it sits.
+                        foreach (int near in new[] { (i + count - 1) % count, i, (i + 1) % count })
+                            missing[near] = Mathf.Max(missing[near], shortfall);
+                    }
                 }
-                if (missing.All(m => m < Margin * .5f)) break;
+                if (missing.All(m => m < Margin * .5f))
+                {
+                    if (rough) break;
+                    // A sharp ridge can still reach the middle of a face. Only the exact measurement sees that.
+                    if (index.Measure(vertices, triangles, RequestedClearanceMm, out var faces).Passes) break;
+                    for (int i = 0; i < faces.Length; i++)
+                        for (int corner = 0; !faces[i].Passes && corner < 3; corner++)
+                            Miss(triangles[3 * i + corner], (float)faces[i].ShortfallMm + Margin * .5f);
+                }
 
+                void Miss(int vertex, float shortfall)
+                {
+                    int section = sections.SectionOf(vertex);
+                    missing[section] = Mathf.Max(missing[section], shortfall);
+                }
+
+                // Beside a sharp ridge the cord also slides along, so a push gains less than it asks for. Insist when a gap stays short.
+                float effort = Mathf.Max(1, pass - 1) * .001f;
                 if (extra.Length == 0) extra = new float[loop.Length];
                 for (int j = 0; j < extra.Length; j++)
                 {
                     const float ease = .03f;
-                    float push = 0;
+                    float push = 0, share = 0;
                     for (int i = 0; i < missing.Length; i++)
                     {
                         float distance = missing[i] == 0 ? ease : Vector3.Distance(loop[j], fitted[i]);
-                        if (distance < ease) push = Mathf.Max(push, missing[i] * Mathf.SmoothStep(1, 0, distance / ease));
+                        if (distance >= ease) continue;
+                        float near = Mathf.SmoothStep(1, 0, distance / ease);
+                        push = Mathf.Max(push, missing[i] * near);
+                        share = Mathf.Max(share, near);
                     }
+                    if (share == 0) continue;
+                    // Where the cord hangs free of the volume, start from the cord. A push below it would move nothing.
+                    float slack = Mathf.Max(0, body.Distance(loop[j]) - Offset((float)j / extra.Length));
                     // The drape is already close. A long push means there is no way out here.
-                    extra[j] = Mathf.Min(extra[j] + push * .001f, body.Cell * 4);
+                    extra[j] = Mathf.Min(extra[j] + slack * share + push * effort, body.Cell * 4);
                 }
                 drape.Relax(loop, Offset, 60);
                 fitted = Follow();

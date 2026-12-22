@@ -46,7 +46,7 @@ You can also skip this and attach it your own way, before or after fitting. The 
 | **Left Shoulder**, **Right Shoulder** | Lifts or lowers the cord on that shoulder. |
 | **Gap to body** | Sets the space between the necklace and the body. |
 
-**Fitted** and **Original** switch between the new shape and the one you started with. **↺** resets one slider and **Reset All** resets them all.
+**Fitted** and **Original** switch between the new shape and the one you started with. After a bake, **Original** becomes **Last Baked** and shows the necklace you baked. **↺** resets one slider and **Reset All** resets them all.
 
 ### Fur, hair and clothes
 

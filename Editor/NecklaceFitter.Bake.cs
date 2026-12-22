@@ -14,11 +14,11 @@ namespace Jabulba.AvatarAccessoryFitter
             get
             {
                 var selected = For(cord);
-                if (selected || histories.Count != 1) return selected;
+                if (selected || Histories.Count != 1) return selected;
                 // Discovery can suggest a larger, previously ignored strand or
                 // just the pendant if a fitted mesh has since been deleted.
                 // Only an unambiguous record for this root can replace a guess.
-                var saved = histories.Values.Single();
+                var saved = Histories.Values.Single();
                 return !confirmed && saved && saved.rootId == Id(necklace) ? saved : null;
             }
         }
@@ -31,11 +31,20 @@ namespace Jabulba.AvatarAccessoryFitter
             ? FitVersions.FirstOrDefault(version => version.Mesh == worn) : null;
 
         // Keep the fitting draft on its source across repeated bakes, Undo and Redo.
-        readonly Dictionary<Renderer, NecklaceHistory> histories = new();
+        // A script reload drops this, so read it again when it is first needed.
+        Dictionary<Renderer, NecklaceHistory> histories;
+        Dictionary<Renderer, NecklaceHistory> Histories
+        {
+            get
+            {
+                if (histories == null) FindSavedSources();
+                return histories;
+            }
+        }
 
         void FindSavedSources()
         {
-            histories.Clear();
+            histories = new Dictionary<Renderer, NecklaceHistory>();
             if (!necklace || string.IsNullOrEmpty(necklace.scene.path)) return;
             foreach (var renderer in necklace.GetComponentsInChildren<Renderer>(true))
             {
@@ -47,7 +56,7 @@ namespace Jabulba.AvatarAccessoryFitter
         Mesh SourceMesh(Renderer renderer)
         {
             var current = SharedMesh(renderer);
-            return histories.TryGetValue(renderer, out var saved) && saved ? saved.SourceFor(current) : current;
+            return Histories.TryGetValue(renderer, out var saved) && saved ? saved.SourceFor(current) : current;
         }
 
         public string BakeProblem => ReviewBake().Problem;
@@ -386,7 +395,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (!AssetDatabase.Contains(record) || EditorUtility.IsDirty(record))
                     throw new InvalidOperationException("Check the version history folder is writable.");
-                histories[cord] = record;
+                Histories[cord] = record;
                 reviewedFit = null;
                 Undo.CollapseUndoOperations(group);
                 return version;
@@ -426,10 +435,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public FitVersion Bake()
         {
             if (AwaitingDecision) return null;
-            var result = fitter.Bake();
-            expectBaked |= result != null;
-            Refresh();
-            return result;
+            return Finish(fitter.Bake());
         }
 
         public FitVersion BakeAnyway(Func<BakeReview, bool> confirm)
@@ -437,7 +443,16 @@ namespace Jabulba.AvatarAccessoryFitter
             if (AwaitingDecision || confirm == null) return null;
             var draft = fitter;
             var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision);
-            expectBaked |= result != null;
+            return Finish(result);
+        }
+
+        FitVersion Finish(FitVersion result)
+        {
+            if (result != null)
+            {
+                expectBaked = true;
+                showOriginal = false;
+            }
             Refresh();
             return result;
         }

@@ -248,6 +248,45 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AnAvatarChosenBeforeTheNecklaceIsKept()
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            var statue = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            try
+            {
+                window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                window.ChooseAvatar(statue);
+                window.ChooseNecklace(loop);
+                window.ContinueSetup();
+                Assert.That(window.Workflow.Avatar, Is.EqualTo(statue));
+            }
+            finally { Object.DestroyImmediate(statue); }
+        }
+
+        // The cord hangs free between two contact points here, which smooth test bodies do not do.
+        [Test]
+        public void ALargeAvatarKeepsTheWholeGap([Values("PC", "Mobile")] string model, [Values(1f, 1.6f, 2.4f, 3f)] float size)
+        {
+            var body = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V509_HD_OneMesh.fbx");
+            var necklace = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
+            if (!body || !necklace) Assert.Ignore("Install the Rexouium and the split Gankyil fixtures.");
+            avatar = Object.Instantiate(body);
+            loop = Object.Instantiate(necklace);
+            avatar.transform.localScale *= size;
+            loop.transform.localScale *= size;
+            fitter.SelectNecklace(loop);
+            fitter.SelectAvatar(avatar);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            foreach (float drop in new[] { 0f, 15f, -15f })
+            {
+                fitter.SetFrontDrop(drop);
+                var gap = fitter.PreviewEditedFit().Clearance;
+                Assert.That(gap.Passes, Is.True, $"{drop} mm lower: {gap.Label}");
+            }
+        }
+
+        [Test]
         public void TheNecklaceRestsOnTheBodyAndClothesButNotOnHair()
         {
             Build(.06f);

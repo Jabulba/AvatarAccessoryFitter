@@ -87,7 +87,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 suggestedFor = fitter.Necklace;
                 if (!fitter.HasFittingSurface)
-                    fitter.SelectAvatar(fitter.SuggestAvatar() ?? (preferredAvatar ? preferredAvatar : null));
+                    fitter.SelectAvatar(fitter.SuggestAvatar(preferredAvatar));
             }
             if (!fitter.HasFittingSurface) return;
             if (fitter.PathProblem == null && !fitter.PathConfirmed) fitter.ConfirmPath();
@@ -100,6 +100,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // and twice a second to notice a new pose, not on every repaint.
         void Sync()
         {
+            if (Playing) return;
             stale = false;
             syncedAt = EditorApplication.timeSinceStartup;
             if (draggingFront != null) return;
@@ -135,7 +136,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void OnInspectorUpdate()
         {
-            if (!fitter || !fitter.Necklace || Dragging || EditorApplication.timeSinceStartup - syncedAt < .5) return;
+            if (Playing || !fitter || !fitter.Necklace || Dragging || EditorApplication.timeSinceStartup - syncedAt < .5) return;
             var fit = displayedFit;
             var review = status;
             bool save = needsSceneSave;
@@ -152,8 +153,16 @@ namespace Jabulba.AvatarAccessoryFitter
             Repaint();
         }
 
+        // An animated avatar would be fitted again all the time, and Unity undoes changes made while playing.
+        static bool Playing => EditorApplication.isPlayingOrWillChangePlaymode;
+
         void OnGUI()
         {
+            if (Playing)
+            {
+                EditorGUILayout.HelpBox("Leave Play mode to continue fitting.", MessageType.Info);
+                return;
+            }
             if (Event.current.type == EventType.Layout)
             {
                 if (stale || displayedSurface == null) Sync();
@@ -310,7 +319,7 @@ namespace Jabulba.AvatarAccessoryFitter
                         Refresh();
                     }
             }
-            int shown = GUILayout.Toolbar(showOriginal ? 1 : 0, new[] { "Fitted", "Original" });
+            int shown = GUILayout.Toolbar(showOriginal ? 1 : 0, new[] { "Fitted", fitter.BakedVersion != null ? "Last Baked" : "Original" });
             if (shown == 1 != showOriginal)
             {
                 showOriginal = shown == 1;
@@ -443,7 +452,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 DrawIssue(status.FailedChecks[0]);
                 return;
             }
-            Status(showOriginal ? "✓  Showing the original necklace. The fit is ready to bake." : needsSceneSave ? "✓  The fit is ready. Baking saves the scene first." : "✓  Ready to bake.", ClearColor);
+            Status(showOriginal ? $"✓  Showing the {(fitter.BakedVersion != null ? "last baked" : "original")} necklace. The fit is ready to bake." : needsSceneSave ? "✓  The fit is ready. Baking saves the scene first." : "✓  Ready to bake.", ClearColor);
             if (status.Advisories.Count > 0)
                 using (new EditorGUILayout.HorizontalScope())
                 {

@@ -41,7 +41,7 @@ namespace Jabulba.AvatarAccessoryFitter
         Matrix4x4 ClaspSource(NecklacePiece barrel)
         {
             var node = barrel.Renderer.transform;
-            if (barrel.Renderer == cord || !histories.TryGetValue(cord, out var saved) || !saved ||
+            if (barrel.Renderer == cord || !Histories.TryGetValue(cord, out var saved) || !saved ||
                 !node.parent || SharedMesh(cord) == saved.original.Mesh)
                 return node.localToWorldMatrix;
             var setup = saved.original.PlacementFor(NecklaceHistory.Id(node));

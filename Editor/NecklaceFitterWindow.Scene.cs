@@ -18,11 +18,11 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void UpdateSolidPreview()
         {
-            bool hide = showAutomaticFit && hideCovering && !EditorApplication.isPlayingOrWillChangePlaymode;
-            UpdateCovering(hide);
+            bool hide = showAutomaticFit && hideCovering && !Playing;
             UpdateTrimmed(hide && !clipping);
+            UpdateCovering(hide);
             CordFitPreview wanted = null;
-            if (showAutomaticFit && !showOriginal && !EditorApplication.isPlayingOrWillChangePlaymode && !ShowsBakedResult)
+            if (showAutomaticFit && !showOriginal && !Playing && !ShowsBakedResult)
                 wanted = FrontDragPreview ?? displayedFit;
             // The copies belong to the scene that was open and can vanish with it.
             if (wanted == solidFit && (solid == null || solid.Alive)) return;
@@ -39,7 +39,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var wanted = hide ? Covering().Select(source => source.GetComponent<Renderer>()).Where(covering => covering).ToArray()
                 : Array.Empty<Renderer>();
             foreach (var covering in hiddenCovering)
-                if (covering && !wanted.Contains(covering)) covering.forceRenderingOff = false;
+                // A mesh the necklace has just been rested on may already be drawn by a trimmed copy.
+                if (covering && !wanted.Contains(covering) && !trimmed.Any(mesh => mesh.Source == covering)) covering.forceRenderingOff = false;
             foreach (var covering in wanted) covering.forceRenderingOff = true;
             hiddenCovering.Clear();
             hiddenCovering.AddRange(wanted);

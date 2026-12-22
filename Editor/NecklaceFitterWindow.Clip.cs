@@ -96,6 +96,7 @@ namespace Jabulba.AvatarAccessoryFitter
         sealed class TrimmedMesh : System.IDisposable
         {
             readonly Renderer source;
+            internal Renderer Source => source;
             readonly GameObject copy;
             readonly Mesh mesh;
 

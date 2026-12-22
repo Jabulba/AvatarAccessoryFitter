@@ -11,6 +11,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
     public sealed partial class CordBakeTests
     {
         [Test]
+        public void AScriptReloadKeepsTheAdjustmentsOfABakedFit()
+        {
+            Fitter.SetFrontDrop(4);
+            Fitter.SetShoulderLift(CordLandmark.LeftShoulder, 2);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            // A copy keeps exactly what a script reload keeps.
+            var reloaded = Object.Instantiate(Fitter);
+            try
+            {
+                Assert.That(reloaded.PreviewEditedFit(), Is.Not.Null, reloaded.PathProblem);
+                Assert.That(reloaded.FrontDropMm, Is.EqualTo(4));
+                Assert.That(reloaded.ShoulderLiftMm(CordLandmark.LeftShoulder), Is.EqualTo(2));
+            }
+            finally { Object.DestroyImmediate(reloaded); }
+        }
+
+        [Test]
         public void ANecklaceMovedUnderABoneKeepsItsFits()
         {
             var fit = Bake();

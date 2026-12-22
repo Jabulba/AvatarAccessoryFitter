@@ -129,12 +129,13 @@ namespace Jabulba.AvatarAccessoryFitter
             .Select(animator => animator.gameObject).OrderBy(root => root.name).ToList();
 
         /// <summary>The avatar this necklace most likely belongs to, or null when it is not clear.</summary>
-        internal GameObject SuggestAvatar()
+        internal GameObject SuggestAvatar(GameObject preferred)
         {
             if (!necklace) return null;
             if (AvatarNeck.Find(new[] { necklace }) is AvatarNeck parent) return parent.Avatar.gameObject;
+            if (preferred && preferred.activeInHierarchy) return preferred;
             var avatars = AvatarsInScene();
-            return avatars.Count == 1 ? avatars[0] : null;
+            return avatars.Count == 1 ? avatars[0] : preferred ? preferred : null;
         }
 
         /// <summary>The scene holds objects that cannot be saved with a fit until the scene itself is saved.</summary>

@@ -54,7 +54,7 @@ namespace Jabulba.AvatarAccessoryFitter
         Matrix4x4 UndoBakedPendant()
         {
             var undo = Matrix4x4.identity;
-            if (!histories.TryGetValue(cord, out var saved) || !saved) return undo;
+            if (!Histories.TryGetValue(cord, out var saved) || !saved) return undo;
             var assigned = SharedMesh(cord);
             var setup = saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
             var renderer = pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer;

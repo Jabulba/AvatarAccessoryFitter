@@ -37,7 +37,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 RefreshCord();
                 if (!cord || !geometry.Mesh) return "Select a necklace with one continuous tube.";
-                if (histories.TryGetValue(cord, out var saved) && saved && saved.ChangedTopology(SharedMesh(cord)))
+                if (Histories.TryGetValue(cord, out var saved) && saved && saved.ChangedTopology(SharedMesh(cord)))
                     return "The original mesh topology changed. Refit to review the pieces and confirm a new path.";
                 if (missingRoles.Count != 0)
                     return "Saved " + string.Join(", ", missingRoles) + " missing. Replace or remove the missing role before fitting.";

@@ -29,7 +29,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void ReviewSelection()
         {
-            if (!fitter.Necklace && Selection.activeGameObject &&
+            if (!Playing && !fitter.Necklace && Selection.activeGameObject &&
                 !EditorUtility.IsPersistent(Selection.activeGameObject))
                 ChooseNecklace(Selection.activeGameObject);
         }
@@ -45,6 +45,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void OnDisable()
         {
+            // The fit itself does not survive a script reload. Recognize it again afterwards.
+            expectBaked |= ShowsBakedResult;
             SceneView.duringSceneGui -= DrawScene;
             Undo.undoRedoPerformed -= Refresh;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
@@ -160,7 +162,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawScene(SceneView view)
         {
-            if (!fitter) return;
+            if (!fitter || Playing) return;
             if (Event.current.type == EventType.Layout)
             {
                 if (stale) Sync();
