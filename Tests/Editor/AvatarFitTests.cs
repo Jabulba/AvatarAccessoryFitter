@@ -264,6 +264,44 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally { Object.DestroyImmediate(statue); }
         }
 
+        [TestCase(typeof(ParticleSystem))]
+        [TestCase(typeof(LineRenderer))]
+        [TestCase(typeof(TrailRenderer))]
+        [TestCase(typeof(MeshRenderer))]
+        public void AnEffectOnTheAvatarOrTheNecklaceIsIgnored(System.Type effect)
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            foreach (var parent in new[] { avatar, loop }) new GameObject("Effect", effect).transform.SetParent(parent.transform, false);
+            fitter.SelectNecklace(loop);
+            fitter.SelectAvatar(avatar);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.PreviewEditedFit().Clearance.Passes, Is.True);
+        }
+
+        // The pendant holds the front of the cord. A smaller gap for the pendant must not leave the cord short there.
+        [TestCase("Assets/Dragon/Meshes/FBX/Quest Nardoragon.fbx", 3, -3f, 0)]
+        [TestCase("Assets/Dragon/Meshes/FBX/Quest Nardoragon.fbx", 1, -3f, 25)]
+        [TestCase("Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V509_HD_OneMesh.fbx", 10, null, 25)]
+        public void TheCordAndThePendantBothKeepTheirGap(string model, float gap, float? pendantGap, float drop)
+        {
+            var body = AssetDatabase.LoadAssetAtPath<GameObject>(model);
+            var necklace = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");
+            if (!body || !necklace) Assert.Ignore("Install the avatars and the split Gankyil PC fixture.");
+            avatar = Object.Instantiate(body);
+            loop = Object.Instantiate(necklace);
+            fitter.SelectNecklace(loop);
+            fitter.SelectAvatar(avatar);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            fitter.SetCordClearance(gap);
+            fitter.SetPendantClearance(pendantGap);
+            fitter.SetFrontDrop(drop);
+            var fit = fitter.PreviewEditedFit();
+            Assert.That(fit.Clearance.Passes, Is.True, "Cord " + fit.Clearance.Label);
+            Assert.That(fit.Pendant.Clearance.Passes, Is.True, "Pendant " + fit.Pendant.Clearance.Label);
+            Assert.That(fit.PathFindings.Where(finding => finding.IsFailure), Is.Empty);
+        }
+
         // The cord hangs free between two contact points here, which smooth test bodies do not do.
         [Test]
         public void ALargeAvatarKeepsTheWholeGap([Values("PC", "Mobile")] string model, [Values(1f, 1.6f, 2.4f, 3f)] float size)

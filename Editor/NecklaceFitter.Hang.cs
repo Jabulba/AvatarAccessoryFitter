@@ -204,7 +204,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var missing = new float[fitted.Length];
                 var vertices = sections.Bend(fitted, out _, EndsAtPendant ? turn : null, facing);
-                var gaps = Gaps(body, index, edges.Select(e => Vector3.Lerp(vertices[e.a], vertices[e.b], e.t)).ToArray());
+                var gaps = Gaps(body, index, edges.Select(e => Vector3.Lerp(vertices[e.a], vertices[e.b], e.t)).ToArray(), RequestedClearanceMm);
                 for (int i = 0; i < gaps.Length; i++)
                 {
                     float shortfall = RequestedClearanceMm + Margin - gaps[i];
@@ -216,7 +216,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (barrel != null)
                 {
                     var move = MoveClasp(barrel, place, source, (Vector3[])fitted.Clone(), front, facing);
-                    float shortfall = RequestedClaspClearanceMm + Margin - Gaps(body, index, claspPoints.Select(move.MultiplyPoint3x4).ToArray()).Min();
+                    float shortfall = RequestedClaspClearanceMm + Margin - Gaps(body, index, claspPoints.Select(move.MultiplyPoint3x4).ToArray(), RequestedClaspClearanceMm).Min();
                     var middle = move.MultiplyPoint3x4(place.MultiplyPoint3x4(barrel.Bounds.center));
                     float reach = claspHalf + .004f;
                     int count = fitted.Length;
@@ -242,6 +242,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     int section = sections.SectionOf(vertex);
                     missing[section] = Mathf.Max(missing[section], shortfall);
+                }
+
+                // The front of the cord is held by the pendant. If it stays short, only moving both out can help.
+                if (pendant != null && pass > 2)
+                {
+                    float held = EndsAtPendant ? Mathf.Max(missing[0], missing[^1]) : missing[front];
+                    attachment += frame.Forward * (held * .001f);
+                    nudge += held * .001f;
+                    loop[0] = attachment;
                 }
 
                 // Beside a sharp ridge the cord also slides along, so a push gains less than it asks for. Insist when a gap stays short.
@@ -294,13 +303,13 @@ namespace Jabulba.AvatarAccessoryFitter
         // At this spacing the error stays within the margin.
         const float Spacing = .0006f;
 
-        /// <summary>Distance to the body in millimeters. Exact only for points close to it.</summary>
-        static float[] Gaps(BodyVolume body, ClearanceSurface index, Vector3[] points)
+        /// <summary>Distance to the body in millimeters. Exact only for points that can be closer than the request.</summary>
+        static float[] Gaps(BodyVolume body, ClearanceSurface index, Vector3[] points, float requestMm)
         {
             var result = new float[points.Length];
             var close = new List<int>();
             System.Threading.Tasks.Parallel.For(0, points.Length, i => result[i] = body.Distance(points[i]) * 1000);
-            for (int i = 0; i < points.Length; i++) if (result[i] < body.Cell * 3000) close.Add(i);
+            for (int i = 0; i < points.Length; i++) if (result[i] < requestMm + body.Cell * 3000) close.Add(i);
             var exact = index.Probe(close.Select(i => points[i]).ToArray());
             for (int i = 0; i < exact.Length; i++) result[close[i]] = exact[i];
             return result;
@@ -431,7 +440,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var placed = offsets.Select(p => rest * p).ToArray();
             for (int i = 0; i < 8; i++)
             {
-                var gaps = Gaps(body, index, placed.Select(p => attachment + p).ToArray());
+                var gaps = Gaps(body, index, placed.Select(p => attachment + p).ToArray(), pendant.RequestMm);
                 float room = gaps.Min() - pendant.RequestMm - Margin;
                 if (room >= 0) break;
                 attachment += frame.Forward * (-room * .001f);

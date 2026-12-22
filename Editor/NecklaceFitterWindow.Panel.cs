@@ -31,7 +31,19 @@ namespace Jabulba.AvatarAccessoryFitter
         bool Dragging => draggingFront != null || draggingShoulder != null || gapDraft != null;
         bool NeedsHelp => fitter.Necklace && fitter.PathProblem != null;
         bool AlreadyFitted => fitter.BakedVersion != null && !fitter.HasFittingSurface;
-        bool ShowsBakedResult => displayedFit != null && bakedFit != null && fitter.BakedVersion != null && SameShape(displayedFit, bakedFit);
+        // The body or the necklace can have changed since the bake, so compare with what the necklace wears too.
+        bool ShowsBakedResult => wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion != null && SameShape(displayedFit, bakedFit);
+        bool wearsFit;
+
+        /// <summary>The necklace in the scene is the fit this window shows.</summary>
+        public bool ShowsWornFit
+        {
+            get
+            {
+                Sync();
+                return ShowsBakedResult;
+            }
+        }
 
         CordFitPreview comparedFit, comparedWith;
         bool sameShape;
@@ -114,6 +126,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 bakedFit = displayedFit;
                 expectBaked = false;
             }
+            wearsFit = displayedFit != null && fitter.BakedVersion != null && fitter.Wears(displayedFit);
             if (displayedFit == null)
             {
                 status = null;
@@ -154,7 +167,8 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // An animated avatar would be fitted again all the time, and Unity undoes changes made while playing.
-        static bool Playing => EditorApplication.isPlayingOrWillChangePlaymode;
+        // While Play mode is stopping, only the first of these is still true.
+        static bool Playing => EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;
 
         void OnGUI()
         {
@@ -453,7 +467,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 return;
             }
             Status(showOriginal ? $"✓  Showing the {(fitter.BakedVersion != null ? "last baked" : "original")} necklace. The fit is ready to bake." : needsSceneSave ? "✓  The fit is ready. Baking saves the scene first." : "✓  Ready to bake.", ClearColor);
-            if (status.Advisories.Count > 0)
+            if (status.Advisories.Count > 0 && displayedFit.PathFindings.Count > 0)
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     GUILayout.Label("The cord bends sharply in " + (status.Advisories.Count == 1 ? "one place." : "a few places."),

@@ -28,6 +28,54 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ABakedNecklaceIsOnlyCalledBakedWhileItStillFits()
+        {
+            Fitter.SetFrontDrop(4);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(window.ShowsWornFit, Is.True);
+            Assert.That(window.SwitchToFit(Fitter.FitVersions[0]), Is.True, Fitter.HistoryProblem);
+            Assert.That(window.ShowsWornFit, Is.True, "Nothing changed.");
+
+            first.transform.position += Vector3.right * .1f;
+            Assert.That(window.ShowsWornFit, Is.False, "The necklace moved.");
+            first.transform.position -= Vector3.right * .1f;
+            Assert.That(window.ShowsWornFit, Is.True, "The necklace is back.");
+
+            // The surface lies half a meter below the cord. Push it into the cord.
+            support.transform.position += Vector3.up * .512f;
+            Assert.That(window.SwitchToFit(Fitter.FitVersions[0]), Is.True, Fitter.HistoryProblem);
+            Assert.That(window.ShowsWornFit, Is.False, "The surface moved.");
+        }
+
+        [Test]
+        public void ABakedNecklaceThatLostABoneCanStillBeRestored()
+        {
+            var skinned = Object.Instantiate(source);
+            skinned.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = 1, weight0 = 1 }, skinned.vertexCount).ToArray();
+            skinned.bindposes = new[] { Matrix4x4.identity, Matrix4x4.identity };
+            AssetDatabase.CreateAsset(skinned, folder + "/Skinned.asset");
+            var root = new GameObject("Skinned necklace");
+            var bone = new GameObject("Bone").transform;
+            bone.SetParent(root.transform, false);
+            var cord = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
+            cord.transform.SetParent(root.transform, false);
+            cord.sharedMesh = skinned;
+            cord.bones = new[] { cord.transform, bone };
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(root);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+
+            Object.DestroyImmediate(bone.gameObject);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(root);
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(cord.sharedMesh, Is.EqualTo(skinned));
+        }
+
+        [Test]
         public void ANecklaceMovedUnderABoneKeepsItsFits()
         {
             var fit = Bake();

@@ -56,7 +56,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool PathConfirmed => PathProblem == null && confirmed;
 
         internal static Mesh SharedMesh(Renderer renderer) => renderer is SkinnedMeshRenderer skinned
-            ? skinned.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
+            ? skinned.sharedMesh : renderer.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;
 
         static Vector3[] PosedVertices(Renderer renderer) =>
             renderer is SkinnedMeshRenderer skin ? NecklacePiece.CapturePose(skin) : SharedMesh(renderer).vertices;

@@ -30,6 +30,18 @@ namespace Jabulba.AvatarAccessoryFitter
         internal FitVersion BakedVersion => cord && SharedMesh(cord) is Mesh worn && worn
             ? FitVersions.FirstOrDefault(version => version.Mesh == worn) : null;
 
+        /// <summary>The necklace in the scene already has this shape and place.</summary>
+        internal bool Wears(CordFitPreview fit)
+        {
+            // Fitting again after a bake can settle slightly differently. Allow a hundredth of the size of the loop.
+            float limit = Vector3.Distance(fit.Front, fit.Path[fit.LandmarkSection(CordLandmark.Back)]) * .01f;
+            var worn = PosedVertices(cord);
+            var world = cord.transform.localToWorldMatrix;
+            for (int i = 0; i < fit.Vertices.Count; i++)
+                if ((world.MultiplyPoint3x4(worn[fit.SourceIndices[i]]) - fit.Vertices[i]).sqrMagnitude > limit * limit) return false;
+            return true;
+        }
+
         // Keep the fitting draft on its source across repeated bakes, Undo and Redo.
         // A script reload drops this, so read it again when it is first needed.
         Dictionary<Renderer, NecklaceHistory> histories;

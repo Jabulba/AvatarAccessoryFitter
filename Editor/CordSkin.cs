@@ -16,7 +16,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var transforms = mesh.bindposes;
             var toLocal = renderer.transform.worldToLocalMatrix;
             for (int i = 0; i < transforms.Length; ++i)
-                transforms[i] = toLocal * bones[i].localToWorldMatrix * transforms[i];
+                // A bone can be deleted after baking. The original must still be recoverable then.
+                transforms[i] = i < bones.Length && bones[i] ? toLocal * bones[i].localToWorldMatrix * transforms[i] : Matrix4x4.identity;
             using var counts = mesh.GetBonesPerVertex();
             using var weights = mesh.GetAllBoneWeights();
             var result = new Matrix4x4[mesh.vertexCount];

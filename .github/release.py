@@ -25,11 +25,14 @@ def pack(out):
     notes = re.search(rf"^## {re.escape(version)}\n(.*?)(?=^## |\Z)", (ROOT / "CHANGELOG.md").read_text("utf-8"), re.M | re.S)
     if not notes:
         sys.exit(f"CHANGELOG.md has no section for {version}")
+    # List the files first, or a zip inside the repository would take in itself.
+    out = out.resolve()
+    files = [path for path in sorted(ROOT.rglob("*")) if path.is_file() and out not in path.parents]
     file = out / f"{name}-{version}.zip"
     with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(ROOT.rglob("*")):
+        for path in files:
             relative = path.relative_to(ROOT)
-            if path.is_file() and relative.parts[0] not in LEFT_OUT and not any(part.startswith(".") for part in relative.parts):
+            if relative.parts[0] not in LEFT_OUT and not any(part.startswith(".") for part in relative.parts):
                 archive.write(path, relative.as_posix())
     manifest["url"] = f"{REPO}/releases/download/{version}/{file.name}"
     manifest["zipSHA256"] = hashlib.sha256(file.read_bytes()).hexdigest()

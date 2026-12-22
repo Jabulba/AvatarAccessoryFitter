@@ -13,7 +13,7 @@ Most necklaces only need the steps in the [README](../README.md). This page expl
 | **Pendant** | The rigid ornament with its hanging loop. |
 | **Ignore** | Anything that should stay as it is. |
 
-Click a piece in the Scene view or in the list, then set its role. To change several at once, hold **Ctrl** to add pieces one by one, or **Shift** in the list to take a whole range. Double-click a piece in the list to see it up close. There can be only one of each of the first three. If the clasp is welded to the cord, separate them in Blender first.
+Click a piece in the Scene view or in the list, then set its role. To change several at once, hold **Ctrl** to add pieces one by one, or **Shift** in the list to take a whole range. Double-click a piece in the list to see it up close. There can be only one **Cord** and one **Clasp**. A **Pendant** can have several pieces if they belong to the same mesh. If the clasp is welded to the cord, separate them in Blender first.
 
 ## Trace the cord yourself
 
@@ -42,7 +42,7 @@ The necklace is fitted to the pose the avatar is in right now, so pose it first.
 
 - **Show measurements in the Scene view** draws the fitted shape as lines and marks the closest point.
 - **Compare with automatic fit** puts your version beside the untouched one.
-- **Override pendant clearance** and **Override clasp clearance** give that part its own gap. Otherwise it uses **Gap to body**. A negative gap lets the part sink in by that much.
+- **Override pendant clearance** and **Override clasp clearance** give that part its own gap. Otherwise it uses **Gap to body**. A negative gap lets the part sink in by that much. The pendant stays farther out if the cord it hangs on would otherwise come too close.
 - **Inspect section** and **Show minimum** move the magnified cut along the cord.
 - **Left Shoulder lift** and **Right Shoulder lift** appear once you lift a shoulder. **Narrow** moves only one spot, **Local** a few centimeters around it, and **Spread** the most, for the gentlest bend.
 
