@@ -99,6 +99,29 @@ namespace Jabulba.AvatarAccessoryFitter
         public Quaternion RootRotation => rootRotation;
         public Vector3 RootScale => rootScale;
 
+        // Unpacking or copying can leave the necklace in another prefab, or in none.
+        // The recorded overrides then say nothing about it, only the recorded values do.
+        [SerializeField] bool otherPrefab;
+
+        /// <summary>The object is still in the prefab instance whose overrides were recorded.</summary>
+        internal bool RecordsOverridesOf(Object target)
+        {
+            string id = NecklaceHistory.Id(target);
+            ulong instance = NecklaceHistory.Instance(id);
+            return !otherPrefab && instance != 0 && (overrides.Any(change => change.targetId == id) ||
+                ActiveParts().Select(pair => pair.part).Concat(candidates ?? Array.Empty<Placement>())
+                    .Select(part => part.TransformId).Append(transformId).Append(meshOwnerId)
+                    .Any(known => NecklaceHistory.Instance(known) == instance));
+        }
+
+        internal void CompareWith(CordSetup source)
+        {
+            // Copies of one prefab share the object's own half of the id.
+            bool Matches(string mine, string theirs) => GlobalObjectId.TryParse(mine, out var a) &&
+                GlobalObjectId.TryParse(theirs, out var b) && a.targetObjectId == b.targetObjectId;
+            otherPrefab |= NecklaceHistory.Instance(source.transformId) != 0 && !Matches(transformId, source.transformId);
+        }
+
         string[] Paths(string id) => overrides.Where(o => o.targetId == id).Select(o => o.Path).ToArray();
 
         internal IEnumerable<(string label, Placement part)> ActiveParts()
@@ -110,8 +133,8 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         internal Placement PlacementFor(string id) =>
-            ActiveParts().Select(pair => pair.part).FirstOrDefault(p => p.TransformId == id) ??
-            candidates?.FirstOrDefault(p => p.TransformId == id);
+            ActiveParts().Select(pair => pair.part).FirstOrDefault(p => NecklaceHistory.Same(p.TransformId, id)) ??
+            candidates?.FirstOrDefault(p => NecklaceHistory.Same(p.TransformId, id));
 
         // Keep the pre-fit mesh, bounds and placements. Sliders (including
         // any prefab overrides) belong to the chosen version.
@@ -256,7 +279,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
     // The scene references only the fitted mesh. The independent Editor asset
     // uses scene IDs so it survives closing a scene and deleting a fitted mesh.
-    internal sealed class NecklaceHistory : ScriptableObject
+    internal sealed partial class NecklaceHistory : ScriptableObject
     {
         internal const string Output = "Assets/AvatarAccessoryFitter";
         [SerializeField] internal string rendererId, rootId;
@@ -272,12 +295,12 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (var (label, part) in destination.Setup.ActiveParts())
                 {
                     var role = part == destination.Setup.Clasp ? PieceRole.Clasp : PieceRole.Pendant;
-                    if (destination.Roles.Contains(role) && seen.Add(part.TransformId))
+                    if (destination.Roles.Contains(role) && seen.Add(Key(part.TransformId)))
                         yield return (label, part);
                 }
             foreach (var (label, part) in versions.SelectMany(v => v.Setup.ActiveParts()))
             {
-                if (!seen.Add(part.TransformId)) continue;
+                if (!seen.Add(Key(part.TransformId))) continue;
                 var placement = setup.PlacementFor(part.TransformId);
                 if (placement?.Transform) yield return (label, placement);
             }
@@ -307,16 +330,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal static string Id(Object item) => GlobalObjectId.GetGlobalObjectIdSlow(item).ToString();
 
-        internal static T Resolve<T>(string id) where T : Object =>
-            GlobalObjectId.TryParse(id, out var key) ? GlobalObjectId.GlobalObjectIdentifierToObjectSlow(key) as T : null;
-
         internal static string PathFor(string rendererId) => $"{Output}/Editor/{rendererId}.asset";
-
-        internal static NecklaceHistory For(Renderer renderer)
-        {
-            if (!renderer || string.IsNullOrEmpty(renderer.gameObject.scene.path)) return null;
-            return AssetDatabase.LoadAssetAtPath<NecklaceHistory>(PathFor(Id(renderer)));
-        }
     }
 
     public sealed partial class NecklaceFitter

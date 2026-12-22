@@ -64,4 +64,6 @@ Every bake is kept, starting from the original necklace each time, so repeated b
 
 If you changed the necklace by hand after baking, the tool asks before replacing your edits.
 
+Unpacking a prefab keeps the saved fits. A copy of a necklace, an avatar or a whole scene gets its own list when you choose the copy in the window, and changing one never changes the other. The copy must be wearing a fit at that moment. If it wears the original shape, it starts with an empty list.
+
 Each fit is a mesh file in `Assets/AvatarAccessoryFitter`. If you delete one that a necklace is wearing, **Restore Original** repairs the necklace.
