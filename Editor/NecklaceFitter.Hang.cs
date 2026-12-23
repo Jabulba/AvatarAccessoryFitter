@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -212,13 +213,15 @@ namespace Jabulba.AvatarAccessoryFitter
             // The volume is accurate to a fraction of a cell. Measure the exact surface,
             // hold the cord farther out wherever it is short, and let it settle again.
             var index = support.ClearanceIndex;
+            var known = new KnownGaps();
+            (Vector3[] vertices, ClearanceReading least, ClearanceReading[] faces)? measured = null;
             var edges = CordEdges(sections, triangles, fitted);
             var claspPoints = barrel == null ? null : Samples(barrel, place);
             for (int pass = 0; pass < (rough ? 1 : 14); pass++)
             {
                 var missing = new float[fitted.Length];
                 var vertices = sections.Bend(fitted, out _, EndsAtPendant ? turn : null, facing);
-                var gaps = Gaps(body, index, edges.Select(e => Vector3.Lerp(vertices[e.a], vertices[e.b], e.t)).ToArray(), RequestedClearanceMm);
+                var gaps = Gaps(body, index, edges.Select(e => Vector3.Lerp(vertices[e.a], vertices[e.b], e.t)).ToArray(), RequestedClearanceMm, known);
                 for (int i = 0; i < gaps.Length; i++)
                 {
                     float shortfall = RequestedClearanceMm + Margin - gaps[i];
@@ -246,7 +249,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     if (rough) break;
                     // A sharp ridge can still reach the middle of a face. Only the exact measurement sees that.
-                    if (index.Measure(vertices, triangles, RequestedClearanceMm, out var faces).Passes) break;
+                    var least = index.Measure(vertices, triangles, RequestedClearanceMm, out var faces);
+                    measured = (vertices, least, faces);
+                    if (least.Passes) break;
                     for (int i = 0; i < faces.Length; i++)
                         for (int corner = 0; !faces[i].Passes && corner < 3; corner++)
                             Miss(triangles[3 * i + corner], (float)faces[i].ShortfallMm + Margin * .5f);
@@ -291,7 +296,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 drape.Relax(loop, Offset, 60);
                 fitted = Follow();
             }
-            return new CordFitPreview(this, fitted, sections, landmarks, support, indices, triangles, pendant, layout);
+            var fit = new CordFitPreview(this, fitted, sections, landmarks, support, indices, triangles, pendant, layout);
+            // Measuring takes long, and this shape was just measured.
+            if (measured is { } last && last.vertices.AsSpan().SequenceEqual(fit.Vertices.ToArray())) fit.Measured(last.least, last.faces);
+            return fit;
         }
 
         // Millimeters beyond the request, to cover what lies between the points checked while fitting.
@@ -317,15 +325,41 @@ namespace Jabulba.AvatarAccessoryFitter
         // At this spacing the error stays within the margin.
         const float Spacing = .0006f;
 
+        sealed class KnownGaps
+        {
+            internal Vector3[] Points;
+            internal float[] Mm;
+        }
+
         /// <summary>Distance to the body in millimeters. Exact only for points that can be closer than the request.</summary>
-        static float[] Gaps(BodyVolume body, ClearanceSurface index, Vector3[] points, float requestMm)
+        /// <remarks>A gap shrinks by no more than the point moved. With <paramref name="known"/>, a point that must still be
+        /// far enough gets that lower bound instead of being measured again.</remarks>
+        static float[] Gaps(BodyVolume body, ClearanceSurface index, Vector3[] points, float requestMm, KnownGaps known = null)
         {
             var result = new float[points.Length];
             var close = new List<int>();
             System.Threading.Tasks.Parallel.For(0, points.Length, i => result[i] = body.Distance(points[i]) * 1000);
-            for (int i = 0; i < points.Length; i++) if (result[i] < requestMm + body.Cell * 3000) close.Add(i);
+            if (known != null && known.Points == null)
+            {
+                known.Points = new Vector3[points.Length];
+                known.Mm = new float[points.Length];
+                Array.Fill(known.Mm, float.NegativeInfinity);
+            }
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (result[i] >= requestMm + body.Cell * 3000) continue;
+                float least = known == null ? 0 : known.Mm[i] - Vector3.Distance(points[i], known.Points[i]) * 1000;
+                if (known != null && least > requestMm + Margin + .01f) result[i] = least;
+                else close.Add(i);
+            }
             var exact = index.Probe(close.Select(i => points[i]).ToArray());
-            for (int i = 0; i < exact.Length; i++) result[close[i]] = exact[i];
+            for (int i = 0; i < exact.Length; i++)
+            {
+                result[close[i]] = exact[i];
+                if (known == null) continue;
+                known.Points[close[i]] = points[close[i]];
+                known.Mm[close[i]] = exact[i];
+            }
             return result;
         }
 

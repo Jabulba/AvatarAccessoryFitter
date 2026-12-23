@@ -43,6 +43,13 @@ namespace Jabulba.AvatarAccessoryFitter
         public ClearanceReading Clearance { get { Measure(); return clearance.Value; } }
         public IReadOnlyList<ClearanceReading> FaceClearances { get { Measure(); return faceClearances; } }
 
+        internal void Measured(ClearanceReading least, ClearanceReading[] faces)
+        {
+            clearance = least;
+            faceClearances = System.Array.AsReadOnly(faces);
+            exposedTriangles = fittingSurface.ClearanceIndex.ExposedTriangles;
+        }
+
         void Measure()
         {
             if (clearance.HasValue) return;
