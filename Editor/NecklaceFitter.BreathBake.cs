@@ -156,7 +156,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // Let the cord mesh take the shape of every step. The fitted vertices are its resting shape.
-        void AddCordShapes(Mesh mesh, BreathFit breath)
+        void AddCordShapes(Mesh mesh, BreathFit breath, PlacedCord placed)
         {
             Vector3[] vertices = mesh.vertices, normals = mesh.normals;
             var tangents = mesh.tangents;
@@ -168,7 +168,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     var moved = Instantiate(breath.Original);
                     try
                     {
-                        ShapeCord(moved, channel.Steps[step]);
+                        ShapeCord(moved, channel.Steps[step], placed);
                         var points = moved.vertices;
                         for (int i = 0; i < points.Length; i++) points[i] -= vertices[i];
                         var turned = normals.Length == 0 ? null : moved.normals;
@@ -198,21 +198,21 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        Mesh BreathMesh(Renderer part, Renderer posed, Mesh fittedCord, BreathFit breath)
+        Mesh BreathMesh(Renderer part, Renderer posed, Mesh fittedCord, BreathFit breath, PlacedCord placed)
         {
             var mesh = Instantiate(part == cord ? fittedCord : SharedMesh(part));
             mesh.name = part.name + " breathing";
-            if (part == cord) AddCordShapes(mesh, breath);
+            if (part == cord) AddCordShapes(mesh, breath, placed);
             else AddRigidShapes(mesh, posed, breath);
             return mesh;
         }
 
-        SavedBreath BakeBreath(BreathFit breath, Mesh cordMesh, string assetPath)
+        SavedBreath BakeBreath(BreathFit breath, Mesh cordMesh, string assetPath, PlacedCord placed)
         {
             var carriers = new List<SavedBreath.Carrier>();
             foreach (var part in BreathingParts(breath.Rest))
             {
-                var mesh = BreathMesh(part, part, cordMesh, breath);
+                var mesh = BreathMesh(part, part, cordMesh, breath, placed);
                 AssetDatabase.AddObjectToAsset(mesh, assetPath);
                 carriers.Add(new SavedBreath.Carrier { rendererId = NecklaceHistory.Id(part), mesh = mesh });
             }

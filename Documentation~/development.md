@@ -10,7 +10,9 @@ The package is Editor-only and targets Unity 6000.0. All code is in `Editor`, an
 4. `NecklaceFitter.Hang` moves the necklace’s own cord, clasp and pendant onto the loop.
 5. `NecklaceFitter.Breathe` repeats the last step for every key of the breathing animation, moving the loop with the skin under it.
 
-Without a humanoid rig, `CordDrape` fits the marked path to the surface instead.
+Applying a fit first moves the whole necklace, in `NecklaceFitter.Place`. The cord’s mesh, the pendant and the clasp only make up for what is left.
+
+Without a humanoid rig, `CordDrape` fits the marked path to the surface instead. It starts from where the necklace is, so applying such a fit does not move the necklace object.
 
 ## Run the tests
 

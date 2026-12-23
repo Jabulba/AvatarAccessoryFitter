@@ -17,6 +17,10 @@ namespace Jabulba.AvatarAccessoryFitter
         List<AvatarMesh> nearNeck;
         GameObject nearNeckOf;
 
+        /// <summary>The chosen necklace on the chosen avatar, only to look at until the user asks for a fit.</summary>
+        CordFitPreview triedOn;
+        GameObject triedAvatar, triedNecklace;
+        bool triesSoon;
         BakeReview status;
         bool needsSceneSave;
         CordFitPreview bakedFit;
@@ -183,6 +187,8 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 SuggestWearer();
                 showAutomaticFit = false;
+                // The avatar was filled in for the user.
+                if (ChosenAvatar != shownAvatar) ShowAvatar(ChosenAvatar);
                 avatarChoices = NecklaceFitter.AvatarsInScene();
                 suggested = fitter.Necklace ? fitter.SuggestAvatar(null) : avatarChoices.Count == 1 ? avatarChoices[0] : null;
             }
@@ -192,6 +198,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!displayedSurface.HasUsableSurface || fitter.AutomaticFitProblem != null || placement != Placement.None)
                 showAutomaticFit = false;
             displayedFit = showAutomaticFit ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(displayedSurface)) : null;
+            TryOn();
             if (expectBaked && displayedFit != null)
             {
                 bakedFit = displayedFit;
@@ -221,15 +228,35 @@ namespace Jabulba.AvatarAccessoryFitter
                     displayedFit.Path[displayedFit.LandmarkSection(CordLandmark.RightShoulder)]) * 1000;
                 reachMm = Mathf.Clamp(Mathf.Ceil(span * .045f) * 10, 20, 500);
             }
-            if (displayedFit != null) fitter.RememberScene();
+            if ((displayedFit ?? triedOn) != null) fitter.RememberScene();
             ReadAttachment();
             shown = FindStep();
+        }
+
+        // Show the necklace on the avatar before the user asks for a fit. Nothing in the scene moves.
+        void TryOn()
+        {
+            bool waited = triesSoon;
+            triesSoon = false;
+            triedOn = null;
+            if (step != FitStep.Choose || !CanFit || DecidesPieces || !fitter.ConfirmPath()) return;
+            if (triedAvatar != fitter.Avatar || triedNecklace != fitter.Necklace)
+            {
+                // Fitting would make the view stutter on its way to the avatar. OnInspectorUpdate comes back for it.
+                (triedAvatar, triedNecklace) = (fitter.Avatar, fitter.Necklace);
+                triesSoon = true;
+                return;
+            }
+            var fit = fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(displayedSurface));
+            if (fit == null || fitter.BakedVersion != null && fitter.Wears(fit)) return;
+            triedOn = fit;
+            if (waited && !InView(fit.Front)) ShowAvatar(fitter.Avatar);
         }
 
         void OnInspectorUpdate()
         {
             if (Playing || !fitter || !fitter.Necklace || Dragging || EditorApplication.timeSinceStartup - syncedAt < .5) return;
-            if (!stale && (shown == FitStep.Choose || displayedFit == null && AlreadyFitted || displayedFit != null && !fitter.SceneChanged()))
+            if (!stale && (shown == FitStep.Choose && triedOn == null && !triesSoon || displayedFit == null && AlreadyFitted || (displayedFit ?? triedOn) != null && !fitter.SceneChanged()))
             {
                 syncedAt = EditorApplication.timeSinceStartup;
                 // Filling in a link by hand does not count as a change of the hierarchy.
@@ -241,11 +268,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 Repaint();
                 return;
             }
-            var fit = displayedFit;
+            var fit = displayedFit ?? triedOn;
             var review = status;
             bool save = needsSceneSave;
             Sync();
-            if (fit == displayedFit && review?.Problem == status?.Problem && save == needsSceneSave) return;
+            if (fit == (displayedFit ?? triedOn) && review?.Problem == status?.Problem && save == needsSceneSave) return;
             Repaint();
             SceneView.RepaintAll();
         }

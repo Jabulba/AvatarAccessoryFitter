@@ -66,9 +66,9 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 mesh = Instantiate(SourceMesh(cord));
-                ShapeCord(mesh, preview);
+                ShapeCord(mesh, preview, PlaceCord(preview));
                 using var candidate = new CandidatePose();
-                PlaceParts(candidate, preview);
+                PlaceParts(preview, candidate.Copy);
                 return MeasureOutput(preview, candidate.Pose(cord, mesh), candidate, out _);
             }
             catch (Exception error)
@@ -84,7 +84,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var review = new BakeReview();
             Transform Node(Transform node) => candidate == null ? node : candidate.Copy(node);
-            var world = preview.SourceIndices.Select(i => cord.transform.TransformPoint(pose[i])).ToArray();
+            var world = preview.SourceIndices.Select(i => Node(cord.transform).TransformPoint(pose[i])).ToArray();
             CheckCordShape(preview, world, review);
             if (review.HardStop != null) throw new InvalidOperationException(review.HardStop);
             var surface = preview.ClearanceIndex;

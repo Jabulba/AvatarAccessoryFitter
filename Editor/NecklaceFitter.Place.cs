@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    public sealed partial class CordFitPreview
+    {
+        /// <summary>How the whole necklace gets to the avatar: its front, where that belongs, and the turn to face the same way.
+        /// Null without a skeleton. Such a fit starts from where the necklace is, so moving it would change the next fit.</summary>
+        internal (Vector3 from, Vector3 to, Quaternion turn)? Move =>
+            layout.EndTurn.HasValue ? (layout.Source, Front, layout.Facing) : null;
+    }
+
+    // Applying a fit moves the necklace itself. Its parts only make up for what is left.
+    public sealed partial class NecklaceFitter
+    {
+        /// <summary>The original cord once the necklace has moved to the avatar. Fitted vertices are measured from here.</summary>
+        sealed class PlacedCord
+        {
+            internal Matrix4x4 ToWorld, ToLocal;
+            /// <summary>Maps each vertex of the mesh to its pose. Null for a cord without bones.</summary>
+            internal Matrix4x4[] Skin;
+            internal Vector3[] Points;
+        }
+
+        sealed partial class CandidatePose
+        {
+            internal PlacedCord Placed(Renderer cord, Mesh mesh)
+            {
+                var node = Copy(cord.transform);
+                var result = new PlacedCord { ToWorld = node.localToWorldMatrix, ToLocal = node.worldToLocalMatrix };
+                if (cord is SkinnedMeshRenderer skin)
+                {
+                    var copy = CopySkin(skin, mesh);
+                    copy.enabled = false;
+                    result.Skin = CordSkin.Matrices(copy, mesh);
+                    result.Points = NecklacePiece.CapturePose(copy);
+                }
+                else result.Points = mesh.vertices;
+                return result;
+            }
+        }
+
+        PlacedCord PlaceCord(CordFitPreview fit)
+        {
+            var mesh = SourceMesh(cord);
+            if (cord is SkinnedMeshRenderer renderer && mesh.bindposeCount > 0)
+            {
+                var bones = renderer.bones;
+                if (bones.Length < mesh.bindposeCount || bones.Take(mesh.bindposeCount).Any(b => !b))
+                    throw new InvalidOperationException("Restore the missing cord bones before fitting.");
+            }
+            // The cord's bones move along with the necklace.
+            using var candidate = new CandidatePose();
+            var (position, rotation) = RootPose(fit);
+            MoveRoot(candidate.Copy(necklace.transform), position, rotation);
+            return candidate.Placed(cord, mesh);
+        }
+
+        /// <summary>Where the necklace itself goes, in world space.</summary>
+        (Vector3 position, Quaternion rotation) RootPose(CordFitPreview fit)
+        {
+            var root = necklace.transform;
+            if (fit.Move is not var (from, to, turn) || PendantRoot(fit) == root || ClaspRoot(fit) == root || FollowsOtherBones)
+                return (root.position, root.rotation);
+            // A necklace that already faces the right way keeps its rotation. The parts can lean a little by themselves.
+            if (Quaternion.Angle(turn, Quaternion.identity) < 5) turn = Quaternion.identity;
+            var rotation = turn * root.rotation;
+            // Keep one place for all fits on the same neck. Once the necklace is attached to a bone, its saved
+            // position means nothing anymore, and another fit can only be shown from where the necklace is.
+            float loop = Vector3.Distance(to, fit.Path[fit.LandmarkSection(CordLandmark.Back)]);
+            var front = Quaternion.Inverse(root.rotation) * (from - root.position);
+            foreach (var known in KnownPlaces())
+                if (Vector3.Distance(known.position + known.rotation * front, to) < loop && Quaternion.Angle(known.rotation, rotation) < 30)
+                    return known;
+            return (to + turn * (root.position - from), rotation);
+        }
+
+        /// <summary>The cord follows bones outside the necklace, such as those of the avatar. Moving the necklace would only take the pendant away from it.</summary>
+        bool FollowsOtherBones => cord is SkinnedMeshRenderer skin && skin.bones.Any(bone => bone && !bone.IsChildOf(necklace.transform));
+
+        IEnumerable<(Vector3 position, Quaternion rotation)> KnownPlaces()
+        {
+            if (!Histories.TryGetValue(cord, out var saved) || !saved || saved.versions.Count == 0) yield break;
+            var root = necklace.transform;
+            yield return (root.position, root.rotation);
+            string parent = NecklaceHistory.ParentId(root);
+            foreach (var setup in saved.versions.Select(version => version.Setup).Reverse())
+                if (setup.RootParentId != null && NecklaceHistory.Same(setup.RootParentId, parent))
+                    yield return root.parent
+                        ? (root.parent.TransformPoint(setup.RootPosition), root.parent.rotation * setup.RootRotation)
+                        : (setup.RootPosition, setup.RootRotation);
+        }
+
+        static void MoveRoot(Transform root, Vector3 position, Quaternion rotation)
+        {
+            // Leave the rotation alone when it stays the same, so no override is recorded for it.
+            if (rotation != root.rotation) root.rotation = rotation;
+            root.position = position;
+        }
+
+        /// <summary>Move the necklace, its pendant and its clasp, or the copies that <paramref name="copy"/> returns for them.</summary>
+        void PlaceParts(CordFitPreview fit, Func<Transform, Transform> copy = null)
+        {
+            const float still = 1e-12f;
+            var root = necklace.transform;
+            var pendant = PendantRoot(fit);
+            // Read where everything goes before anything moves.
+            var (position, rotation) = RootPose(fit);
+            bool turns = rotation != root.rotation;
+            var hang = fit.Pendant?.Displacement ?? Matrix4x4.identity;
+            var hangAt = pendant ? hang.MultiplyPoint3x4(pendant.position) : default;
+            var hangTurn = pendant ? hang.rotation * pendant.rotation : default;
+
+            if (turns || position != root.position) Change(root, node => MoveRoot(node, position, rotation));
+            if (pendant)
+            {
+                bool swings = turns || hang.rotation != Quaternion.identity;
+                if (swings || ((copy == null ? pendant : copy(pendant)).position - hangAt).sqrMagnitude > still) Change(pendant, node =>
+                {
+                    if (swings) node.rotation = hangTurn;
+                    node.position = hangAt;
+                });
+            }
+            if (ClaspRoot(fit) is Transform clasp && clasp) Change(clasp, node =>
+            {
+                var pose = ClaspPose(node, fit.Clasp);
+                node.SetLocalPositionAndRotation(pose.position, pose.rotation);
+            });
+
+            void Change(Transform node, Action<Transform> place)
+            {
+                if (copy != null)
+                {
+                    place(copy(node));
+                    return;
+                }
+                Undo.RecordObject(node, "Apply necklace fit");
+                place(node);
+                KeepOverride(node);
+            }
+        }
+
+        /// <summary>The space that the cord can take up, for Unity to know when it is in view.
+        /// It keeps the room for movement that the creator left around the original.</summary>
+        static Bounds CordBounds(SkinnedMeshRenderer renderer, Vector3[] pose, PlacedCord placed, Bounds original)
+        {
+            // Skinned culling uses root bone coordinates.
+            var root = renderer.rootBone ? renderer.rootBone : renderer.transform;
+            var toRoot = root.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
+            Bounds Around(Vector3[] points)
+            {
+                var bounds = new Bounds(toRoot.MultiplyPoint3x4(points[0]), Vector3.zero);
+                foreach (var point in points) bounds.Encapsulate(toRoot.MultiplyPoint3x4(point));
+                return bounds;
+            }
+            var source = Around(placed.Points);
+            float most = Mathf.Max(source.size.x, source.size.y, source.size.z);
+            Vector3 Room(Vector3 room) => Vector3.Min(Vector3.Max(room, Vector3.zero), Vector3.one * most);
+            var fitted = Around(pose);
+            fitted.SetMinMax(fitted.min - Room(source.min - original.min), fitted.max + Room(original.max - source.max));
+            fitted.Expand(.00002f);
+            return fitted;
+        }
+    }
+}

@@ -24,7 +24,10 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var window = GetWindow<NecklaceFitterWindow>("Necklace Fitter");
             window.minSize = new Vector2(330, 420);
+            if (window.fitter.Necklace) return;
             window.ReviewSelection();
+            // A finished necklace skips the step where the avatar is chosen.
+            if (window.Step != FitStep.Choose) window.ShowAvatar(window.fitter.AttachmentAvatar);
         }
 
         void OnEnable()
@@ -73,7 +76,7 @@ namespace Jabulba.AvatarAccessoryFitter
             CancelFrontDrag();
             RestoreScene();
             fitter = DraftFor(ResolveNecklace(root));
-            displayedFit = bakedFit = null;
+            displayedFit = bakedFit = triedOn = null;
             bakedBody = null;
             status = null;
             expectBaked = showOriginal = panelDrag = false;
@@ -159,6 +162,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 Handles.DotHandleCap(0, end, Quaternion.identity, HandleUtility.GetHandleSize(end) * .035f, EventType.Repaint);
         }
 
+        bool DecidesPieces => NeedsHelp || placement != Placement.None || showAdvanced && (showPieces || showPath);
+
         void DrawScene(SceneView view)
         {
             if (!fitter || Playing) return;
@@ -188,7 +193,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (!fitter.CordRenderer || AlreadyFitted) return;
             // Outline the pieces and the cord path only while there is something to decide about them.
-            if (!NeedsHelp && placement == Placement.None && !(showAdvanced && (showPieces || showPath))) return;
+            if (!DecidesPieces) return;
             DrawPieces();
             if (Event.current.type == EventType.Repaint)
             {

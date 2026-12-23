@@ -201,6 +201,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             var layout = new CordFitPreview.Layout
             {
+                Source = origin,
                 Origin = attachment - frame.Right * Vector3.Dot(attachment - frame.Neck, frame.Right),
                 Right = frame.Right,
                 Forward = frame.Forward,

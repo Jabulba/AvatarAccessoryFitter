@@ -67,16 +67,17 @@ namespace Jabulba.AvatarAccessoryFitter
                 try
                 {
                     var mesh = Keep(Instantiate(fitter.SourceMesh(fitter.cord)));
-                    fitter.ShapeCord(mesh, fit);
-                    if (breath != null && fitter.cord is SkinnedMeshRenderer) fitter.AddCordShapes(mesh, breath);
-                    fitter.PlaceParts(pose, fit);
+                    var placed = fitter.PlaceCord(fit);
+                    fitter.ShapeCord(mesh, fit, placed);
+                    if (breath != null && fitter.cord is SkinnedMeshRenderer) fitter.AddCordShapes(mesh, breath, placed);
+                    fitter.PlaceParts(fit, pose.Copy);
                     var parts = breath == null ? Array.Empty<Renderer>() : fitter.BreathingParts(fit);
                     foreach (var renderer in RenderersOf(fitter.necklace).ToArray())
                     {
                         if (!Draws(renderer) || renderer.forceRenderingOff || !Shown(renderer.transform)) continue;
                         bool moves = parts.Contains(renderer);
                         var shown = pose.Show(renderer, renderer == fitter.cord ? mesh : SharedMesh(renderer), moves);
-                        if (moves) ((SkinnedMeshRenderer)shown).sharedMesh = Keep(fitter.BreathMesh(renderer, shown, mesh, breath));
+                        if (moves) ((SkinnedMeshRenderer)shown).sharedMesh = Keep(fitter.BreathMesh(renderer, shown, mesh, breath, placed));
                         if (moves || breath != null && renderer == fitter.cord)
                         {
                             var skin = (SkinnedMeshRenderer)shown;
@@ -143,16 +144,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 meshes.Clear();
                 moving.Clear();
             }
-        }
-
-        void PlaceParts(CandidatePose candidate, CordFitPreview preview)
-        {
-            var root = PendantRoot(preview);
-            if (root) MovePendant(candidate.Copy(root), preview.Pendant.Displacement);
-            var clasp = ClaspRoot(preview);
-            if (!clasp) return;
-            var pose = ClaspPose(clasp, preview.Clasp);
-            candidate.Copy(clasp).SetLocalPositionAndRotation(pose.position, pose.rotation);
         }
     }
 }
