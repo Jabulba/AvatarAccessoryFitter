@@ -194,6 +194,16 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
 
+            // Only finds the nearest point. It cannot tell inside from outside.
+            internal Layer(List<FittingSurfaceTriangle> source)
+            {
+                faces = new Triangle[source.Count];
+                for (int i = 0; i < faces.Length; i++) faces[i] = new Triangle(source[i].A, source[i].B, source[i].C, 1);
+                root = Build(0, faces.Length);
+            }
+
+            internal Vector3 NearestPoint(Point point) => Closest(point).Surface.World;
+
             internal Layer(List<Triangle> source)
             {
                 faces = source.ToArray();
@@ -677,6 +687,12 @@ namespace Jabulba.AvatarAccessoryFitter
                     }
                 }
             }
+        }
+
+        internal static Func<Vector3, Vector3> NearestPoint(List<FittingSurfaceTriangle> faces)
+        {
+            var layer = new Layer(faces);
+            return point => layer.NearestPoint(point);
         }
 
         readonly Layer source;

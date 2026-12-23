@@ -359,25 +359,31 @@ namespace Jabulba.AvatarAccessoryFitter
             // A continuous path starting inside stays there if no span
             // crosses a triangle. This includes the closing span.
             var diameters = new float[path.Length];
-            for (int i = 0; i < path.Length; ++i)
+            // The spans are independent. Report the first problem along the path.
+            var problems = new Vector3?[path.Length];
+            System.Threading.Tasks.Parallel.For(0, path.Length, i => problems[i] = CheckSpan(i));
+            foreach (var found in problems)
+            {
+                if (found is not Vector3 at) continue;
+                problemPoint = at;
+                return repair;
+            }
+            problemPoint = path[geometry.OpenTube ? path.Length - 2 : path.Length - 1];
+            Vector3? CheckSpan(int i)
             {
                 Vector3 point = path[i], next = path[(i + 1) % path.Length];
                 if (geometry.OpenTube && i == path.Length - 1)
                 {
                     diameters[i] = geometry.EndDiameter;
-                    break;
+                    return null;
                 }
-                problemPoint = point;
                 if (Hits(point, next - point, geometry, out float distance, out _) && distance <= 1)
-                {
-                    problemPoint = Vector3.Lerp(point, next, distance);
-                    return repair;
-                }
+                    return Vector3.Lerp(point, next, distance);
 
                 if (geometry.OpenTube && i == 0)
                 {
                     diameters[i] = geometry.StartDiameter;
-                    continue;
+                    return null;
                 }
                 // Compare opposing wall distances on two axes perpendicular
                 // to the path. Use the original surface even for a traced path.
@@ -386,13 +392,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 // not turn the section plane toward the longer span.
                 var incoming = point - previous;
                 var outgoing = next - point;
-                if (incoming.sqrMagnitude == 0 || outgoing.sqrMagnitude == 0) return repair;
+                if (incoming.sqrMagnitude == 0 || outgoing.sqrMagnitude == 0) return point;
                 var tangent = (incoming / incoming.magnitude + outgoing / outgoing.magnitude).normalized;
                 var across = Vector3.Cross(tangent, Mathf.Abs(tangent.y) < .9f ? Vector3.up : Vector3.forward).normalized;
                 if (!Centered(point, across, geometry, out float width) ||
                     !Centered(point, Vector3.Cross(tangent, across), geometry, out float height))
-                    return repair;
+                    return point;
                 diameters[i] = Mathf.Max(width, height);
+                return null;
             }
 
             // The inverse check catches a small closed path that stays inside

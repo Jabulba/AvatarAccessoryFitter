@@ -209,7 +209,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 var centers = new bool[solid.Length];
                 for (int i = first * nx * ny; i < centers.Length; i++) centers[i] = depth[i] > squared;
                 var reach = Transform(centers, true);
-                Parallel.For(0, kept.Length, i => { if (reach[i] <= squared) kept[i] = true; });
+                Parallel.For(0, nz, z =>
+                {
+                    for (int i = z * nx * ny, end = i + nx * ny; i < end; i++) if (reach[i] <= squared) kept[i] = true;
+                });
             }
             return kept;
         }
@@ -266,8 +269,11 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var outside = Transform(solid, true);
             var inside = Transform(solid, false);
-            Parallel.For(0, outside.Length, i =>
-                outside[i] = (outside[i] > 0 ? Mathf.Sqrt(outside[i]) - .5f : .5f - Mathf.Sqrt(inside[i])) * cell);
+            Parallel.For(0, nz, z =>
+            {
+                for (int i = z * nx * ny, end = i + nx * ny; i < end; i++)
+                    outside[i] = (outside[i] > 0 ? Mathf.Sqrt(outside[i]) - .5f : .5f - Mathf.Sqrt(inside[i])) * cell;
+            });
             return outside;
         }
 
@@ -277,7 +283,10 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             const float far = 1e9f;
             var field = new float[cells.Length];
-            Parallel.For(0, field.Length, i => field[i] = cells[i] == target ? 0 : far);
+            Parallel.For(0, nz, z =>
+            {
+                for (int i = z * nx * ny, end = i + nx * ny; i < end; i++) field[i] = cells[i] == target ? 0 : far;
+            });
             Pass(nx, 1, ny * nz, i => i * nx);
             Pass(ny, nx, nx * nz, i => i % nx + i / nx * nx * ny);
             Pass(nz, nx * ny, nx * ny, i => i);
@@ -289,7 +298,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     var (values, sites, starts) = buffers;
                     int offset = first(line);
-                    for (int i = 0; i < length; i++) values[i] = field[offset + i * stride];
+                    bool uniform = true;
+                    for (int i = 0; i < length; i++)
+                    {
+                        values[i] = field[offset + i * stride];
+                        uniform &= values[i] == values[0];
+                    }
+                    // Every cell is then its own nearest one.
+                    if (uniform) return buffers;
                     int k = 0;
                     sites[0] = 0;
                     starts[0] = float.NegativeInfinity;
@@ -420,6 +436,11 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int y = 0; y < ny - 1; y++)
             for (int x = 0; x < nx - 1; x++)
             {
+                int corner = Index(x, y, z), above = corner + nx, behind = corner + nx * ny, both = behind + nx;
+                bool solid = distance[corner] < 0;
+                if (distance[corner + 1] < 0 == solid && distance[above] < 0 == solid && distance[above + 1] < 0 == solid &&
+                    distance[behind] < 0 == solid && distance[behind + 1] < 0 == solid && distance[both] < 0 == solid &&
+                    distance[both + 1] < 0 == solid) continue;
                 var sum = Vector3.zero;
                 int crossings = 0;
                 void Edge(int a, int b, Vector3 from, Vector3 along)
@@ -448,6 +469,8 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int x = 1; x < nx - 1; x++)
             {
                 int at = Index(x, y, z);
+                bool solid = distance[at] < 0;
+                if (distance[at + 1] < 0 == solid && distance[at + nx] < 0 == solid && distance[at + nx * ny] < 0 == solid) continue;
                 Quad(at, 1, nx, nx * ny);
                 Quad(at, nx, nx * ny, 1);
                 Quad(at, nx * ny, 1, nx);
@@ -483,7 +506,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void Snap(Vector3[] points, List<int> faces, List<FittingSurfaceTriangle> skin)
         {
             if (skin.Count == 0) return;
-            var index = FittingSurfacePreview.Layer(skin, null).ClearanceIndex;
+            var nearest = ClearanceSurface.NearestPoint(skin);
             var outward = new Vector3[points.Length];
             var moves = new float[points.Length];
             Parallel.For(0, points.Length, i =>
@@ -491,7 +514,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 outward[i] = Outward(points[i]);
                 float move = 0;
                 for (int step = 0; step < 3; step++)
-                    move += Vector3.Dot(index.Nearest(points[i] + outward[i] * move).SurfacePoint - points[i] - outward[i] * move, outward[i]);
+                    move += Vector3.Dot(nearest(points[i] + outward[i] * move) - points[i] - outward[i] * move, outward[i]);
                 moves[i] = Mathf.Abs(move) < cell * 1.75f ? move : float.NaN;
             });
             var agreed = new bool[points.Length];

@@ -29,8 +29,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         IEnumerable<string> FixtureHistories()
         {
             string sceneId = AssetDatabase.AssetPathToGUID(folder + "/Scene.unity");
-            if (string.IsNullOrEmpty(sceneId)) return System.Array.Empty<string>();
-            return AssetDatabase.FindAssets("t:NecklaceHistory")
+            if (string.IsNullOrEmpty(sceneId) || !AssetDatabase.IsValidFolder("Assets/AvatarAccessoryFitter/Editor")) return System.Array.Empty<string>();
+            return AssetDatabase.FindAssets("t:NecklaceHistory", new[] { "Assets/AvatarAccessoryFitter/Editor" })
                 .Select(AssetDatabase.GUIDToAssetPath)
                 .Where(path => path.Contains(sceneId));
         }
