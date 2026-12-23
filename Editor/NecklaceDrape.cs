@@ -36,6 +36,7 @@ namespace Jabulba.AvatarAccessoryFitter
             (center, girth) = neck ?? (frame.Neck, frame.Shoulders * .2f);
         }
 
+        // Measured without thin clothing, so that choosing a collar does not move the necklace up or down.
         (Vector3 center, float radius)? Narrowest()
         {
             var axis = (frame.Head - frame.Neck).normalized;
@@ -54,7 +55,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 for (int i = 0; i < angles; i++)
                 {
                     var direction = Quaternion.AngleAxis(360f * i / angles, axis) * forward;
-                    if (body.Exit(slice, direction, 0, frame.Shoulders) is not Vector3 edge) continue;
+                    if (body.ExitBare(slice, direction, frame.Shoulders) is not Vector3 edge) continue;
                     total += Vector3.Distance(slice, edge);
                     middle += edge;
                     hits++;

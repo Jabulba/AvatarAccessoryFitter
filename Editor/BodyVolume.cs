@@ -8,7 +8,7 @@ namespace Jabulba.AvatarAccessoryFitter
     /// <summary>
     /// A solid model of the body around the neck. Clothes and skin merge into one volume.
     /// Anything thinner than twice the opening radius, such as a fur tuft, is shaved off
-    /// so that a cord rests on the body underneath it.
+    /// so that a cord rests on the body underneath it. Chosen clothing stays whole, however thin it is.
     /// </summary>
     internal sealed class BodyVolume
     {
@@ -27,16 +27,17 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly Vector3 origin;
         readonly float cell;
         readonly int nx, ny, nz;
-        readonly float[] distance;
+        readonly float[] distance, bare;
 
         internal float Cell => cell;
         internal AvatarNeck Frame => frame;
 
         /// <summary>One continuous surface around the shaved body, in world space.
-        /// It follows the original mesh on bare skin and runs underneath fur.</summary>
+        /// It follows the original mesh on bare skin and clothing, and runs underneath fur.</summary>
         internal IReadOnlyList<FittingSurfaceTriangle> Skin { get; }
 
-        internal BodyVolume(AvatarNeck frame, IReadOnlyList<FittingSurfaceTriangle> triangles)
+        /// <param name="clothes">The part of the triangles that is clothing.</param>
+        internal BodyVolume(AvatarNeck frame, IReadOnlyList<FittingSurfaceTriangle> triangles, IReadOnlyList<FittingSurfaceTriangle> clothes)
         {
             this.frame = frame;
             float width = frame.Shoulders;
@@ -48,6 +49,29 @@ namespace Jabulba.AvatarAccessoryFitter
             ny = Mathf.CeilToInt((bottom + top) / cell);
             nz = Mathf.CeilToInt(width * 1.8f / cell);
 
+            var corners = Corners(triangles);
+            var core = Open(Fill(corners));
+            KeepBody(core);
+            distance = bare = Field(core);
+            if (clothes.Count == 0)
+            {
+                Skin = Wrap(Shave(triangles, corners));
+                return;
+            }
+            Dress(core, clothes);
+            distance = Field(core);
+            var skin = Wrap(Shave(triangles, corners));
+            // The wrap rounds off buckles and edges. Keep the real outside of the clothing as well.
+            foreach (var t in clothes)
+            {
+                var middle = (t.A + t.B + t.C) / 3;
+                if (InGrid(ToGrid(middle)) && Vector3.Dot(t.Normal, Outward(middle)) > 0) skin.Add(t);
+            }
+            Skin = skin;
+        }
+
+        Vector3[] Corners(IReadOnlyList<FittingSurfaceTriangle> triangles)
+        {
             var corners = new Vector3[triangles.Count * 3];
             Parallel.For(0, triangles.Count, i =>
             {
@@ -56,13 +80,46 @@ namespace Jabulba.AvatarAccessoryFitter
                 corners[3 * i + 1] = ToGrid(t.B);
                 corners[3 * i + 2] = ToGrid(t.C);
             });
-            var solid = Fill(corners);
-            var core = Open(solid);
-            KeepBody(core);
-            core = Close(core, width * Filling / cell);
-            distance = Signed(core);
-            Blur(distance);
-            Skin = Wrap(Shave(triangles, corners));
+            return corners;
+        }
+
+        float[] Field(bool[] core)
+        {
+            var field = Signed(Close(core, frame.Shoulders * Filling / cell));
+            Blur(field);
+            return field;
+        }
+
+        bool InGrid(Vector3 p) => p.x >= 0 && p.y >= 0 && p.z >= 0 && p.x < nx && p.y < ny && p.z < nz;
+
+        // A strap can be thinner than a cell and slip between the samples.
+        // Fill the cells right behind every face that looks away from the body. The distance is still that of the bare body here.
+        void Dress(bool[] core, IReadOnlyList<FittingSurfaceTriangle> clothes)
+        {
+            var corners = Corners(clothes);
+            var filled = Fill(corners);
+            for (int i = 0; i < core.Length; i++) core[i] |= filled[i];
+            var limits = new Vector3(nx, ny, nz);
+            for (int i = 0; i < clothes.Count; i++)
+            {
+                Vector3 a = corners[3 * i], b = corners[3 * i + 1], c = corners[3 * i + 2];
+                var low = Vector3.Min(a, Vector3.Min(b, c));
+                var high = Vector3.Max(a, Vector3.Max(b, c));
+                if (high.x < 0 || high.y < 0 || high.z < 0 || low.x > limits.x || low.y > limits.y || low.z > limits.z) continue;
+                var t = clothes[i];
+                if (Vector3.Dot(t.Normal, Outward((t.A + t.B + t.C) / 3)) <= 0) continue;
+                var normal = new Vector3(Vector3.Dot(t.Normal, frame.Right), t.Normal.y, Vector3.Dot(t.Normal, frame.Forward));
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Mathf.Max((b - a).magnitude, Mathf.Max((c - b).magnitude, (a - c).magnitude)) * 2));
+                for (int u = 0; u <= steps; u++)
+                for (int v = 0; u + v <= steps; v++)
+                {
+                    var p = a + (b - a) * ((float)u / steps) + (c - a) * ((float)v / steps) - normal * .5f;
+                    if (!InGrid(p)) continue;
+                    var at = Vector3Int.FloorToInt(p);
+                    // Only cells whose center is behind the face, or the clothing would grow.
+                    if (Vector3.Dot(at + new Vector3(.5f, .5f, .5f) - a, normal) <= 0) core[Index(at.x, at.y, at.z)] = true;
+                }
+            }
         }
 
         // Grid axes follow the avatar, so facing away from world forward changes nothing.
@@ -279,7 +336,9 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>Approximate signed distance to the shaved body. Negative inside.</summary>
-        internal float Distance(Vector3 world)
+        internal float Distance(Vector3 world) => Distance(world, distance);
+
+        float Distance(Vector3 world, float[] distance)
         {
             var p = ToGrid(world) - new Vector3(.5f, .5f, .5f);
             // Clamping keeps the nearest known distance beyond the grid.
@@ -305,13 +364,18 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>First point outside the body along a direction, starting inside it.</summary>
-        internal Vector3? Exit(Vector3 start, Vector3 direction, float offset, float range)
+        internal Vector3? Exit(Vector3 start, Vector3 direction, float offset, float range) => Exit(start, direction, offset, range, distance);
+
+        /// <summary>The same, as if thin clothing were not there.</summary>
+        internal Vector3? ExitBare(Vector3 start, Vector3 direction, float range) => Exit(start, direction, 0, range, bare);
+
+        Vector3? Exit(Vector3 start, Vector3 direction, float offset, float range, float[] distance)
         {
-            float step = cell * .5f, previous = Distance(start) - offset;
+            float step = cell * .5f, previous = Distance(start, distance) - offset;
             if (previous > 0) return null;
             for (float travel = step; travel <= range; travel += step)
             {
-                float current = Distance(start + direction * travel) - offset;
+                float current = Distance(start + direction * travel, distance) - offset;
                 if (current > 0) return start + direction * (travel - step * current / (current - previous));
                 previous = current;
             }
