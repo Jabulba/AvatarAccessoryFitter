@@ -280,6 +280,62 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void OnlyAChangeThatMattersIsWorthFittingAgain()
+        {
+            var clip = Breather();
+            var bone = new GameObject("Neck").transform;
+            bone.SetParent(breather.transform, false);
+            Fitter.RememberScene();
+            Assert.That(Fitter.PreviewAutomaticFit(), Is.Not.Null);
+            Assert.That(Fitter.SceneChanged(), Is.False, "Fitting is not a change.");
+
+            void Notices(string change)
+            {
+                Assert.That(Fitter.SceneChanged(), Is.True, change);
+                Fitter.RememberScene();
+                Assert.That(Fitter.SceneChanged(), Is.False, change);
+            }
+            // An animation preview moves things without marking them as changed.
+            bone.localRotation = Quaternion.Euler(1, 0, 0);
+            Notices("a bone");
+            chest.SetBlendShapeWeight(0, 10);
+            Notices("a blend shape");
+            chest.transform.localPosition += Vector3.up * .001f;
+            Notices("the body");
+            first.transform.localPosition += Vector3.up * .001f;
+            Notices("the necklace");
+            EditorUtility.SetDirty(chest.sharedMesh);
+            Notices("an edited mesh");
+            chest.sharedMesh = Object.Instantiate(chest.sharedMesh);
+            Notices("another mesh");
+            Object.DestroyImmediate(chest.sharedMesh);
+            Notices("a missing mesh");
+            Undo.AddComponent<BoxCollider>(first);
+            Notices("a new component on the necklace");
+        }
+
+        // Constraints on the legs of an avatar never settle completely in the editor.
+        [Test]
+        public void ABodyThatTremblesIsNotFittedAgain()
+        {
+            Breather();
+            var fit = Fitter.PreviewAutomaticFit();
+            Fitter.RememberScene();
+            var place = chest.transform.localPosition;
+            foreach (float tremble in new[] { .000001f, -.000002f, .0000015f })
+            {
+                chest.transform.localPosition = place + Vector3.up * tremble;
+                Assert.That(Fitter.SceneChanged(), Is.False);
+                Assert.That(Fitter.PreviewAutomaticFit(), Is.SameAs(fit));
+            }
+            // Small steps in one direction add up to a real change.
+            int steps = 0;
+            while (!Fitter.SceneChanged() && steps++ < 20) chest.transform.localPosition += Vector3.up * .000001f;
+            Assert.That(steps, Is.InRange(2, 10));
+            Assert.That(Fitter.PreviewAutomaticFit(), Is.Not.SameAs(fit));
+        }
+
+        [Test]
         public void VRCFuryLinksOnlyTheBreath()
         {
             if (!NecklaceFitter.HasVRCFuryLink) Assert.Ignore("Install VRCFury.");

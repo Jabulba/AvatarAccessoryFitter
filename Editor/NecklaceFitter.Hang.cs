@@ -25,8 +25,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
         BodyCache lastBody;
 
-        AvatarNeck? NeckFor(FittingSurfacePreview surface) =>
-            AvatarNeck.Find(surface.Selections.Select(s => s.Source).Append(necklace));
+        AvatarNeck? lastNeck;
+
+        AvatarNeck? NeckFor(FittingSurfacePreview surface)
+        {
+            var neck = AvatarNeck.Find(surface.Selections.Select(s => s.Source).Append(necklace));
+            return neck is AvatarNeck now && lastNeck is AvatarNeck last && now.SamePlace(last) ? last : lastNeck = neck;
+        }
 
         /// <summary>The body around the avatar's neck, or null when the surface does not include one.</summary>
         BodyCache BodyFor(FittingSurfacePreview surface)

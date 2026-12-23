@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Jabulba.AvatarAccessoryFitter
@@ -318,9 +320,18 @@ namespace Jabulba.AvatarAccessoryFitter
             if (source.vertexCount != fitted.vertexCount || source.subMeshCount != fitted.subMeshCount ||
                 source.bindposeCount != fitted.bindposeCount || source.blendShapeCount + (fit.breath?.cordShapes ?? 0) != fitted.blendShapeCount)
                 return false;
+            // Every repaint asks this, so read the indices without copying them to managed memory.
+            using var data = MeshUtility.AcquireReadOnlyMeshData(new[] { source, fitted });
             for (int i = 0; i < source.subMeshCount; i++)
-                if (source.GetTopology(i) != fitted.GetTopology(i) ||
-                    !source.GetIndices(i).SequenceEqual(fitted.GetIndices(i))) return false;
+            {
+                SubMeshDescriptor a = data[0].GetSubMesh(i), b = data[1].GetSubMesh(i);
+                if (a.topology != b.topology || a.indexCount != b.indexCount) return false;
+                using var first = new NativeArray<int>(a.indexCount, Allocator.Temp);
+                using var second = new NativeArray<int>(b.indexCount, Allocator.Temp);
+                data[0].GetIndices(first, i);
+                data[1].GetIndices(second, i);
+                if (!first.AsReadOnlySpan().SequenceEqual(second.AsReadOnlySpan())) return false;
+            }
             return true;
         }
 

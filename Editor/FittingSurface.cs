@@ -338,7 +338,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     topology = ReadTopology(source, rest, snapshot ? Deformation(mesh) : null);
                     previousSignature = signature;
+                    previousPose = null;
                 }
+                // Keep the exact pose of the last time unless it really moved. Each new pose needs a new fit.
+                if (previousPose != null && SamePose(previousPose, posed)) posed = previousPose;
+                else previousPose = posed;
                 foreach (var island in topology)
                 {
                     var piece = new FittingSurfacePiece
@@ -359,6 +363,16 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // Only connectivity is reusable. Pose and visibility are sampled on every preview.
+        Vector3[] previousPose;
+
+        static bool SamePose(Vector3[] before, Vector3[] now)
+        {
+            if (before.Length != now.Length) return false;
+            const float limit = NecklaceFitter.SamePlace * NecklaceFitter.SamePlace;
+            for (int i = 0; i < now.Length; i++) if (!((now[i] - before[i]).sqrMagnitude <= limit)) return false;
+            return true;
+        }
+
         Hash128 previousSignature;
         List<Island> topology;
 

@@ -48,6 +48,13 @@ namespace Jabulba.AvatarAccessoryFitter
             return result.Shoulders > 0 && result.Right != Vector3.zero && head.position.y > hips.position.y ? result : null;
         }
 
+        internal bool SamePlace(AvatarNeck other)
+        {
+            static bool Same(Vector3 a, Vector3 b) => (a - b).sqrMagnitude <= NecklaceFitter.SamePlace * NecklaceFitter.SamePlace;
+            return Avatar == other.Avatar && Same(Neck, other.Neck) && Same(Head, other.Head) && Same(Hips, other.Hips) &&
+                Same(Right, other.Right) && Same(Forward, other.Forward) && Mathf.Abs(Shoulders - other.Shoulders) <= NecklaceFitter.SamePlace;
+        }
+
         internal void Append(ref Hash128 signature)
         {
             signature.Append(Avatar.GetInstanceID());
