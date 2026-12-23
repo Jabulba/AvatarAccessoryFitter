@@ -184,5 +184,85 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             return new FittingSurfacePreview(triangles, selections);
         }
+
+        // Unity keeps solving constraints while editing, and rounding moves the skin by a fraction of a micrometer
+        // each time. A pose this close to the last one, in meters, is the same. The window shows no less than twice as much.
+        internal const float SamePlace = .000005f;
+
+        static readonly List<Transform> sceneNodes = new();
+        static readonly List<Component> sceneComponents = new();
+        [NonSerialized] List<Matrix4x4> seenPlaces = new(), places = new();
+        [NonSerialized] Hash128 seenInputs;
+
+        /// <summary>Remember what the fit depends on, for <see cref="SceneChanged"/>.</summary>
+        public void RememberScene()
+        {
+            seenInputs = ReadScene();
+            (seenPlaces, places) = (places, seenPlaces);
+        }
+
+        /// <summary>Something in the scene can have changed the fit since <see cref="RememberScene"/>. Asking is far cheaper than fitting again.</summary>
+        public bool SceneChanged()
+        {
+            if (ReadScene() != seenInputs || places.Count != seenPlaces.Count) return true;
+            for (int i = 0; i < places.Count; i++)
+            {
+                Matrix4x4 now = places[i], before = seenPlaces[i];
+                for (int column = 0; column < 4; column++)
+                {
+                    var moved = now.GetColumn(column) - before.GetColumn(column);
+                    // An axis is as long as the scale of its bone, which is often 100. The last column is the position.
+                    float size = column < 3 ? before.GetColumn(column).sqrMagnitude : 1;
+                    if (!(moved.sqrMagnitude <= SamePlace * SamePlace * size)) return true;
+                }
+            }
+            return false;
+        }
+
+        Hash128 ReadScene()
+        {
+            places.Clear();
+            var inputs = new Hash128();
+            Follow(Avatar);
+            Follow(necklace);
+            foreach (var choice in surfaceChoices)
+            {
+                Follow(choice.Source);
+                if (choice.Source) Read(choice.Source);
+            }
+            if (!necklace) return inputs;
+            inputs.Append(necklace.scene.path);
+            // Settings such as those of a PhysBone matter only on the necklace.
+            necklace.GetComponentsInChildren(true, sceneComponents);
+            foreach (var component in sceneComponents)
+            {
+                if (!component) continue;
+                inputs.Append(component.GetInstanceID());
+                inputs.Append(EditorUtility.GetDirtyCount(component));
+                if (component is Renderer) Read(component.gameObject);
+            }
+            return inputs;
+
+            void Follow(GameObject root)
+            {
+                inputs.Append(root ? root.GetInstanceID() : 0);
+                if (!root) return;
+                root.GetComponentsInChildren(true, sceneNodes);
+                foreach (var node in sceneNodes) places.Add(node.localToWorldMatrix);
+            }
+
+            void Read(GameObject source)
+            {
+                if (!source.TryGetComponent(out Renderer renderer)) return;
+                var mesh = SharedMesh(renderer);
+                inputs.Append(mesh ? mesh.GetInstanceID() : 0);
+                if (!mesh) return;
+                inputs.Append(EditorUtility.GetDirtyCount(mesh));
+                if (renderer is not SkinnedMeshRenderer skin) return;
+                inputs.Append((int)skin.quality);
+                for (int i = 0; i < mesh.blendShapeCount; i++) inputs.Append(skin.GetBlendShapeWeight(i));
+                foreach (var bone in skin.bones) if (bone) places.Add(bone.localToWorldMatrix);
+            }
+        }
     }
 }

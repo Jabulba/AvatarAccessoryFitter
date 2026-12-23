@@ -12,6 +12,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool showOriginal;
         NecklaceFitter.SolidPreview solid;
         CordFitPreview solidFit;
+        BreathFit solidBreath;
 
         // Comparing two fits or explaining a measurement needs the technical overlay.
         bool ShowsMeasurements => showMeasurements || fitComparisonVisible;
@@ -19,17 +20,21 @@ namespace Jabulba.AvatarAccessoryFitter
         void UpdateSolidPreview()
         {
             bool hide = showAutomaticFit && hideCovering && !Playing;
-            UpdateTrimmed(hide && !clipping);
-            UpdateCovering(hide);
             CordFitPreview wanted = null;
-            if (showAutomaticFit && !showOriginal && !Playing && !ShowsBakedResult)
+            if (showAutomaticFit && !showOriginal && !Playing && (PlaysBreath || !ShowsBakedResult))
                 wanted = FrontDragPreview ?? displayedFit;
+            var breath = wanted != null && playing?.Rest == wanted ? playing : null;
             // The copies belong to the scene that was open and can vanish with it.
-            if (wanted == solidFit && (solid == null || solid.Alive)) return;
-            RemoveSolidPreview();
+            bool keep = wanted == solidFit && breath == solidBreath && (solid == null || solid.Alive);
+            if (!keep) RemoveSolidPreview();
+            // The whole body breathes, including the parts that the necklace may pass through.
+            UpdateTrimmed(hide && !clipping && breath == null);
+            UpdateCovering(hide);
+            if (keep) return;
             solidFit = wanted;
+            solidBreath = breath;
             if (wanted == null) return;
-            try { solid = new NecklaceFitter.SolidPreview(fitter, wanted); }
+            try { solid = new NecklaceFitter.SolidPreview(fitter, wanted, breath); }
             // The bake review explains a fit that cannot become a mesh. Keep the window usable.
             catch (InvalidOperationException) { solid = null; }
         }
@@ -48,6 +53,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void RestoreScene()
         {
+            StopBreath();
             StopClipping();
             UpdateCovering(false);
             UpdateTrimmed(false);
@@ -59,6 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter
             solid?.Dispose();
             solid = null;
             solidFit = null;
+            solidBreath = null;
         }
 
         void OnBecameInvisible() => RestoreScene();
@@ -74,7 +81,8 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawFit()
         {
             var fit = FrontDragPreview ?? displayedFit;
-            if (fit == null || showOriginal) return;
+            // The handles mark the fit at rest.
+            if (fit == null || showOriginal || PlaysBreath) return;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint && !Dragging) DrawProblems(fit);
             if (!clipping) DrawGrips(fit);

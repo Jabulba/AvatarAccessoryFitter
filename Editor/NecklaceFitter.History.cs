@@ -97,7 +97,10 @@ namespace Jabulba.AvatarAccessoryFitter
                             if (inherited.GetBlendShapeWeight(i) != current.BlendShapeWeights[i])
                                 recorded.Add($"m_BlendShapeWeights.Array.data[{i}]");
                     var live = SetupOverride.Capture(target).Select(change => change.Path).Where(FittingField);
-                    if (!recorded.SetEquals(live)) conflicts.Add(target.name + " prefab overrides");
+                    // Trying out the breath in the Inspector changes nothing worth keeping.
+                    bool Breath(string path) => path == "m_BlendShapeWeights.Array.size" ||
+                        path.StartsWith("m_BlendShapeWeights.") && !Enumerable.Range(0, current.BlendShapeWeights.Count).Any(i => path == $"m_BlendShapeWeights.Array.data[{i}]");
+                    if (!recorded.Where(path => !Breath(path)).ToHashSet().SetEquals(live.Where(path => !Breath(path)))) conflicts.Add(target.name + " prefab overrides");
                 }
                 if (root.transform != renderer.transform || !carried)
                     CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
@@ -153,6 +156,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.RegisterCompleteObjectUndo(this, action);
             try
             {
+                TakeOffBreath(action);
                 foreach (var target in targets.Where(setup.RecordsOverridesOf).ToArray())
                 {
                     RestorePrefabProperties(setup, target);
@@ -187,6 +191,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (overrideDefaults) PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 }
                 foreach (var target in targets) KeepOverride(target);
+                if (operation == SetupAction.Switch) WearBreath(version.breath);
 
                 DiscoverPieces();
                 if (version != null) LoadChoices(version, operation == SetupAction.Refit ? setup.Mesh : null);
@@ -269,9 +274,11 @@ namespace Jabulba.AvatarAccessoryFitter
             leftShoulderSpan = version.leftShoulderSpan;
             rightShoulderLiftMm = version.rightShoulderLiftMm;
             leftShoulderLiftMm = version.leftShoulderLiftMm;
+            breathing = version.breath?.clip;
+            breathingChosen = version.breathingChosen;
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 
-            if (refitSource && !SameTopology(refitSource, version.Mesh)) return;
+            if (refitSource && !SameTopology(refitSource, version)) return;
 
             // Island sizes and display order can change with the sliders.
             var unmatched = version.pieces.ToList();

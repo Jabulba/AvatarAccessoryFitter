@@ -170,7 +170,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             source = pose = default;
             if (!necklace) return;
-            foreach (var renderer in necklace.GetComponentsInChildren<Renderer>(true))
+            foreach (var renderer in RenderersOf(necklace))
             {
                 var mesh = SourceMesh(renderer);
                 if (!mesh) continue;
@@ -253,7 +253,7 @@ namespace Jabulba.AvatarAccessoryFitter
             geometry = new CordGeometry();
             ResetMarks();
             if (!necklace) return;
-            pieces = necklace.GetComponentsInChildren<Renderer>(true)
+            pieces = RenderersOf(necklace)
                 .Where(r => SourceMesh(r))
                 .SelectMany(r => NecklacePiece.Capture(r, SourceMesh(r)))
                 .OrderByDescending(p => p.Size)

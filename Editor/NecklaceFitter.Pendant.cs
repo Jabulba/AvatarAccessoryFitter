@@ -186,6 +186,10 @@ namespace Jabulba.AvatarAccessoryFitter
         internal Vector3[] OriginalPoints(System.Func<NecklacePiece, Matrix4x4, Vector3[]> sample) =>
             assembly.SelectMany(piece => sample(piece, undo * piece.Renderer.transform.localToWorldMatrix)).ToArray();
 
+        /// <summary>The same pendant in front of another surface.</summary>
+        internal PendantPlacement On(FittingSurfacePreview other) =>
+            new(assembly, source, undo, other, requestMm, SwingPivot) { turn = turn };
+
         internal void Face(Quaternion rotation)
         {
             turn = rotation;

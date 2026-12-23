@@ -86,6 +86,7 @@ namespace Jabulba.AvatarAccessoryFitter
             selectedSection = -1;
             inspectedSurface = null;
             attachTo = null;
+            breathNote = null;
             Refresh();
         }
 

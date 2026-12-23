@@ -10,12 +10,20 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         sealed partial class CandidatePose
         {
-            internal void Show(Renderer source, Mesh mesh)
+            /// <summary>A part that moves with a breath needs a skinned copy.</summary>
+            internal Renderer Show(Renderer source, Mesh mesh, bool moves = false)
             {
                 Renderer shown;
                 if (source is SkinnedMeshRenderer skin)
                 {
                     var copy = CopySkin(skin, mesh);
+                    copy.updateWhenOffscreen = true;
+                    shown = copy;
+                }
+                else if (moves)
+                {
+                    var copy = Copy(source.transform).gameObject.AddComponent<SkinnedMeshRenderer>();
+                    copy.sharedMesh = mesh;
                     copy.updateWhenOffscreen = true;
                     shown = copy;
                 }
@@ -26,6 +34,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     shown = node.AddComponent<MeshRenderer>();
                 }
                 CopyLook(source, shown);
+                return shown;
             }
 
             internal bool Alive => nodes.Values.All(node => node);
@@ -50,23 +59,41 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             readonly CandidatePose pose = new();
             readonly List<Renderer> hidden = new();
-            Mesh mesh;
+            readonly List<Mesh> meshes = new();
+            readonly List<(SkinnedMeshRenderer skin, int index, AnimationCurve curve)> moving = new();
 
-            internal SolidPreview(NecklaceFitter fitter, CordFitPreview fit)
+            internal SolidPreview(NecklaceFitter fitter, CordFitPreview fit, BreathFit breath = null)
             {
                 try
                 {
-                    mesh = Instantiate(fitter.SourceMesh(fitter.cord));
-                    mesh.hideFlags = HideFlags.HideAndDontSave;
+                    var mesh = Keep(Instantiate(fitter.SourceMesh(fitter.cord)));
                     fitter.ShapeCord(mesh, fit);
+                    if (breath != null && fitter.cord is SkinnedMeshRenderer) fitter.AddCordShapes(mesh, breath);
                     fitter.PlaceParts(pose, fit);
-                    foreach (var renderer in fitter.necklace.GetComponentsInChildren<Renderer>(true))
+                    var parts = breath == null ? Array.Empty<Renderer>() : fitter.BreathingParts(fit);
+                    foreach (var renderer in RenderersOf(fitter.necklace).ToArray())
                     {
-                        if (!renderer.enabled || renderer.forceRenderingOff || !Shown(renderer.transform) || !SharedMesh(renderer)) continue;
-                        pose.Show(renderer, renderer == fitter.cord ? mesh : SharedMesh(renderer));
-                        // Unlike disabling the renderer, this is never saved with the scene.
-                        renderer.forceRenderingOff = true;
-                        hidden.Add(renderer);
+                        if (!Draws(renderer) || renderer.forceRenderingOff || !Shown(renderer.transform)) continue;
+                        bool moves = parts.Contains(renderer);
+                        var shown = pose.Show(renderer, renderer == fitter.cord ? mesh : SharedMesh(renderer), moves);
+                        if (moves) ((SkinnedMeshRenderer)shown).sharedMesh = Keep(fitter.BreathMesh(renderer, shown, mesh, breath));
+                        if (moves || breath != null && renderer == fitter.cord)
+                        {
+                            var skin = (SkinnedMeshRenderer)shown;
+                            int first = skin.sharedMesh.blendShapeCount - breath.Channels.Count;
+                            for (int i = 0; i < breath.Channels.Count; i++) moving.Add((skin, first + i, breath.Channels[i].Shape.Curve));
+                        }
+                        Hide(renderer);
+                        if (BreathCopyOf(renderer) is SkinnedMeshRenderer baked && baked) Hide(baked);
+                    }
+                    // Let copies of the body breathe too. The avatar itself does not change.
+                    foreach (var skin in breath?.Clip.Shapes.SelectMany(shape => shape.Skins).Distinct() ?? Array.Empty<SkinnedMeshRenderer>())
+                    {
+                        if (!skin.enabled || skin.forceRenderingOff || !skin.gameObject.activeInHierarchy) continue;
+                        var copy = (SkinnedMeshRenderer)pose.Show(skin, skin.sharedMesh);
+                        foreach (var shape in breath.Clip.Shapes)
+                            if (shape.Skins.Contains(skin)) moving.Add((copy, skin.sharedMesh.GetBlendShapeIndex(shape.Name), shape.Curve));
+                        Hide(skin);
                     }
                     foreach (var root in pose.Roots) SceneVisibilityManager.instance.DisablePicking(root, true);
                 }
@@ -74,6 +101,20 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     Dispose();
                     throw;
+                }
+
+                Mesh Keep(Mesh made)
+                {
+                    made.hideFlags = HideFlags.HideAndDontSave;
+                    meshes.Add(made);
+                    return made;
+                }
+
+                void Hide(Renderer renderer)
+                {
+                    // Unlike disabling the renderer, this is never saved with the scene.
+                    renderer.forceRenderingOff = true;
+                    hidden.Add(renderer);
                 }
 
                 // Preview a necklace that is switched off, but leave its hidden parts hidden.
@@ -87,12 +128,20 @@ namespace Jabulba.AvatarAccessoryFitter
 
             internal bool Alive => pose.Alive;
 
+            /// <summary>Show this moment of the breath.</summary>
+            internal void Breathe(float time)
+            {
+                foreach (var (skin, index, curve) in moving) if (skin) skin.SetBlendShapeWeight(index, curve.Evaluate(time));
+            }
+
             public void Dispose()
             {
                 foreach (var renderer in hidden) if (renderer) renderer.forceRenderingOff = false;
                 hidden.Clear();
                 pose.Dispose();
-                if (mesh) DestroyImmediate(mesh);
+                foreach (var mesh in meshes) if (mesh) DestroyImmediate(mesh);
+                meshes.Clear();
+                moving.Clear();
             }
         }
 

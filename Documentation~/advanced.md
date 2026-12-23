@@ -36,6 +36,18 @@ The cord must be a single tube. It can be a closed loop, or have two ends that m
 
 The necklace is fitted to the pose the avatar is in right now, so pose it first.
 
+## How breathing works
+
+The body breathes with blend shapes. The tool measures the skin under the necklace at every key of the animation and gives the necklace a blend shape of the same name, with one step for each key. A VRCFury Blendshape Link then copies the weight of the body’s shape to the necklace when you upload. It links only the breathing, never the necklace’s own sliders.
+
+- The necklace gets closer to the body than at rest only if it cannot be avoided. The window tells you by how much when you press **Play**.
+- A pendant that is a separate object stays in one piece and keeps its swing. Unity can only move skinned meshes this way, so the pendant is drawn by a skinned copy named **(breathing)** underneath it, and its own renderer is switched off. This adds one skinned mesh to the avatar.
+- Toggles that switch the whole necklace or pendant on and off keep working. An animation that changes the pendant’s own renderer or material has to use the copy instead.
+- A clasp that is a separate object stays still, because the neck hardly moves.
+- The body’s breathing shapes must be at 0 while you fit.
+
+**Restore Original** removes the shapes, the copy and the link again.
+
 ## Measurements
 
 **Advanced → Measurements** shows how close each part is to the body.

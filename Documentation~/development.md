@@ -8,6 +8,7 @@ The package is Editor-only and targets Unity 6000.0. All code is in `Editor`, an
 2. `BodyVolume` turns the chosen meshes into a solid body around the neck. Thin loose geometry such as fur tufts is shaved off.
 3. `NecklaceDrape` lays a loop of cord over that body.
 4. `NecklaceFitter.Hang` moves the necklace’s own cord, clasp and pendant onto the loop.
+5. `NecklaceFitter.Breathe` repeats the last step for every key of the breathing animation, moving the loop with the skin under it.
 
 Without a humanoid rig, `CordDrape` fits the marked path to the surface instead.
 

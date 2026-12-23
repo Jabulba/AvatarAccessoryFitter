@@ -29,10 +29,14 @@ namespace Jabulba.AvatarAccessoryFitter
         NecklaceFitter reachOf;
 
         bool Dragging => draggingFront != null || draggingShoulder != null || gapDraft != null;
-        bool NeedsHelp => fitter.Necklace && fitter.PathProblem != null;
+        // Working this out takes several milliseconds after a bake, so repaints use the answer from the last change.
+        string PathProblem => stale ? fitter.PathProblem : pathProblem;
+        string pathProblem;
+        bool NeedsHelp => fitter.Necklace && PathProblem != null;
         bool AlreadyFitted => fitter.BakedVersion != null && !fitter.HasFittingSurface;
         // The body or the necklace can have changed since the bake, so compare with what the necklace wears too.
-        bool ShowsBakedResult => wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion != null && SameShape(displayedFit, bakedFit);
+        bool ShowsBakedResult => wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion != null &&
+            fitter.WearsBreathing && SameShape(displayedFit, bakedFit);
         bool wearsFit;
 
         /// <summary>The necklace in the scene is the fit this window shows.</summary>
@@ -108,8 +112,8 @@ namespace Jabulba.AvatarAccessoryFitter
             showAutomaticFit = displayedFit != null;
         }
 
-        // Reading the pose takes a few hundredths of a second. Do it after a change
-        // and twice a second to notice a new pose, not on every repaint.
+        // Checking the fit takes up to a tenth of a second and fitting to a new pose far longer. Both stutter the Scene view.
+        // Do it only after a change. OnInspectorUpdate looks for a new pose.
         void Sync()
         {
             if (Playing) return;
@@ -117,6 +121,7 @@ namespace Jabulba.AvatarAccessoryFitter
             syncedAt = EditorApplication.timeSinceStartup;
             if (draggingFront != null) return;
             ContinueSetup();
+            pathProblem = fitter.PathProblem;
             displayedSurface = fitter.CaptureFittingSurface();
             if (!displayedSurface.HasUsableSurface || fitter.AutomaticFitProblem != null || placement != Placement.None)
                 showAutomaticFit = false;
@@ -145,11 +150,17 @@ namespace Jabulba.AvatarAccessoryFitter
                     displayedFit.Path[displayedFit.LandmarkSection(CordLandmark.RightShoulder)]) * 1000;
                 reachMm = Mathf.Clamp(Mathf.Ceil(span * .045f) * 10, 20, 500);
             }
+            if (displayedFit != null) fitter.RememberScene();
         }
 
         void OnInspectorUpdate()
         {
             if (Playing || !fitter || !fitter.Necklace || Dragging || EditorApplication.timeSinceStartup - syncedAt < .5) return;
+            if (!stale && displayedFit != null && !fitter.SceneChanged())
+            {
+                syncedAt = EditorApplication.timeSinceStartup;
+                return;
+            }
             var fit = displayedFit;
             var review = status;
             bool save = needsSceneSave;
@@ -159,9 +170,18 @@ namespace Jabulba.AvatarAccessoryFitter
             SceneView.RepaintAll();
         }
 
+        // An animation can have been added or changed.
+        void OnProjectChange()
+        {
+            fitter.ForgetBreathClips();
+            stale = true;
+            Repaint();
+        }
+
         void OnHierarchyChange()
         {
             nearNeck = null;
+            fitter.ForgetBreathClips();
             stale = true;
             Repaint();
         }
@@ -275,7 +295,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("This necklace needs a hand", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox(fitter.PathProblem, MessageType.Warning);
+            EditorGUILayout.HelpBox(PathProblem, MessageType.Warning);
             DrawPieceControls();
             // The path can only be judged once every piece has a role.
             if (fitter.CordRenderer && fitter.Pieces.All(piece => piece.Problem == null)) DrawPathControls();
@@ -288,6 +308,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (GUILayout.Button("Adjust This Fit", GUILayout.Height(26))) ChooseSetup(fitter.BakedVersion);
             if (GUILayout.Button("Restore Original")) ChooseSetup(null);
             if (fitter.HistoryProblem != null) EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
+            DrawBreathLink();
             DrawAttachment();
         }
 
@@ -370,6 +391,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     CommitCordClearance(gap);
                     break;
             }
+            DrawBreathing();
         }
 
         void FrontRow(FrontHandle handle, string label, string tip, float sign)
@@ -450,6 +472,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (ShowsBakedResult)
             {
                 Status("✓  Baked. The necklace in your scene is the fitted one.", ClearColor);
+                DrawBreathLink();
                 DrawAttachment();
                 if (GUILayout.Button("Restore Original", GUILayout.Height(26))) ChooseSetup(null);
                 if (fitter.HistoryProblem != null) EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);

@@ -37,6 +37,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 return copy;
             }
 
+            /// <summary>A hidden copy of a skinned mesh, posed like the original.</summary>
+            internal SkinnedMeshRenderer Still(SkinnedMeshRenderer skin)
+            {
+                var copy = CopySkin(skin, skin.sharedMesh);
+                copy.enabled = false;
+                return copy;
+            }
+
             internal Vector3[] Pose(Renderer renderer, Mesh mesh)
             {
                 if (renderer is not SkinnedMeshRenderer skin) return mesh.vertices;

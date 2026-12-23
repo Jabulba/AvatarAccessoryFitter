@@ -120,7 +120,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 EditorGUILayout.LabelField("Attached to the avatar " + attached + ".", EditorStyles.wordWrappedMiniLabel);
                 return;
             }
-            EditorGUILayout.LabelField($"Not attached to {avatar.name} yet. Attach it here, or do it your own way.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.HelpBox($"Not attached to {avatar.name} yet. As soon as the avatar moves, the necklace stays behind and can end up inside the body. " +
+                "Attach it here, or do it your own way.", MessageType.Warning);
             var bones = fitter.AttachmentBones;
             if (bones.Count == 0) return;
             int index = attachTo is HumanBodyBones chosen ? Mathf.Max(0, bones.ToList().IndexOf(chosen)) : 0;

@@ -25,8 +25,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
         BodyCache lastBody;
 
-        AvatarNeck? NeckFor(FittingSurfacePreview surface) =>
-            AvatarNeck.Find(surface.Selections.Select(s => s.Source).Append(necklace));
+        AvatarNeck? lastNeck;
+
+        AvatarNeck? NeckFor(FittingSurfacePreview surface)
+        {
+            var neck = AvatarNeck.Find(surface.Selections.Select(s => s.Source).Append(necklace));
+            return neck is AvatarNeck now && lastNeck is AvatarNeck last && now.SamePlace(last) ? last : lastNeck = neck;
+        }
 
         /// <summary>The body around the avatar's neck, or null when the surface does not include one.</summary>
         BodyCache BodyFor(FittingSurfacePreview surface)
@@ -284,7 +289,7 @@ namespace Jabulba.AvatarAccessoryFitter
         const float Margin = .1f;
 
         // Every cord edge, sampled finely enough that the body cannot poke through between samples.
-        static List<(int a, int b, float t)> CordEdges(CordSections sections, IReadOnlyList<int> triangles, Vector3[] path)
+        internal static List<(int a, int b, float t)> CordEdges(CordSections sections, IReadOnlyList<int> triangles, Vector3[] path)
         {
             var seen = new HashSet<(int, int)>();
             var points = new List<(int, int, float)>();
