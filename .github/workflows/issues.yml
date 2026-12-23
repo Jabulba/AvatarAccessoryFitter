@@ -1,0 +1,24 @@
+name: Issues
+
+# Labels the issues whose fix has just been merged. The Release workflow moves them on.
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 .github/issues.py merged "$BEFORE" "$AFTER"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}

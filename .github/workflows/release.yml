@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write
+      pull-requests: read
       pages: write
       id-token: write
     environment:
@@ -32,14 +34,23 @@ jobs:
           ref: ${{ inputs.kind == 'Beta' && 'develop' || github.sha }}
           fetch-depth: 0 # The tags number the betas.
       - name: Create the release if this version has none
+        id: release
         run: |
           version=$(python3 .github/release.py pack out $BETA)
           if gh release view "$version" >/dev/null 2>&1; then
-            echo "$version is already released. Only the listing is refreshed."
+            echo "$version is already released."
+            # An older commit was released. Only the listing is refreshed.
+            [ "$(git rev-list -n 1 "$version")" = "$(git rev-parse HEAD)" ] || exit 0
           else
             gh release create "$version" out/*.zip out/package.json --title "$version" --notes-file out/notes.md \
               --target "$(git rev-parse HEAD)" ${BETA:+--prerelease}
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Tell the issues which version has their fix
+        if: steps.release.outputs.version
+        run: python3 .github/issues.py "${BETA:-release}" "$VERSION"
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
       - name: Build the listing from every release
         run: |
           gh release list --exclude-drafts --limit 1000 --json tagName -q '.[].tagName' | while read -r tag; do
