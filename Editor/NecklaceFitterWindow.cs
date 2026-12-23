@@ -49,7 +49,9 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.undoRedoPerformed -= Refresh;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             RestoreScene();
-            DestroyImmediate(pointedShape);
+            foreach (var shape in new[] { pointedShape, problemShape, surfaceWire }.Concat(faceWires.Values)) DestroyImmediate(shape);
+            faceWires.Clear();
+            problemFit = null;
             SceneView.RepaintAll();
         }
 
@@ -175,7 +177,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (clipping) ClipInScene(view);
             if (Event.current.type == EventType.Repaint)
             {
-                if (ShowsMeasurements) DrawFittingSurface(fitter.CaptureFittingSurface());
+                if (ShowsMeasurements) DrawFittingSurface(displayedSurface);
                 if (pointedMesh) Paint(pointedShape, new Color(.4f, .7f, 1, .5f));
             }
             if (showAutomaticFit)
@@ -185,7 +187,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     Handles.zTest = CompareFunction.Always;
                     if (showAdvanced && showPieces && !Dragging && !clipping && Event.current.type == EventType.Repaint) DrawSelectedPieces();
-                    if (ShowsMeasurements) DrawFitPreview(fitter.CaptureFittingSurface());
+                    if (ShowsMeasurements) DrawFitPreview();
                     else DrawFit();
                 }
                 finally { Handles.zTest = depth; }

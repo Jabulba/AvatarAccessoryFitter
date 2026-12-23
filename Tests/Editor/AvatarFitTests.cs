@@ -780,6 +780,46 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
         }
 
+        // Working out a fit stutters the Scene view. It must not happen again and again, least of all while the user looks for a problem.
+        [Test]
+        public void NothingIsWorkedOutAgainUntilSomethingChanges()
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(loop);
+            window.ChooseAvatar(avatar);
+            var body = avatar.transform.Find("Body");
+
+            void Rests(string state)
+            {
+                // The preview on the avatar comes a moment after choosing it.
+                _ = window.Step;
+                window.LookForChanges();
+                int checks = window.FitChecks;
+                for (int i = 0; i < 5; i++) window.LookForChanges();
+                Assert.That(window.FitChecks, Is.EqualTo(checks), state);
+                body.position += Vector3.up * .001f;
+                window.LookForChanges();
+                Assert.That(window.FitChecks, Is.EqualTo(checks + 1), "The body moved. " + state);
+            }
+
+            Rests("Choosing");
+            window.StartFitting();
+            Assert.That(window.VisibleSceneClearance?.Passes, Is.True);
+            Rests("A good fit");
+            window.Workflow.SetDrapeWidth(-80);
+            window.SelectAutomaticFitSection(-1);
+            Assert.That(window.Workflow.PreviewEditedFit().Clearance.Passes, Is.False);
+            Rests("A cord that goes through the body");
+            var pieces = window.Workflow.CaptureFittingSurface().Selections[0].Pieces;
+            window.Workflow.SetSurfacePiecesIncluded(0, Enumerable.Range(0, pieces.Count), false);
+            window.SelectAutomaticFitSection(-1);
+            Assert.That(window.VisibleSceneClearance, Is.Null);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
+            Rests("Nothing to rest on");
+        }
+
         void AssertSame(Matrix4x4 pose)
         {
             for (int i = 0; i < 16; i++) Assert.That(loop.transform.localToWorldMatrix[i], Is.EqualTo(pose[i]).Within(1e-5f));

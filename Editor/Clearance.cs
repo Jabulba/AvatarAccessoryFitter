@@ -433,11 +433,6 @@ namespace Jabulba.AvatarAccessoryFitter
 
             internal ClearanceReading Measure(in Triangle part, float request)
             {
-                var gap = new Gap { Squared = double.PositiveInfinity };
-                Search(root, part, part.Min, part.Max, false, ref gap);
-                var face = faces[gap.Face];
-                double distance = Math.Sqrt(gap.Squared);
-                var best = new ClearanceReading(gap.Outside.World, gap.Surface.World, face.Unit.World, distance, request);
                 var overlap = new Overlap { Maximum = DepthLimit(part.Min, part.Max) };
                 // Distance to a fixed convex triangle bounds distance to
                 // the entire layer. Only faces within this radius can win.
@@ -452,11 +447,21 @@ namespace Jabulba.AvatarAccessoryFitter
                         overlap.Surface = corner.Surface;
                         overlap.Normal = (corner.Surface - corner.Outside) * (1 / overlap.Depth);
                     }
+                    overlap.Remember(corner.Face);
                     var rival = faces[corner.Face];
                     limit = Math.Min(limit, Math.Max((rival.Closest(part.A) - part.A).Squared,
                         Math.Max((rival.Closest(part.B) - part.B).Squared, (rival.Closest(part.C) - part.C).Squared)));
                 }
-                if (Closed && overlap.Depth == 0 && (gap.Outside - gap.Surface).Dot(face.Normal) > 0) return best;
+                ClearanceReading best = default;
+                // The gap matters only outside. Deep inside, most of the surface is about equally far and searching it is slow.
+                if (overlap.Depth == 0)
+                {
+                    var gap = new Gap { Squared = double.PositiveInfinity };
+                    Search(root, part, part.Min, part.Max, false, ref gap);
+                    var face = faces[gap.Face];
+                    best = new ClearanceReading(gap.Outside.World, gap.Surface.World, face.Unit.World, Math.Sqrt(gap.Squared), request);
+                    if (Closed && (gap.Outside - gap.Surface).Dot(face.Normal) > 0) return best;
+                }
                 if (Math.Sqrt(limit) > overlap.Depth)
                     Examine(root, part, part.Min, part.Max, limit, ref overlap);
                 if (overlap.Depth > 0)
@@ -577,6 +582,19 @@ namespace Jabulba.AvatarAccessoryFitter
                 List<Point> region, retained;
                 HashSet<(double, double, double)> trimmed;
 
+                // The faces that were closest so far. Around one small triangle it is nearly always one of these again,
+                // and trying them is far faster than searching the whole layer.
+                List<int> rivals;
+
+                internal void Remember(int face)
+                {
+                    rivals ??= new List<int>(8);
+                    int known = rivals.IndexOf(face);
+                    if (known < 0 && rivals.Count == 8) known = 7;
+                    if (known >= 0) rivals.RemoveAt(known);
+                    rivals.Insert(0, face);
+                }
+
                 void Deepest(Span<Point> polygon, in Triangle face, Layer layer)
                 {
                     region ??= new List<Point>(12);
@@ -611,27 +629,39 @@ namespace Jabulba.AvatarAccessoryFitter
                         double depth = Math.Sqrt(squared);
                         if (depth <= Depth) return;
                         var a = region[peak];
-                        var nearest = layer.Closest(a);
                         var origin = face.Closest(a);
                         var n = (origin - a) * (1 / depth);
-                        if (depth <= Math.Sqrt(nearest.Squared))
+                        // A known face will do if it shows that this corner is not deeper than the best so far.
+                        int closer = -1;
+                        for (int i = 0; i < rivals.Count && closer < 0; i++)
                         {
-                            Depth = depth;
-                            Outside = a;
-                            Surface = origin;
-                            Normal = n;
-                            return;
+                            ref readonly var known = ref layer.faces[rivals[i]];
+                            if ((a - known.Closest(a)).Squared <= Depth * Depth && Closer(a, origin, n, known)) closer = rivals[i];
                         }
+                        if (closer < 0)
+                        {
+                            var nearest = layer.Closest(a);
+                            if (depth <= Math.Sqrt(nearest.Squared))
+                            {
+                                Depth = depth;
+                                Outside = a;
+                                Surface = origin;
+                                Normal = n;
+                                return;
+                            }
 
-                        var rival = layer.faces[nearest.Face];
-                        if (nearest.Squared > Depth * Depth && layer.Inside(nearest))
-                        {
-                            Depth = Math.Sqrt(nearest.Squared);
-                            Outside = a;
-                            Surface = nearest.Surface;
-                            Normal = (Surface - a) * (1 / Depth);
+                            if (nearest.Squared > Depth * Depth && layer.Inside(nearest))
+                            {
+                                Depth = Math.Sqrt(nearest.Squared);
+                                Outside = a;
+                                Surface = nearest.Surface;
+                                Normal = (Surface - a) * (1 / Depth);
+                            }
+                            if (!Closer(a, origin, n, layer.faces[nearest.Face])) return;
+                            closer = nearest.Face;
+                            Remember(closer);
                         }
-                        if (!Closer(a, origin, n, rival)) return;
+                        var rival = layer.faces[closer];
 
                         // At a medial tie two successive cuts can round
                         // back to each other's discarded corner. Its true

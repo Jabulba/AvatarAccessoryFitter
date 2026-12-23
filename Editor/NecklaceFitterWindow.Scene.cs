@@ -95,13 +95,15 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawProblems(CordFitPreview fit)
         {
             var camera = SceneView.currentDrawingSceneView.camera.transform;
+            Tint(fit);
             if (status != null)
                 foreach (var issue in status.FailedChecks)
                 {
                     if (issue.Check != "clearance") continue;
-                    if (issue.Part == "Cord") Tint(fit.Vertices, fit.Triangles, fit.FaceClearances, fit.Clearance);
-                    else if ((issue.Part == "Pendant" ? fit.Pendant : fit.Clasp) is RigidFitPreview part)
-                        Tint(part.Vertices, part.Triangles, part.FaceClearances, part.Clearance);
+                    var worst = issue.Part == "Cord" ? fit.Clearance : (issue.Part == "Pendant" ? fit.Pendant : fit.Clasp)?.Clearance;
+                    if (worst is not ClearanceReading reading) continue;
+                    Handles.color = IssueColor;
+                    Callout(reading.OutsidePoint, $"!  {Math.Max(reading.ShortfallMm, .01):0.0#} mm too close");
                 }
             foreach (var finding in fit.PathFindings)
             {
@@ -120,23 +122,41 @@ namespace Jabulba.AvatarAccessoryFitter
                         Callout(point, "Goes through " + source.name, .8f);
                     }
 
-            void Tint(System.Collections.Generic.IReadOnlyList<Vector3> vertices, System.Collections.Generic.IReadOnlyList<int> triangles,
-                System.Collections.Generic.IReadOnlyList<ClearanceReading> faces, ClearanceReading worst)
-            {
-                Handles.color = new Color(IssueColor.r, IssueColor.g, IssueColor.b, .65f);
-                for (int i = 0; i < faces.Count; i++)
-                    if (!faces[i].Passes)
-                        Handles.DrawAAConvexPolygon(vertices[triangles[3 * i]], vertices[triangles[3 * i + 1]], vertices[triangles[3 * i + 2]]);
-                Handles.color = IssueColor;
-                Callout(worst.OutsidePoint, $"!  {Math.Max(worst.ShortfallMm, .01):0.0#} mm too close");
-            }
-
             void Callout(Vector3 point, string text, float away = .35f)
             {
                 var label = point + (camera.up + camera.right) * (HandleUtility.GetHandleSize(point) * away);
                 Handles.DrawAAPolyLine(2, point, label);
                 SceneLabel(label, text, Handles.color);
             }
+        }
+
+        Mesh problemShape;
+        CordFitPreview problemFit;
+        BakeReview problemReview;
+
+        // There can be hundreds of triangles. Keep them as one shape, because the camera redraws them all the time.
+        void Tint(CordFitPreview fit)
+        {
+            if (problemFit != fit || problemReview != status)
+            {
+                (problemFit, problemReview) = (fit, status);
+                var points = new List<Vector3>();
+                foreach (var issue in status?.FailedChecks ?? Array.Empty<FailedFitCheck>())
+                {
+                    if (issue.Check != "clearance") continue;
+                    if (issue.Part == "Cord") Add(fit.Vertices, fit.Triangles, fit.FaceClearances);
+                    else if ((issue.Part == "Pendant" ? fit.Pendant : fit.Clasp) is RigidFitPreview part) Add(part.Vertices, part.Triangles, part.FaceClearances);
+                }
+                Shape(ref problemShape, points);
+
+                void Add(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, IReadOnlyList<ClearanceReading> faces)
+                {
+                    for (int i = 0; i < faces.Count; i++)
+                        if (!faces[i].Passes)
+                            for (int corner = 0; corner < 3; corner++) points.Add(vertices[triangles[3 * i + corner]]);
+                }
+            }
+            Paint(problemShape, new Color(IssueColor.r, IssueColor.g, IssueColor.b, .65f), true);
         }
 
         void DrawGrips(CordFitPreview fit)

@@ -88,6 +88,7 @@ namespace Jabulba.AvatarAccessoryFitter
             CheckCordShape(preview, world, review);
             if (review.HardStop != null) throw new InvalidOperationException(review.HardStop);
             var surface = preview.ClearanceIndex;
+            bool sameBody = true;
             if (candidate == null)
             {
                 var live = CaptureFittingSurface();
@@ -98,9 +99,13 @@ namespace Jabulba.AvatarAccessoryFitter
                     throw new InvalidOperationException("Check the fitting surface after placement. " +
                         string.Join(" ", invalid));
                 }
-                surface = SupportFor(live).ClearanceIndex;
+                var support = SupportFor(live);
+                surface = support.ClearanceIndex;
+                sameBody = preview.RestsOn(support);
             }
-            var reading = surface.Measure(world, preview.Triangles, preview.RequestedClearanceMm, out _);
+            // The result should be the preview up to rounding, on the same body. Then one measurement is enough for all of them.
+            var reading = sameBody && Matches(world, preview.Vertices) ? preview.Clearance
+                : surface.Measure(world, preview.Triangles, preview.RequestedClearanceMm, out _);
             measuredMm = reading.MeasuredMm;
             review.CheckClearance("Cord", reading);
             var path = preview.MeasuredPath(world);
@@ -119,7 +124,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (points.Any(point => !float.IsFinite(point.sqrMagnitude)))
                     throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
                 CheckRigidShape(name, part, points, review);
-                review.CheckClearance(name, surface.Measure(points, part.Triangles, part.RequestedMm, out _));
+                review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? part.Clearance
+                    : surface.Measure(points, part.Triangles, part.RequestedMm, out _));
                 bool pendant = part == preview.Pendant;
 
                 var role = pendant ? PieceRole.Pendant : PieceRole.Clasp;
@@ -127,6 +133,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 CheckConnection(path, name, part, points, assembly, node.localToWorldMatrix,
                     pendant && preview.SwingPivot ? Node(preview.SwingPivot).localToWorldMatrix : null, review);
             }
+        }
+
+        /// <summary>No point is more than a ten-thousandth of a millimeter away.</summary>
+        static bool Matches(Vector3[] output, IReadOnlyList<Vector3> preview)
+        {
+            for (int i = 0; i < output.Length; i++) if (!((output[i] - preview[i]).sqrMagnitude <= 1e-14f)) return false;
+            return true;
         }
 
         void CheckConnection(CordFitPreview path, string name, RigidFitPreview part, Vector3[] points,

@@ -64,9 +64,13 @@ namespace Jabulba.AvatarAccessoryFitter
             _ => 0
         };
 
+        // Generating the mesh rounds its vertices, which is no new risk.
+        const double RoundingMm = .0005;
+
         internal bool Includes(BakeReview result) => result.HardStop == null && result.failures.All(actual =>
+            actual.Check == "clearance" && Severity(actual) <= RoundingMm ||
             failures.Any(reviewed => reviewed.Part == actual.Part && reviewed.Check == actual.Check &&
-                Severity(actual) <= Severity(reviewed)));
+                Severity(actual) <= Severity(reviewed) + RoundingMm));
 
         internal string Problem => HardStop ?? (failures.Count == 0 ? null : string.Join("\n", Failures));
     }

@@ -91,9 +91,12 @@ namespace Jabulba.AvatarAccessoryFitter
         public string BakeProblem => ReviewBake().Problem;
         public BakeReview ReviewBake() => ReviewBake(out _);
 
-        BakeReview ReviewBake(out CordFitPreview preview)
+        BakeReview ReviewBake(out CordFitPreview preview) => ReviewBake(preview = PathConfirmed ? PreviewEditedFit() : null);
+
+        /// <summary>Review the current fit, without working it out again.</summary>
+        internal BakeReview ReviewBake(CordFitPreview preview)
         {
-            var issue = ValidateBake(out preview);
+            var issue = ValidateBake(preview);
             if (issue != null)
             {
                 reviewedFit = null;
@@ -129,17 +132,15 @@ namespace Jabulba.AvatarAccessoryFitter
         // Unity would turn null into an empty message when scripts reload.
         [field: System.NonSerialized] public string LastBakeError { get; private set; }
 
-        string ValidateBake(out CordFitPreview preview)
+        string ValidateBake(CordFitPreview preview)
         {
-            preview = null;
             if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before applying the fit.";
-            preview = PreviewEditedFit();
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before applying the fit.";
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
             if (!AssetDatabase.Contains(SourceMesh(cord)))
                 return "Save the original cord mesh as an asset before applying the fit.";
-            if (!HasSceneId(necklace) || !HasSceneId(cord) || pieces.Any(p => !HasSceneId(p.Renderer)) ||
+            if (!HasSceneId(necklace) || !HasSceneId(cord) || pieces.Select(p => p.Renderer).Distinct().Any(renderer => !HasSceneId(renderer)) ||
                 surfaceChoices.Any(choice => !HasSceneId(choice.Source)))
                 return "Save the scenes containing the necklace and its fitting surfaces before applying the fit.";
             var saved = For(cord);
@@ -156,9 +157,12 @@ namespace Jabulba.AvatarAccessoryFitter
 
         static bool HasSceneId(UnityEngine.Object item)
         {
+            if (!item) return false;
+            if (withSceneId.Contains(item.GetInstanceID())) return true;
             var id = GlobalObjectId.GetGlobalObjectIdSlow(item);
-            return id.identifierType == 2 && id.targetObjectId != 0 &&
-                GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) == item;
+            if (id.identifierType != 2 || id.targetObjectId == 0 || GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) != item) return false;
+            withSceneId.Add(item.GetInstanceID());
+            return true;
         }
 
         Component MeshOwner => cord is SkinnedMeshRenderer ? cord : cord.GetComponent<MeshFilter>();

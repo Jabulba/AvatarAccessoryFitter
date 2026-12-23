@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
@@ -68,9 +69,12 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public IReadOnlyList<FittingSurfacePiece> Pieces { get; }
 
+        readonly object pose;
+
         internal FittingSurfaceSelection(GameObject source, string label, string problem,
-            List<FittingSurfacePiece> pieces, List<(int ChoiceIndex, string Message)> issues)
+            List<FittingSurfacePiece> pieces, List<(int ChoiceIndex, string Message)> issues, object pose = null)
         {
+            this.pose = pose;
             this.issues = issues.AsReadOnly();
             Unresolved = issues.ConvertAll(issue => issue.Message).AsReadOnly();
             Source = source;
@@ -82,6 +86,16 @@ namespace Jabulba.AvatarAccessoryFitter
             Problem = problem;
             Pieces = pieces.AsReadOnly();
         }
+
+        /// <summary>Nothing about this mesh or what was chosen on it has changed.</summary>
+        internal bool Same(in FittingSurfaceSelection other)
+        {
+            if (pose == null || pose != other.pose || Source != other.Source || Label != other.Label || Hidden != other.Hidden || Problem != other.Problem ||
+                Pieces.Count != other.Pieces.Count || !issues.SequenceEqual(other.issues)) return false;
+            for (int i = 0; i < Pieces.Count; i++)
+                if (Pieces[i].Included != other.Pieces[i].Included || Pieces[i].ChoiceIndex != other.Pieces[i].ChoiceIndex) return false;
+            return true;
+        }
     }
 
     public sealed class FittingSurfacePreview
@@ -89,6 +103,14 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<FittingSurfaceTriangle> Triangles { get; }
         public IReadOnlyList<FittingSurfaceSelection> Selections { get; }
         public bool HasUsableSurface { get; }
+        /// <summary>A new look at the same, unchanged meshes. What was worked out for one is true for the other.</summary>
+        internal bool Same(FittingSurfacePreview other)
+        {
+            if (other == null || Signature != other.Signature || Selections.Count != other.Selections.Count) return false;
+            for (int i = 0; i < Selections.Count; i++) if (!Selections[i].Same(other.Selections[i])) return false;
+            return true;
+        }
+
         ClearanceSurface clearanceIndex;
         internal ClearanceSurface ClearanceIndex => clearanceIndex ??= new ClearanceSurface(this);
         internal Hash128 Signature { get; }
@@ -364,6 +386,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // Only connectivity is reusable. Pose and visibility are sampled on every preview.
         Vector3[] previousPose;
+        /// <summary>Stays the same object while the mesh and its pose do not change.</summary>
+        internal object Pose => previousPose;
 
         static bool SamePose(Vector3[] before, Vector3[] now)
         {

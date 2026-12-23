@@ -269,8 +269,6 @@ namespace Jabulba.AvatarAccessoryFitter
 
         static void Shape(ref Mesh mesh, IEnumerable<FittingSurfacePiece> pieces)
         {
-            if (!mesh) mesh = new Mesh { hideFlags = HideFlags.HideAndDontSave, indexFormat = IndexFormat.UInt32 };
-            mesh.Clear();
             // Sit just outside the real surface so that the two do not flicker.
             const float lift = .0004f;
             var points = new List<Vector3>();
@@ -280,11 +278,21 @@ namespace Jabulba.AvatarAccessoryFitter
                 points.Add(face.B + face.Normal * lift);
                 points.Add(face.C + face.Normal * lift);
             }
-            mesh.SetVertices(points);
-            mesh.SetTriangles(Enumerable.Range(0, points.Count).ToArray(), 0);
+            Shape(ref mesh, points);
         }
 
-        static void Paint(Mesh mesh, Color color)
+        /// <summary>Every three points are a triangle, or every two a line.</summary>
+        static void Shape(ref Mesh mesh, List<Vector3> points, MeshTopology topology = MeshTopology.Triangles, List<Color> colors = null)
+        {
+            if (!mesh) mesh = new Mesh { hideFlags = HideFlags.HideAndDontSave, indexFormat = IndexFormat.UInt32 };
+            mesh.Clear();
+            mesh.SetVertices(points);
+            if (colors != null) mesh.SetColors(colors);
+            mesh.SetIndices(Enumerable.Range(0, points.Count).ToArray(), topology, 0);
+        }
+
+        /// <summary>Marks that show through everything look like those drawn with Handles.</summary>
+        static void Paint(Mesh mesh, Color color, bool throughEverything = false)
         {
             if (!mesh || mesh.vertexCount == 0) return;
             if (!clipMaterial)
@@ -292,13 +300,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 clipMaterial = new Material(Shader.Find("Hidden/Internal-Colored")) { hideFlags = HideFlags.HideAndDontSave };
                 clipMaterial.SetInt("_Cull", (int)CullMode.Off);
                 clipMaterial.SetInt("_ZWrite", 0);
-                clipMaterial.SetInt("_ZTest", (int)CompareFunction.LessEqual);
                 // Win over the mesh that lies in the same place.
                 clipMaterial.SetFloat("_ZBias", -2);
             }
-            clipMaterial.color = color;
+            clipMaterial.SetInt("_ZTest", (int)(throughEverything ? CompareFunction.Always : CompareFunction.LessEqual));
+            // Unity converts the color of a material in a linear project, but not the color of Handles.
+            clipMaterial.color = throughEverything && QualitySettings.activeColorSpace == ColorSpace.Linear ? color.gamma : color;
             clipMaterial.SetPass(0);
-            Graphics.DrawMeshNow(mesh, Matrix4x4.identity);
+            Graphics.DrawMeshNow(mesh, Handles.matrix);
         }
     }
 }
