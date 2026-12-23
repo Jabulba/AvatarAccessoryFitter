@@ -26,7 +26,7 @@ Drag the necklace and the avatar into the scene, select both and open **Tools â†
 
 1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. Then press **Fit It**. It doesnâ€™t matter where the necklace was standing.
 2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Looks Good** when you like it.
-3. **Apply** the fit. The necklace in your scene takes the new shape.
+3. **Apply** the fit. The necklace in your scene moves to your avatar and takes the new shape.
 4. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
 
 The window says **Your necklace is ready** when nothing is left to do. Save the scene and upload as usual.

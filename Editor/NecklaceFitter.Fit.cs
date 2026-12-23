@@ -28,6 +28,8 @@ namespace Jabulba.AvatarAccessoryFitter
         internal sealed class Layout
         {
             internal Vector3 Origin, Right, Forward;
+            /// <summary>The front of the original necklace, before any fit.</summary>
+            internal Vector3 Source;
             /// <summary>Turns the original necklace to face the same way as the avatar.</summary>
             internal Quaternion Facing = Quaternion.identity;
             internal Quaternion? EndTurn;

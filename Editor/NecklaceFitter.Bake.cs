@@ -190,10 +190,11 @@ namespace Jabulba.AvatarAccessoryFitter
             var mesh = Instantiate(SourceMesh(cord));
             try
             {
-                ShapeCord(mesh, preview);
+                var placed = PlaceCord(preview);
+                ShapeCord(mesh, preview, placed);
                 var breath = PreviewBreath(preview);
-                if (breath != null && cord is SkinnedMeshRenderer) AddCordShapes(mesh, breath);
-                return SaveVersion(mesh, preview, review, breath);
+                if (breath != null && cord is SkinnedMeshRenderer) AddCordShapes(mesh, breath, placed);
+                return SaveVersion(mesh, preview, review, breath, placed);
             }
             catch (Exception error)
             {
@@ -204,22 +205,16 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        void ShapeCord(Mesh mesh, CordFitPreview preview)
+        void ShapeCord(Mesh mesh, CordFitPreview preview, PlacedCord placed)
         {
             var vertices = mesh.vertices;
             var normals = mesh.normals;
             var tangents = mesh.tangents;
-            var toWorld = cord.transform.localToWorldMatrix;
-            if (cord is SkinnedMeshRenderer renderer && mesh.bindposeCount > 0)
+            var toWorld = placed.ToWorld;
+            var skin = placed.Skin;
+            void Place(int index, Vector3 target, Quaternion turn)
             {
-                var bones = renderer.bones;
-                if (bones.Length < mesh.bindposeCount || bones.Take(mesh.bindposeCount).Any(b => !b))
-                    throw new InvalidOperationException("Restore the missing cord bones before fitting.");
-            }
-            var skin = cord is SkinnedMeshRenderer skinned ? CordSkin.Matrices(skinned, mesh) : null;
-            void Place(int index, Vector3 original, Vector3 target, Quaternion turn)
-            {
-                var delta = cord.transform.InverseTransformPoint(target) - original;
+                var delta = placed.ToLocal.MultiplyPoint3x4(target) - placed.Points[index];
                 vertices[index] += skin == null ? delta : skin[index].inverse.MultiplyVector(delta);
                 // Transport authored shading, including any splits at UV seams,
                 // by the same world-space turn as the corresponding section.
@@ -240,7 +235,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     throw new InvalidOperationException("Check the cord scale, bone weights and fitting pose.");
             }
             for (int i = 0; i < preview.Vertices.Count; ++i)
-                Place(preview.SourceIndices[i], geometry.Surface[i], preview.Vertices[i], preview.VertexTurns[i]);
+                Place(preview.SourceIndices[i], preview.Vertices[i], preview.VertexTurns[i]);
 
             // The barrel shares the adjusted cord mesh. Apply its transport
             // to the posed barrel, leaving the editable frames intact.
@@ -252,7 +247,7 @@ namespace Jabulba.AvatarAccessoryFitter
                              (part == preview.Clasp ? PieceRole.Clasp : PieceRole.Pendant)))
                 {
                     for (int i = 0; i < piece.Vertices.Count; ++i)
-                        Place(piece.SourceIndices[i], piece.Vertices[i], part.Vertices[start + i], part.Displacement.rotation);
+                        Place(piece.SourceIndices[i], part.Vertices[start + i], part.Displacement.rotation);
                     start += piece.Vertices.Count;
                 }
             }
@@ -322,42 +317,20 @@ namespace Jabulba.AvatarAccessoryFitter
             return (local.MultiplyPoint3x4(Vector3.zero), turn.rotation);
         }
 
-        static void MovePendant(Transform root, Matrix4x4 displacement)
-        {
-            // Leave the rotation untouched when the pendant only moves, so no override is recorded for it.
-            if (displacement.rotation != Quaternion.identity) root.rotation = displacement.rotation * root.rotation;
-            root.position = displacement.MultiplyPoint3x4(root.position);
-        }
-
         static void KeepOverride(Component changed)
         {
             if (PrefabUtility.IsPartOfPrefabInstance(changed)) PrefabUtility.RecordPrefabInstancePropertyModifications(changed);
         }
 
-        void PlaceRigidParts(CordFitPreview preview)
-        {
-            var root = PendantRoot(preview);
-            if (root)
-            {
-                Undo.RecordObject(root, "Apply necklace fit");
-                MovePendant(root, preview.Pendant.Displacement);
-                KeepOverride(root);
-            }
-            var node = ClaspRoot(preview);
-            if (!node) return;
-            var pose = ClaspPose(node, preview.Clasp);
-            Undo.RecordObject(node, "Apply necklace fit");
-            node.SetLocalPositionAndRotation(pose.position, pose.rotation);
-            KeepOverride(node);
-        }
-
-        FitVersion SaveVersion(Mesh mesh, CordFitPreview preview, BakeReview review, BreathFit breath)
+        FitVersion SaveVersion(Mesh mesh, CordFitPreview preview, BakeReview review, BreathFit breath, PlacedCord placed)
         {
             if (!AssetDatabase.IsValidFolder(Output)) AssetDatabase.CreateFolder("Assets", "AvatarAccessoryFitter");
             if (!AssetDatabase.IsValidFolder(Output + "/Editor")) AssetDatabase.CreateFolder(Output, "Editor");
             var owner = MeshOwner;
             var existing = For(cord);
             int sliders = SourceMesh(cord).blendShapeCount;
+            // A script can move a prefab without telling it. Only what the prefab knows can be restored.
+            KeepOverride(necklace.transform);
             var before = CaptureSetup(owner, preview);
             var original = existing ? existing.original : before;
             var prior = existing ? existing.versions.Select(v => v.Setup).ToArray() : null;
@@ -376,25 +349,17 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 TakeOffBreath("Apply necklace fit");
                 Undo.RecordObject(owner, "Apply necklace fit");
-                PlaceRigidParts(preview);
+                PlaceParts(preview);
                 Vector3[] pose;
                 if (owner is SkinnedMeshRenderer renderer)
                 {
-                    var bounds = renderer.localBounds;
                     renderer.sharedMesh = mesh;
                     for (int i = sliders; i < mesh.blendShapeCount; i++)
                         if (renderer.GetBlendShapeWeight(i) != 0) renderer.SetBlendShapeWeight(i, 0);
                     pose = NecklacePiece.CapturePose(renderer);
-                    // Skinned culling uses root bone coordinates. Retain the
-                    // creator's animation envelope as well as the new shape.
-                    var root = renderer.rootBone ? renderer.rootBone : renderer.transform;
-                    var toRoot = root.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
-                    var fitted = new Bounds(toRoot.MultiplyPoint3x4(pose[0]), Vector3.zero);
-                    foreach (var vertex in pose) fitted.Encapsulate(toRoot.MultiplyPoint3x4(vertex));
-                    fitted.Expand(.00002f);
-                    if (breath != null) fitted = Grown(fitted, root, breath.TravelMm);
-                    bounds.Encapsulate(fitted);
-                    renderer.localBounds = bounds;
+                    var bounds = CordBounds(renderer, pose, placed, original.LocalBounds);
+                    renderer.localBounds = breath == null ? bounds
+                        : Grown(bounds, renderer.rootBone ? renderer.rootBone : renderer.transform, breath.TravelMm);
                 }
                 else
                 {
@@ -415,7 +380,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 version.measuredClearanceMm = clearance;
                 if (breath != null)
                 {
-                    version.breath = BakeBreath(breath, mesh, assetPath);
+                    version.breath = BakeBreath(breath, mesh, assetPath, placed);
                     WearBreath(version.breath);
                     if (breath.ShortfallMm > .1f)
                         version.advisories = version.advisories.Append(

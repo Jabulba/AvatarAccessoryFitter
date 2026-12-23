@@ -34,9 +34,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             meshes.Clear();
         }
 
-        void Build(float neckRadius, bool fur = false)
+        void Build(float neckRadius, bool fur = false) => (avatar, humanoid) = BuildAvatar(neckRadius, meshes, fur);
+
+        internal static (GameObject avatar, Avatar humanoid) BuildAvatar(float neckRadius, List<Object> meshes, bool fur = false)
         {
-            avatar = new GameObject("Avatar");
+            var avatar = new GameObject("Avatar");
             var bones = new Dictionary<string, Transform>();
             void Bone(string name, string parent, float x, float y)
             {
@@ -58,7 +60,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Bone(side + "LowerLeg", side + "UpperLeg", x * .09f, .5f);
                 Bone(side + "Foot", side + "LowerLeg", x * .09f, .08f);
             }
-            humanoid = AvatarBuilder.BuildHumanAvatar(avatar, new HumanDescription
+            var humanoid = AvatarBuilder.BuildHumanAvatar(avatar, new HumanDescription
             {
                 human = bones.Keys.Select(name => new HumanBone
                 {
@@ -93,6 +95,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var body = new GameObject("Body", typeof(MeshFilter), typeof(MeshRenderer));
             body.transform.SetParent(avatar.transform, false);
             body.GetComponent<MeshFilter>().sharedMesh = mesh;
+            return (avatar, humanoid);
         }
 
         // The built-in shapes extend one unit from their center.
