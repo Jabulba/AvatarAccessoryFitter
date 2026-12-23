@@ -101,7 +101,7 @@ Most necklaces never need the **Advanced** section. The [advanced guide](Documen
 
 Open an [issue](https://github.com/Jabulba/AvatarAccessoryFitter/issues) with a screenshot of the window and the Scene view, and name the avatar and necklace.
 
-Working on the tool itself? See [development notes](Documentation~/development.md) and the [glossary](GLOSSARY.md).
+Working on the tool itself? Start with [how to contribute](CONTRIBUTING.md).
 
 ## License
 

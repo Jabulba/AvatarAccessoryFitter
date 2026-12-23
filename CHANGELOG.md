@@ -1,5 +1,7 @@
 # Changelog
 
+What changed in each beta and release is on the [releases page](https://github.com/Jabulba/AvatarAccessoryFitter/releases).
+
 ## 0.1.0
 
 First release.

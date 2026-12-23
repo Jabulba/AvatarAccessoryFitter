@@ -33,16 +33,23 @@ To check that saved fits survive closing Unity, run the two `GankyilHistorySurvi
 
 Features go into `develop` through a pull request. For a release, `develop` goes into `main` with a merge commit, never a squash, so that the two do not drift apart. `main` is what people have installed.
 
-Write `Closes #12` in the pull request into `main`. GitHub ignores it in one into `develop`.
+Write `Closes #12` in the pull request into `develop`, once for each issue. The issue then shows by itself how far the fix has come: it gets the label `in develop` after the merge and `in beta` with the next beta, and is closed by the release.
 
 GitHub only checks that the package can be zipped and that the `.meta` files are complete (`python3 .github/release.py check`). The Unity tests need avatars that cannot be published, so run them for Windows, Android and iOS on your own computer before merging into `develop` and before a release, and write the results in the pull request.
 
 ## Publish a beta or a release
 
-`develop` holds the next version. After a release, raise `version` in `package.json` there and add a section with the same number to `CHANGELOG.md`. Leave beta numbers out.
+`develop` holds the next version. After a release, raise `version` in `package.json` there. Leave beta numbers out.
 
 - **Beta:** on GitHub, open **Actions → Release**, press **Run workflow** and choose **Beta**. This publishes `develop` as `1.2.3-beta.1`, then `-beta.2` and so on.
 - **Release:** merge `develop` into `main`, then run the same workflow with **Release**.
+
+The notes are written from the history:
+
+- **Beta:** every commit since the last version, with its details.
+- **Release:** the title of every pull request since the last release. To put an introduction above them, add a section with the version number to `CHANGELOG.md`. The first release has only that section.
+
+Changes to nothing but tests, workflows and documentation are left out.
 
 Leave **Use workflow from** on `main` for both. The workflow also refreshes the Creator Companion listing. If it fails halfway, run it again: it does not publish the same commit twice.
 
