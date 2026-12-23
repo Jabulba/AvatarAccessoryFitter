@@ -767,6 +767,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.ChooseNecklace(loop);
             window.ChooseAvatar(avatar);
             Assert.That(window.Step, Is.EqualTo(FitStep.Choose));
+            // By now the window shows how the necklace would look on the avatar.
+            Assert.That(window.Step, Is.EqualTo(FitStep.Choose));
+            Assert.That(loop.transform.position, Is.EqualTo(Neck));
             Assert.That(window.VisibleSceneClearance, Is.Null, "Nothing is fitted before the user asks for it.");
             window.StartFitting();
             Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));

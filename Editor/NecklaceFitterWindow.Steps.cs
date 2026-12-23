@@ -150,7 +150,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Gap(12);
             Question("Who wears it?");
             Gap(4);
-            var avatar = fitter.Necklace ? fitter.Avatar : preferredAvatar;
+            var avatar = ChosenAvatar;
             foreach (var choice in avatar && !avatarChoices.Contains(avatar) ? avatarChoices.Append(avatar) : avatarChoices)
                 if (choice && Tile(choice.name, null, choice == avatar, choice == suggested)) Pick(choice);
             Gap(2);
@@ -175,9 +175,11 @@ namespace Jabulba.AvatarAccessoryFitter
             void Pick(GameObject choice)
             {
                 ChooseAvatar(choice);
-                if (choice && avatarNote == null) ShowAvatar(fitter.Necklace ? fitter.Avatar : choice);
+                if (choice && avatarNote == null) ShowAvatar(ChosenAvatar);
             }
         }
+
+        GameObject ChosenAvatar => fitter.Necklace ? fitter.Avatar : preferredAvatar;
 
         GameObject shownAvatar;
 
@@ -312,7 +314,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             Gap(10);
             bool open = Bar(showAdvanced, "Advanced options");
-            if (open != showAdvanced) SceneView.RepaintAll();
+            if (open != showAdvanced) Refresh();
             // This is the last bar, so what it opens can be out of view. Unity limits this to the end of the window.
             if (open && !showAdvanced) scroll.y = float.MaxValue;
             showAdvanced = open;
@@ -338,7 +340,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool Section(ref bool open, string title)
         {
             bool now = Bar(open, title);
-            if (now != open) SceneView.RepaintAll();
+            if (now != open) Refresh();
             return open = now;
         }
     }

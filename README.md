@@ -24,7 +24,7 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 
 Drag the necklace and the avatar into the scene, select both and open **Tools → Avatar Accessory Fitter → Necklace**. The window leads you through four steps. Finished steps fold away, and you can click any of them to go back.
 
-1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. Then press **Fit It**. It doesn’t matter where the necklace was standing.
+1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. The Scene view shows the necklace on your avatar. Then press **Fit It**. It doesn’t matter where the necklace was standing.
 2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Looks Good** when you like it.
 3. **Apply** the fit. The necklace in your scene moves to your avatar and takes the new shape.
 4. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.

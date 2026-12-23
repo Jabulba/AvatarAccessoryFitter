@@ -25,6 +25,7 @@ namespace Jabulba.AvatarAccessoryFitter
             CordFitPreview wanted = null;
             if (showAutomaticFit && !showOriginal && !Playing && (PlaysBreath || FrontDragPreview != null || !ShowsBakedResult))
                 wanted = FrontDragPreview ?? displayedFit;
+            else if (shown == FitStep.Choose && !Playing) wanted = triedOn;
             var breath = wanted != null && playing?.Rest == wanted ? playing : null;
             // The copies belong to the scene that was open and can vanish with it.
             bool keep = wanted == solidFit && breath == solidBreath && (solid == null || solid.Alive);
