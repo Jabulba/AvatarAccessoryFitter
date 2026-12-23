@@ -353,9 +353,9 @@ namespace Jabulba.AvatarAccessoryFitter
                         EditorGUILayout.ObjectField($"Fit {++number} · {version.RequestedClearanceMm:0.###} mm", version.Mesh, typeof(Mesh), false);
                     using (new EditorGUI.DisabledScope(!version.Mesh))
                     {
-                        if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) ChooseSetup(version);
+                        if (GUILayout.Button(version.Mesh ? "Switch to fit" : "Missing mesh")) Later(() => ChooseSetup(version));
                         if (GUILayout.Button(new GUIContent("Refit", "Use this fit’s choices and the original shape.")))
-                            ChooseSetup(version, refit: true);
+                            Later(() => ChooseSetup(version, refit: true));
                     }
                 }
                 foreach (string failure in version.Failures)
@@ -363,7 +363,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (string advisory in version.Advisories)
                     EditorGUILayout.HelpBox(advisory, MessageType.Info);
             }
-            if (GUILayout.Button("Restore Original")) ChooseSetup(null);
+            if (GUILayout.Button("Restore Original")) Later(() => ChooseSetup(null));
             if (fitter.HistoryProblem != null)
                 EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
         }

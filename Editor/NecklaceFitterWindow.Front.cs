@@ -46,6 +46,26 @@ namespace Jabulba.AvatarAccessoryFitter
             CancelFrontDrag();
         }
 
+        float? gapDraft;
+
+        /// <summary>Show the necklace at this distance from the body while the slider moves.</summary>
+        public void DragCordClearance(float millimeters)
+        {
+            if (!float.IsFinite(millimeters)) return;
+            if (gapDraft == null) dragBaseline = fitter.PreviewAutomaticFit();
+            if (dragBaseline == null || gapDraft == millimeters) return;
+            gapDraft = millimeters;
+            FrontDragPreview = fitter.DragClearance(dragBaseline, millimeters);
+            Refresh();
+        }
+
+        public void EndCordClearanceDrag()
+        {
+            if (gapDraft is not float gap) return;
+            CancelFrontDrag();
+            CommitCordClearance(gap);
+        }
+
         void CommitFront(FrontHandle handle, float millimeters)
         {
             if (handle == FrontHandle.Drop) fitter.SetFrontDrop(millimeters);
@@ -57,6 +77,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void CancelFrontDrag()
         {
             draggingFront = null;
+            gapDraft = null;
             FrontDragPreview = dragBaseline = null;
             Refresh();
         }

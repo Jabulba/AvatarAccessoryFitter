@@ -28,6 +28,54 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void TheWindowAsksToAttachAnAppliedNecklaceUntilTheUserDoesItAnotherWay()
+        {
+            // This avatar has no humanoid rig.
+            var avatar = new GameObject("Avatar", typeof(Animator));
+            support.transform.SetParent(avatar.transform, true);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(Fitter.AttachmentAvatar, Is.EqualTo(avatar));
+            Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
+
+            window.AttachByHand();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(first);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Done), "The answer is saved with the necklace.");
+
+            Fitter.SetAttachesByHand(false);
+            window.Select(first);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
+            window.ChangeFit();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
+            Fitter.SetFrontDrop(4);
+            window.AcceptFit();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Apply), "The new shape still has to be applied.");
+        }
+
+        [Test]
+        public void MovingTheWholeAvatarDoesNotAskToApplyAgain()
+        {
+            var avatar = new GameObject("Avatar", typeof(Animator));
+            support.transform.SetParent(avatar.transform, true);
+            first.transform.SetParent(avatar.transform, true);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            window.AttachByHand();
+
+            avatar.transform.SetPositionAndRotation(new Vector3(1.3f, 0, .7f), Quaternion.Euler(0, 35, 0));
+            Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+            Fitter.SetFrontDrop(1);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Apply), "The user asked for another shape.");
+            Fitter.SetFrontDrop(0);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+            first.transform.position += Vector3.up * .05f;
+            Assert.That(window.Step, Is.EqualTo(FitStep.Apply), "The necklace no longer lies where it was applied.");
+        }
+
+        [Test]
         public void ABakedNecklaceIsOnlyCalledBakedWhileItStillFits()
         {
             Fitter.SetFrontDrop(4);
@@ -436,7 +484,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             Fitter.UseOnlySurfacePiece(0, 0);
             Fitter.AddFittingSurface(shirt);
-            for (int i = 1; i <= 3; i++) window.SetSurfacePieceIncluded(1, i, false);
+            for (int i = 1; i <= 3; i++) window.Workflow.SetSurfacePieceIncluded(1, i, false);
             Fitter.SetFrontDrop(6);
             Fitter.SetShoulderLift(CordLandmark.RightShoulder, .3f);
             Fitter.SetDrapeWidth(8);

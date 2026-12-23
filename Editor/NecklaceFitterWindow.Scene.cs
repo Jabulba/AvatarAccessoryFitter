@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -19,9 +20,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void UpdateSolidPreview()
         {
-            bool hide = showAutomaticFit && hideCovering && !Playing;
+            // Only while adjusting. The later steps show the necklace as it will really look.
+            bool hide = showAutomaticFit && hideCovering && !Playing && shown == FitStep.Adjust;
             CordFitPreview wanted = null;
-            if (showAutomaticFit && !showOriginal && !Playing && (PlaysBreath || !ShowsBakedResult))
+            if (showAutomaticFit && !showOriginal && !Playing && (PlaysBreath || FrontDragPreview != null || !ShowsBakedResult))
                 wanted = FrontDragPreview ?? displayedFit;
             var breath = wanted != null && playing?.Rest == wanted ? playing : null;
             // The copies belong to the scene that was open and can vanish with it.
@@ -85,7 +87,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (fit == null || showOriginal || PlaysBreath) return;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint && !Dragging) DrawProblems(fit);
-            if (!clipping) DrawGrips(fit);
+            if (!clipping && shown == FitStep.Adjust) DrawGrips(fit);
         }
 
         // Mark only what needs attention.
@@ -109,6 +111,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 Callout(point, finding.IsFailure ? "!  Cord folds here" : "Sharp bend");
             }
 
+            if (shown == FitStep.Adjust)
+                foreach (var (source, point) in inTheWay)
+                    if (source)
+                    {
+                        Handles.color = new Color(1, .84f, .54f);
+                        Callout(point, "Goes through " + source.name, .8f);
+                    }
+
             void Tint(System.Collections.Generic.IReadOnlyList<Vector3> vertices, System.Collections.Generic.IReadOnlyList<int> triangles,
                 System.Collections.Generic.IReadOnlyList<ClearanceReading> faces, ClearanceReading worst)
             {
@@ -120,9 +130,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 Callout(worst.OutsidePoint, $"!  {Math.Max(worst.ShortfallMm, .01):0.0#} mm too close");
             }
 
-            void Callout(Vector3 point, string text)
+            void Callout(Vector3 point, string text, float away = .35f)
             {
-                var label = point + (camera.up + camera.right) * (HandleUtility.GetHandleSize(point) * .35f);
+                var label = point + (camera.up + camera.right) * (HandleUtility.GetHandleSize(point) * away);
                 Handles.DrawAAPolyLine(2, point, label);
                 SceneLabel(label, text, Handles.color);
             }
@@ -130,21 +140,24 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawGrips(CordFitPreview fit)
         {
-            Grip("Height", fit.Front, Vector3.up, -LiveFrontValue(FrontHandle.Drop), draggingFront == FrontHandle.Drop,
+            Grip("Height", "Higher or lower", fit.Front, Vector3.up, -LiveFrontValue(FrontHandle.Drop), draggingFront == FrontHandle.Drop,
                 () => BeginFrontDrag(FrontHandle.Drop), mm => UpdateFrontDrag(-mm), EndFrontDrag);
             if (fit.WidthHandle is Vector3 side)
-                Grip("Width", side, fit.Right, LiveFrontValue(FrontHandle.Width), draggingFront == FrontHandle.Width,
+                Grip("Width", "Wider or narrower", side, fit.Right, LiveFrontValue(FrontHandle.Width), draggingFront == FrontHandle.Width,
                     () => BeginFrontDrag(FrontHandle.Width), UpdateFrontDrag, EndFrontDrag);
             foreach (var shoulder in new[] { CordLandmark.LeftShoulder, CordLandmark.RightShoulder })
-                Grip(ObjectNames.NicifyVariableName(shoulder.ToString()), fit.Path[fit.LandmarkSection(shoulder)], Vector3.up,
+                Grip(ObjectNames.NicifyVariableName(shoulder.ToString()), "Lift this shoulder", fit.Path[fit.LandmarkSection(shoulder)], Vector3.up,
                     fitter.ShoulderLiftMm(shoulder), draggingShoulder == shoulder,
                     () => BeginShoulderDrag(shoulder), UpdateShoulderDrag, EndShoulderDrag);
         }
 
+        // Dots that were dragged once explain themselves only when pointed at.
+        [SerializeField] List<string> knownGrips = new();
+
         Vector3 gripOrigin;
         int hoveredGrip;
 
-        void Grip(string label, Vector3 point, Vector3 axis, float valueMm, bool dragging, Action begin, Action<float> update, Action end)
+        void Grip(string label, string hint, Vector3 point, Vector3 axis, float valueMm, bool dragging, Action begin, Action<float> update, Action end)
         {
             int id = GUIUtility.GetControlID(label.GetHashCode(), FocusType.Passive);
             bool hot = GUIUtility.hotControl == id;
@@ -157,6 +170,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!hot && GUIUtility.hotControl == id)
             {
                 gripOrigin = point;
+                if (!knownGrips.Contains(hint)) knownGrips.Add(hint);
                 begin();
             }
             if (changed && dragging) update(Vector3.Dot(moved - gripOrigin, axis) * 1000);
@@ -170,10 +184,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 hoveredGrip = hover ? id : 0;
                 HandleUtility.Repaint();
             }
-            if (Event.current.type != EventType.Repaint || !hot && !hover) return;
-            Handles.DrawLine(point - axis * size * .3f, point + axis * size * .3f, 2);
+            if (Event.current.type != EventType.Repaint) return;
             var camera = SceneView.currentDrawingSceneView.camera.transform;
-            SceneLabel(point + (camera.up + camera.right) * (size * .12f), $"{label}  {valueMm:+0.#;-0.#;0} mm", Color.white);
+            var beside = point + (camera.up + camera.right) * (size * .12f);
+            if (hot || hover)
+            {
+                Handles.DrawLine(point - axis * size * .3f, point + axis * size * .3f, 2);
+                SceneLabel(beside, $"{(hot ? label : hint)}  {valueMm:+0.#;-0.#;0} mm", Color.white);
+            }
+            else if (!Dragging && GUIUtility.hotControl == 0 && !knownGrips.Contains(hint) && label != "Right Shoulder") SceneLabel(beside, hint, Color.white);
         }
 
         static void Dot(int id, Vector3 position, Quaternion rotation, float size, EventType type)

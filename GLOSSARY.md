@@ -86,7 +86,7 @@ The accessory as the creator had it just before the first fit, including any adj
 
 **Bake**
 
-Save the adjusted shape as a new **fit version** on the selected accessory while keeping its **original setup** available.
+Save the adjusted shape as a new **fit version** on the selected accessory while keeping its **original setup** available. The window calls this applying the fit.
 
 **Bake anyway**
 

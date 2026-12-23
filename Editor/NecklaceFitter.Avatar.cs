@@ -15,16 +15,19 @@ namespace Jabulba.AvatarAccessoryFitter
         public float Coverage { get; }
         /// <summary>The mesh goes around the body, so a necklace would rest on it.</summary>
         public bool Supports { get; }
+        /// <summary>The mesh is named like fur, hair or feathers.</summary>
+        public bool IsFur { get; }
 
         internal AvatarMesh(GameObject source, float coverage)
         {
             Source = source;
             Coverage = coverage;
-            Supports = coverage >= .75f && !Fur.IsMatch(source.name);
+            IsFur = Fur.IsMatch(source.name);
+            Supports = coverage >= .75f && !IsFur;
         }
 
         // Fur and hair move aside for a cord. They can still be chosen by hand.
-        static readonly Regex Fur = new("hair|fur|fluff|mane|tuft|whisker", RegexOptions.IgnoreCase);
+        static readonly Regex Fur = new("hair|fur|fluff|mane|tuft|whisker|feather|fthr", RegexOptions.IgnoreCase);
     }
 
     public sealed partial class NecklaceFitter
@@ -53,6 +56,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Record("Choose avatar");
             avatar = root;
             surfaceChoices.Clear();
+            leftAlone.Clear();
             var resting = meshes.Where(mesh => mesh.Supports).ToList();
             // An unusual body still needs something to rest on. Offer the best match.
             if (resting.Count == 0) resting.AddRange(meshes.Take(1));
@@ -63,8 +67,16 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void SetRestsOn(GameObject source, bool rests)
         {
-            if (rests) AddFittingSurface(source);
-            else if (surfaceChoices.FindIndex(choice => choice.Source == source) is var index and >= 0) RemoveFittingSurface(index);
+            if (rests)
+            {
+                AddFittingSurface(source);
+                leftAlone.Remove(source);
+            }
+            else if (surfaceChoices.FindIndex(choice => choice.Source == source) is var index and >= 0)
+            {
+                RemoveFittingSurface(index);
+                leftAlone.Add(source);
+            }
         }
 
         /// <summary>Visible meshes near the neck, the ones that go furthest around it first.</summary>
@@ -124,9 +136,15 @@ namespace Jabulba.AvatarAccessoryFitter
             return best;
         }
 
+        /// <summary>Avatars with a humanoid rig, and any other object that VRChat uploads as an avatar.</summary>
         internal static List<GameObject> AvatarsInScene() => FindObjectsByType<Animator>(FindObjectsSortMode.None)
             .Where(animator => AvatarNeck.Find(new[] { animator.gameObject })?.Avatar == animator)
-            .Select(animator => animator.gameObject).OrderBy(root => root.name).ToList();
+            .Select(animator => animator.gameObject)
+            .Concat(Descriptor == null ? Array.Empty<GameObject>() : FindObjectsByType(Descriptor, FindObjectsSortMode.None).Select(item => ((Component)item).gameObject))
+            .Distinct().OrderBy(root => root.name).ToList();
+
+        // The VRChat SDK is optional.
+        static readonly Type Descriptor = TypeCache.GetTypesDerivedFrom<MonoBehaviour>().FirstOrDefault(type => type.Name == "VRCAvatarDescriptor");
 
         /// <summary>The avatar this necklace most likely belongs to, or null when it is not clear.</summary>
         internal GameObject SuggestAvatar(GameObject preferred)

@@ -6,15 +6,17 @@ using UnityEngine.Rendering;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
+    // What the necklace lies over.
     public sealed partial class NecklaceFitterWindow
     {
         FittingSurfacePreview displayedSurface;
         IReadOnlyList<FittingSurfaceSelection> SurfaceChoices =>
             displayedSurface?.Selections ?? System.Array.Empty<FittingSurfaceSelection>();
-        readonly HashSet<GameObject> expandedSurfaces = new();
-        GameObject inspectedSurface;
-        int inspectedPiece;
         Vector3[] fittingSurfaceLines = {};
+        // The mesh under the mouse in this window is tinted in the Scene view.
+        GameObject pointedMesh, pointedNow;
+        Mesh pointedShape;
+        bool showFur;
 
         public void ReplaceFittingSurface(int index, GameObject replacement)
         {
@@ -22,136 +24,126 @@ namespace Jabulba.AvatarAccessoryFitter
             Refresh();
         }
 
-        public void SetSurfacePieceIncluded(int surfaceIndex, int pieceIndex, bool included)
+        void DrawInTheWay(GameObject clothing)
         {
-            fitter.SetSurfacePieceIncluded(surfaceIndex, pieceIndex, included);
+            if (!clothing) return;
+            using var box = new Box(Mood.Warning);
+            Tell($"The necklace goes through {Plain(clothing.name)}.", Mood.Warning, true);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Lay It Over")) LayOver(clothing, true);
+                if (GUILayout.Button("Leave It"))
+                {
+                    fitter.LeaveClothing(clothing);
+                    Refresh();
+                }
+            }
+            PointsAt(box.Rect, clothing);
+        }
+
+        void LayOver(GameObject clothing, bool over)
+        {
+            fitter.SetRestsOn(clothing, over);
             Refresh();
         }
 
-        public void AddSelectedFittingSurfaces()
+        void DrawLiesOver()
         {
-            foreach (var selected in Selection.gameObjects)
-                fitter.AddFittingSurface(selected);
-            Refresh();
-        }
-
-        void DrawFittingSurfaceControls()
-        {
-            EditorGUILayout.HelpBox(
-                "Pose the avatar in the Scene view or preview a clip in the Animation window. " +
-                "The fitting surface follows the current pose.", MessageType.Info);
-            if (GUILayout.Button("Add selected surface meshes")) AddSelectedFittingSurfaces();
-
-            if (SurfaceChoices.Count == 0)
-                EditorGUILayout.HelpBox("Select the fitting mesh in the Scene view or Hierarchy and add it.",
-                    MessageType.Warning);
+            using var box = new Box();
+            GUILayout.Label("The necklace lies over", EditorStyles.boldLabel);
+            var near = NearNeck.Where(mesh => mesh.Source).ToArray();
+            // Fur is rarely what a necklace should lie over, and there can be a lot of it.
+            bool Tucked(AvatarMesh mesh) => mesh.IsFur && !fitter.RestsOn(mesh.Source);
+            foreach (var source in near.Where(mesh => !Tucked(mesh)).Concat(showFur ? near.Where(Tucked) : Enumerable.Empty<AvatarMesh>())
+                .Select(mesh => mesh.Source).ToArray())
+            {
+                bool over = fitter.RestsOn(source);
+                if (EditorGUILayout.ToggleLeft(source.name, over) != over) LayOver(source, !over);
+                PointsAt(GUILayoutUtility.GetLastRect(), source);
+                for (int i = 0; i < SurfaceChoices.Count; i++)
+                    if (SurfaceChoices[i].Source == source) DrawSurfaceProblem(i);
+            }
+            // Clothing added by hand, or that is gone since the fit was saved.
             for (int i = 0; i < SurfaceChoices.Count; i++)
             {
-                var selection = SurfaceChoices[i];
-                EditorGUILayout.BeginHorizontal();
-                string label = selection.Hidden ? selection.Label + " (hidden)" : selection.Label;
-                var replacement = (GameObject)EditorGUILayout.ObjectField(label,
-                    selection.Source, typeof(GameObject), true);
-                if (replacement && replacement != selection.Source)
-                    ReplaceFittingSurface(i, replacement);
-                if (GUILayout.Button("Remove", GUILayout.ExpandWidth(false)))
+                var choice = SurfaceChoices[i];
+                if (choice.Source && near.Any(mesh => mesh.Source == choice.Source)) continue;
+                if (choice.Source)
                 {
-                    fitter.RemoveFittingSurface(i);
-                    Refresh();
+                    if (!EditorGUILayout.ToggleLeft(choice.Label, true)) LayOver(choice.Source, false);
+                    PointsAt(GUILayoutUtility.GetLastRect(), choice.Source);
                 }
-                EditorGUILayout.EndHorizontal();
-                if (selection.Problem != null)
-                    EditorGUILayout.HelpBox(selection.Problem, MessageType.Warning);
-                for (int j = 0; j < selection.Unresolved.Count; j++)
-                    DrawUnresolvedPiece(selection, i, j);
-                if (selection.Pieces.Count != 0) DrawSurfacePieces(selection, i);
+                DrawSurfaceProblem(i);
+            }
+            int fur = near.Count(Tucked);
+            if (fur > 0 && Link(showFur ? "Hide fur and hair" : $"Show fur and hair ({fur})")) showFur = !showFur;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("Add clothing", GUILayout.Width(100));
+                EditorGUI.BeginChangeCheck();
+                var added = (GameObject)EditorGUILayout.ObjectField(null, typeof(GameObject), true);
+                if (EditorGUI.EndChangeCheck() && added) LayOver(added, true);
             }
         }
 
-        void DrawUnresolvedPiece(FittingSurfaceSelection selection, int index, int issue)
+        void DrawSurfaceProblem(int index)
         {
-            EditorGUILayout.HelpBox(selection.Unresolved[issue] + " Repair or remove this choice before fitting.",
-                MessageType.Error);
-            using var row = new EditorGUILayout.HorizontalScope();
-            var available = Enumerable.Range(0, selection.Pieces.Count)
-                .Where(j => selection.Pieces[j].CanRepair).ToArray();
-            if (available.Length > 0)
+            var choice = SurfaceChoices[index];
+            if (choice.Problem == null && choice.Unresolved.Count == 0) return;
+            using var box = new Box(Mood.Problem);
+            if (choice.Problem != null)
             {
-                var labels = available.Select(j => $"Piece {j + 1}").Prepend("Repair with…").ToArray();
-                int selected = EditorGUILayout.Popup(0, labels);
-                if (selected > 0)
+                Tell($"{Plain(choice.Label)}: {choice.Problem}", Mood.Problem);
+                using var row = new EditorGUILayout.HorizontalScope();
+                var replacement = (GameObject)EditorGUILayout.ObjectField(choice.Source, typeof(GameObject), true);
+                if (replacement && replacement != choice.Source) ReplaceFittingSurface(index, replacement);
+                if (GUILayout.Button("Remove", GUILayout.Width(70)))
                 {
-                    fitter.RepairSurfacePiece(index, issue, available[selected - 1]);
-                    Refresh();
-                }
-            }
-            if (GUILayout.Button("Remove choice", GUILayout.ExpandWidth(false)))
-            {
-                fitter.RemoveUnresolvedSurfacePiece(index, issue);
-                Refresh();
-            }
-        }
-
-        void DrawSurfacePieces(FittingSurfaceSelection selection, int index)
-        {
-            int included = selection.Pieces.Count(piece => piece.Included);
-            bool open = EditorGUILayout.Foldout(expandedSurfaces.Contains(selection.Source),
-                $"Pieces included ({included}/{selection.Pieces.Count})", true);
-            if (!open)
-            {
-                if (expandedSurfaces.Remove(selection.Source) && inspectedSurface == selection.Source)
-                {
-                    inspectedSurface = null;
+                    fitter.RemoveFittingSurface(index);
                     Refresh();
                 }
                 return;
             }
-            expandedSurfaces.Add(selection.Source);
-            using (new EditorGUI.DisabledScope(selection.Unresolved.Count > 0))
-                if (GUILayout.Button("Include whole mesh"))
-                {
-                    fitter.IncludeWholeSurface(index);
-                    Refresh();
-                }
-            for (int j = 0; j < selection.Pieces.Count; j++)
+            Tell($"{Plain(choice.Label)} changed, and some parts that the necklace may go through are gone.", Mood.Problem);
+            if (GUILayout.Button("Forget Those Parts"))
             {
-                using var row = new EditorGUILayout.HorizontalScope();
-                var piece = selection.Pieces[j];
-                using var disabled = new EditorGUI.DisabledScope(!piece.Usable);
-                string label = $"Piece {j + 1}" + (piece.Usable ? "" : " (unusable)");
-                bool include = EditorGUILayout.ToggleLeft(label, piece.Included);
-                if (include != piece.Included) SetSurfacePieceIncluded(index, j, include);
-                using (new EditorGUI.DisabledScope(selection.Unresolved.Count > 0))
-                    if (GUILayout.Button("Only", GUILayout.Width(55)))
-                    {
-                        fitter.UseOnlySurfacePiece(index, j);
-                        Refresh();
-                    }
-                bool inspecting = inspectedSurface == selection.Source && inspectedPiece == j;
-                if (GUILayout.Toggle(inspecting, "Locate", "Button", GUILayout.Width(60)) != inspecting)
-                {
-                    inspectedSurface = inspecting ? null : selection.Source;
-                    inspectedPiece = j;
-                    Refresh();
-                }
+                for (int i = choice.Unresolved.Count - 1; i >= 0; i--) fitter.RemoveUnresolvedSurfacePiece(index, i);
+                Refresh();
             }
+        }
+
+        void PointsAt(Rect rect, GameObject mesh)
+        {
+            if (Event.current.type == EventType.Repaint && rect.Contains(Event.current.mousePosition)) pointedNow = mesh;
+        }
+
+        void PointAtMesh()
+        {
+            var e = Event.current;
+            if (e.type is EventType.MouseMove or EventType.MouseLeaveWindow) Repaint();
+            if (e.type != EventType.Repaint) return;
+            if (mouseOverWindow != this) pointedNow = null;
+            if (pointedNow != pointedMesh)
+            {
+                pointedMesh = pointedNow;
+                ShapePointed();
+                SceneView.RepaintAll();
+            }
+            pointedNow = null;
+        }
+
+        void ShapePointed()
+        {
+            DestroyImmediate(pointedShape);
+            if (!pointedMesh || !pointedMesh.TryGetComponent(out Renderer renderer) || NecklaceFitter.SharedMesh(renderer) is not Mesh mesh || !mesh) return;
+            pointedShape = new Mesh { hideFlags = HideFlags.HideAndDontSave, indexFormat = IndexFormat.UInt32 };
+            pointedShape.SetVertices(NecklaceFitter.WorldVertices(renderer));
+            pointedShape.SetTriangles(mesh.triangles, 0);
         }
 
         void DrawFittingSurface(FittingSurfacePreview preview)
         {
             var triangles = preview.Triangles;
-            if (inspectedSurface)
-                foreach (var selected in preview.Selections)
-                {
-                    if (selected.Source != inspectedSurface || inspectedPiece >= selected.Pieces.Count) continue;
-                    var piece = selected.Pieces[inspectedPiece];
-                    if (!piece.Usable) continue;
-                    var bounds = piece.Bounds;
-                    using var locating = new Handles.DrawingScope(Color.yellow, Matrix4x4.identity);
-                    Handles.DrawWireCube(bounds.center, bounds.size);
-                    Handles.Label(bounds.center, $"{selected.Label} · Piece {inspectedPiece + 1}" +
-                        (piece.Included ? "" : " (excluded)"));
-                }
             if (fittingSurfaceLines.Length != triangles.Count * 6)
                 fittingSurfaceLines = new Vector3[triangles.Count * 6];
             for (int i = 0; i < triangles.Count; i++)

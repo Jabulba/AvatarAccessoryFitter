@@ -62,8 +62,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var shirt = Surface("Shirt", Chest, Collar);
             var body = Surface("Skin", Skin);
             Surface("Unselected coat", .09f * Vector3.forward);
-            Selection.objects = new Object[] { shirt, body };
-            window.AddSelectedFittingSurfaces();
+            window.Workflow.AddFittingSurface(shirt);
+            window.Workflow.AddFittingSurface(body);
 
             var surface = Fitter.CaptureFittingSurface();
             Assert.That(surface.TryGetOutermostPoint(Neck, out var top), Is.True);
@@ -93,8 +93,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             if (hiddenBy == "Renderer disabled") renderer.enabled = false;
             if (hiddenBy == "Scene hidden") SceneVisibilityManager.instance.Hide(shirt, false);
 
-            Selection.activeGameObject = shirt;
-            window.AddSelectedFittingSurfaces();
+            window.Workflow.AddFittingSurface(shirt);
             var preview = Fitter.CaptureFittingSurface();
             Assert.That(preview.Selections.Single().Hidden, Is.True);
             Assert.That(preview.HasUsableSurface, Is.True);

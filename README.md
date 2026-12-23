@@ -1,6 +1,6 @@
 # Avatar Accessory Fitter
 
-Fit a necklace to your VRChat avatar in the Unity Editor. Choose the necklace and the avatar, and the tool shapes the cord around the neck, over the shoulders and down the chest. Adjust it if you like, then bake.
+Fit a necklace to your VRChat avatar in the Unity Editor. Choose the necklace and the avatar, and the tool shapes the cord around the neck, over the shoulders and down the chest. Adjust it if you like, then apply it.
 
 ![The same necklace before and after fitting](Documentation~/images/before-after.png)
 
@@ -9,7 +9,7 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 ## What you need
 
 - **Unity 6** (6000.0) with the VRChat Avatars SDK for Unity 6.
-- **An avatar with a humanoid rig.**
+- **An avatar.** A humanoid rig gives the best result.
 - **A necklace with a cord that is a tube**: one closed loop, or two ends that meet at a clasp or pendant. If the pendant swings, keep it as a separate object, not merged into the cord.
 
 ## Install
@@ -22,59 +22,63 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 
 ![The Necklace Fitter window next to a fitted necklace](Documentation~/images/window.png)
 
-1. **Drag the necklace and the avatar into the scene**, then open **Tools → Avatar Accessory Fitter → Necklace**.
-2. **Choose both in the window.** Drag them in from the Hierarchy. If the necklace is already inside the avatar, the avatar is found for you. The fitted necklace appears right away, and it doesn’t matter where the original was standing.
-3. **Adjust it if you want to.** Use the sliders, or drag the round dots in the Scene view. Undo works for every change.
-4. **Press Bake.** The necklace in your scene is now the fitted one.
+Drag the necklace and the avatar into the scene, select both and open **Tools → Avatar Accessory Fitter → Necklace**. The window leads you through four steps. Finished steps fold away, and you can click any of them to go back.
 
-### Attach it to the avatar
+1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. Then press **Fit It**. It doesn’t matter where the necklace was standing.
+2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Looks Good** when you like it.
+3. **Apply** the fit. The necklace in your scene takes the new shape.
+4. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
 
-After baking, the window offers two ways to make the necklace follow a bone, with the upper chest or chest suggested:
+The window says **Your necklace is ready** when nothing is left to do. Save the scene and upload as usual.
 
-- **VRCFury Armature Link** keeps the necklace in the avatar’s root and joins it to the bone when you upload. This appears if VRCFury is installed.
-- **Move Under Bone** puts the necklace inside the bone right away.
+### Adjust the fit
 
-A necklace that is only placed inside the avatar does not follow the body. When the avatar moves, even into its standing pose, the necklace stays behind and can end up inside the chest.
-
-You can also attach it your own way, before or after fitting. The necklace is never moved unless you press one of these buttons.
-
-### Adjustments
-
-| Slider | What it does |
+| Control | What it does |
 | --- | --- |
 | **Height** | Moves the front higher or lower on the chest. |
 | **Width** | Spreads the front of the cord to the sides. |
+| **Distance from body** | Sets the space between the necklace and the body. |
 | **Sideways** | Moves the front to the avatar’s left or right. |
 | **Left Shoulder**, **Right Shoulder** | Lifts or lowers the cord on that shoulder. |
-| **Gap to body** | Sets the space between the necklace and the body. |
 
-**Fitted** and **Original** switch between the new shape and the one you started with. After a bake, **Original** becomes **Last Baked** and shows the necklace you baked. **↺** resets one slider and **Reset All** resets them all.
+The last two rows are under **More**. The round arrow next to a changed value puts that one back, and **Start over** puts every control back. **Show the original** lets you compare with the necklace you started with, or with the applied one if there is one.
+
+### Clothes
+
+The window tells you when the necklace goes through a piece of clothing. Press **Lay It Over** to put the necklace on top of it, or **Leave It** if you like it that way. You can change your mind under **The necklace lies over**. Point at a name there to see in the Scene view what it is.
+
+### Fur and hair
+
+Small tufts and separate fur meshes never push the cord away. A big mane that is part of the body can, and then the necklace goes around it. To let it clip instead:
+
+1. Open **More** and press **Let Fur Clip Through**. The button is only there if your avatar has loose fur near the necklace.
+2. Click the fur in the Scene view. What you can click is blue, and what you chose turns orange. Similar tufts are chosen together. Hold **Shift** to choose just one, or click again to undo.
+3. Press **Done**.
+
+![A mane being chosen, and the necklace resting under it](Documentation~/images/fur.png)
+
+**Hide fur and hair near the neck** keeps the necklace in sight while you adjust it. It only affects the view during this step. Your avatar does not change.
 
 ### Breathing
 
 If your avatar has a breathing animation, the necklace can rise and fall with the chest. This needs [VRCFury](https://vrcfury.com).
 
-The tool looks for the animation and shows it under **Breathing**. Press **Play** to watch it in the Scene view, then bake as usual. To use another animation, drag it into the field or press the arrow to pick from the ones found. Clear the field to keep the necklace still.
+The tool looks for the animation and shows it under **Breathing** in the **Adjust** step. Press **Play** to watch it in the Scene view. If it is the wrong one, open the menu to pick another, choose **Use another animation…** to drag one in, or choose **Don’t breathe**.
 
 The necklace follows the same blend shapes as the body, so it stays in step however the breathing is switched on or mixed. Breathing that moves bones instead of blend shapes is not supported yet. The necklace still follows the bone it is attached to.
 
-### Fur, hair and clothes
+### Attach it to the avatar
 
-Small tufts and separate fur meshes never push the cord away. A big mane that is part of the body can, and then the necklace goes around it. To let it clip instead:
+A necklace beside the avatar is not uploaded with it, and one that only sits inside the avatar stays in place when the body moves. The last step takes care of both. Choose what the necklace should follow:
 
-1. Press **Let Fur Clip Through**.
-2. Click the fur in the Scene view. Similar tufts are chosen together. Hold **Shift** to choose just one, or click again to undo.
-3. Press **Done**.
+- **Chest** suits necklaces that hang down.
+- **Neck** suits collars and chokers. It is suggested when the necklace sits that high.
 
-![A mane being chosen, and the necklace resting under it](Documentation~/images/fur.png)
-
-**Hide fur and hair near the neck** keeps the necklace in sight while you adjust it. It only affects the view while the window is open.
-
-To lay the necklace over a shirt or jacket, open **Rests on** and tick that piece of clothing.
+If [VRCFury](https://vrcfury.com) is in your project, the necklace gets an Armature Link and joins the bone when you upload. Otherwise it moves into the bone right away. **Other ways** lets you pick another bone or move the necklace into the bone even with VRCFury. If you prefer to do it yourself, press **I’ll Attach It Myself** there and the window stops reminding you.
 
 ## Change a fit later
 
-Select the necklace and open the window again. **Adjust This Fit** continues from your saved settings. **Restore Original** brings back the necklace as it was before the first fit.
+Open the window again. It comes back with your last necklace. After restarting Unity, select the necklace first. **Change the Fit** continues from your saved settings. **Restore Original** brings back the necklace as it was before the first fit.
 
 Fits are saved in `Assets/AvatarAccessoryFitter`. Keep that folder in your project.
 
@@ -86,16 +90,16 @@ Fit each version of the necklace on its own avatar. Each one keeps its own setti
 
 | You see | Try this |
 | --- | --- |
-| **“The cord goes … mm into the body”** or **“… is … mm from the body”** | Press **Show** to look at the spot, then **Lift Left Shoulder**, **Lift Right Shoulder** or **Reset Adjustments** if offered. **Bake Anyway** keeps the fit as it is. |
+| **“The cord goes … mm into the body”** or **“… is … mm from the body”** | Press **Show** to look at the spot, then **Lift Left Shoulder**, **Lift Right Shoulder** or **Reset Adjustments** if offered. **Apply Anyway** in the next step keeps the fit as it is. |
+| **“The necklace goes through …”** | Press **Lay It Over** to put it on top of that clothing, or **Leave It**. |
 | **“The cord bends sharply”** | This is only a hint. Press **Show** and check that you like how it looks. |
 | **“This necklace needs a hand”** | The tool could not tell the cord, clasp and pendant apart, or lost the cord’s path. Choose each piece’s role, or see [Trace the cord yourself](Documentation~/advanced.md#trace-the-cord-yourself). |
-| **“Which avatar is this necklace for?”** | Choose your avatar from the list, or drag it into **Avatar**. |
-| **“This animation does not change the shape of the body under the necklace”** | The animation moves bones or another mesh. Choose another animation, or clear **Breathing**. |
+| **“This animation does not change the shape of the body under the necklace”** | The animation moves bones or another mesh. Choose another animation, or **Don’t breathe**. |
 | **“add a VRCFury Blendshape Link”** | The link is missing, or this version of VRCFury could not be set up automatically. Add the component to the necklace and fill it in as the message says. |
-| **“Not attached to … yet”** | The necklace sits in the right place but does not follow the body, so it ends up inside the chest once the avatar moves. Press one of the two buttons below the message, or attach it your own way. |
-| **“Save Scene and Bake”** | The scene has not been saved yet. This button does both. |
+| **“One step left”** | The necklace is not attached to your avatar yet. Choose **Chest** or **Neck** and press the green button. |
+| **“Save the Scene and Apply”** | The scene has not been saved yet. This button does both. |
 
-Most necklaces never need the **Advanced** section. The [advanced guide](Documentation~/advanced.md) explains what is in it.
+Most necklaces never need the **Advanced options**. The [advanced guide](Documentation~/advanced.md) explains what is in it.
 
 ## Report a problem
 

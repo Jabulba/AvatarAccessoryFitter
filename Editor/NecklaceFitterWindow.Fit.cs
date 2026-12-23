@@ -67,6 +67,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             displayedFit = visible && placement == Placement.None ? fitter.PreviewEditedFit() : null;
             showAutomaticFit = displayedFit != null;
+            if (showAutomaticFit && step == FitStep.Choose) step = FitStep.Adjust;
             if (!showAutomaticFit)
             {
                 CancelFrontDrag();

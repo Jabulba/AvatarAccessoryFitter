@@ -1,20 +1,18 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
-    // The everyday path: choose a necklace and an avatar, adjust, bake.
-    // Anything the tool normally works out by itself is under Advanced.
+    // Keeping the fit up to date, and the controls that adjust it.
     public sealed partial class NecklaceFitterWindow
     {
         [SerializeField] GameObject preferredAvatar;
-        [SerializeField] bool showAdvanced, showRestingOn;
-        [SerializeField] bool showPieces, showPath, showSurfaces, showChecks, showSaved;
+        [SerializeField] bool showAdvanced, showMore, avatarCleared;
+        [SerializeField] bool showPieces, showPath, showChecks, showSaved;
         GameObject suggestedFor;
-        [System.NonSerialized] string pickNote;
+        [System.NonSerialized] string pickNote, avatarNote;
         IReadOnlyList<GameObject> avatarChoices = System.Array.Empty<GameObject>();
         List<AvatarMesh> nearNeck;
         GameObject nearNeckOf;
@@ -22,6 +20,12 @@ namespace Jabulba.AvatarAccessoryFitter
         BakeReview status;
         bool needsSceneSave;
         CordFitPreview bakedFit;
+        Mesh bakedMesh;
+        Hash128 bakedChoices;
+        (int Count, (int Index, Vector3 Place)[] Near)[] bakedBody;
+        Hash128 bakedSurface, comparedSurface;
+        Matrix4x4 bakedPlace, bakedNecklace;
+        bool sameBody, nothingNew;
         bool expectBaked;
         bool stale = true;
         double syncedAt;
@@ -35,8 +39,10 @@ namespace Jabulba.AvatarAccessoryFitter
         bool NeedsHelp => fitter.Necklace && PathProblem != null;
         bool AlreadyFitted => fitter.BakedVersion != null && !fitter.HasFittingSurface;
         // The body or the necklace can have changed since the bake, so compare with what the necklace wears too.
-        bool ShowsBakedResult => wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion != null &&
-            fitter.WearsBreathing && SameShape(displayedFit, bakedFit);
+        // Moving the necklace to another parent rounds its place, and fitting again from there can end up to half a millimeter away.
+        // As long as the user decided nothing new and the necklace and the body stayed as they were, that is still the baked fit.
+        bool ShowsBakedResult => wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion is FitVersion worn &&
+            worn.Mesh == bakedMesh && fitter.WearsBreathing && (nothingNew || SameShape(displayedFit, bakedFit));
         bool wearsFit;
 
         /// <summary>The necklace in the scene is the fit this window shows.</summary>
@@ -62,6 +68,48 @@ namespace Jabulba.AvatarAccessoryFitter
                 !a.Vertices.Where((vertex, i) => (vertex - b.Vertices[i]).sqrMagnitude > 1e-8f).Any();
         }
 
+        Matrix4x4 AvatarPlace => fitter.AttachmentAvatar is GameObject root && root ? root.transform.localToWorldMatrix : Matrix4x4.identity;
+
+        IEnumerable<Vector3[]> BodyPoints() => displayedSurface.Selections
+            .Select(choice => choice.Source ? choice.Source.GetComponent<Renderer>() : null)
+            .Select(renderer => renderer ? NecklaceFitter.WorldVertices(renderer) : System.Array.Empty<Vector3>());
+
+        void RememberBody()
+        {
+            bakedSurface = comparedSurface = displayedSurface.Signature;
+            bakedPlace = AvatarPlace;
+            bakedNecklace = fitter.Necklace.transform.localToWorldMatrix;
+            sameBody = true;
+            var near = new Bounds(displayedFit.Front, Vector3.zero);
+            foreach (var vertex in displayedFit.Vertices) near.Encapsulate(vertex);
+            near.Expand(near.size.magnitude * .25f);
+            bakedBody = BodyPoints().Select(points => (points.Length, Enumerable.Range(0, points.Length)
+                .Where(i => near.Contains(points[i])).Select(i => (i, points[i])).ToArray())).ToArray();
+        }
+
+        static bool Near(Vector3 a, Vector3 b) => (a - b).sqrMagnitude <= 1e-8f;
+
+        // The necklace may move only together with the avatar.
+        bool SamePlace()
+        {
+            var avatar = AvatarPlace * bakedPlace.inverse;
+            var necklace = fitter.Necklace.transform.localToWorldMatrix * bakedNecklace.inverse;
+            return bakedFit.Path.All(point => Near(avatar.MultiplyPoint3x4(point), necklace.MultiplyPoint3x4(point)));
+        }
+
+        // The whole avatar may move. Its body may not change shape near the necklace.
+        bool SameBody()
+        {
+            var surface = displayedSurface.Signature;
+            if (surface == bakedSurface) return true;
+            if (surface == comparedSurface) return sameBody;
+            comparedSurface = surface;
+            var move = AvatarPlace * bakedPlace.inverse;
+            var body = BodyPoints().ToArray();
+            return sameBody = body.Length == bakedBody.Length && body.Zip(bakedBody, (now, was) => now.Length == was.Count &&
+                was.Near.All(point => Near(move.MultiplyPoint3x4(point.Place), now[point.Index]))).All(same => same);
+        }
+
         /// <summary>Choose the necklace to fit. An avatar given by mistake becomes the avatar.</summary>
         public void ChooseNecklace(GameObject chosen)
         {
@@ -71,21 +119,29 @@ namespace Jabulba.AvatarAccessoryFitter
                 pickNote = "That is the prefab in your Project window. Drag it into the scene, then choose the copy in the Hierarchy.";
                 return;
             }
-            if (chosen && AvatarNeck.Find(new[] { chosen })?.Avatar.gameObject == chosen)
+            var avatar = chosen ? AvatarOf(chosen) : null;
+            if (IsBody(chosen, avatar))
             {
-                pickNote = "That is the avatar. Choose the necklace here.";
-                ChooseAvatar(chosen);
+                pickNote = chosen == avatar ? "That is the avatar. Choose the necklace here." : "That is a part of the avatar. Choose the necklace here.";
+                ChooseAvatar(avatar);
                 return;
             }
-            Select(chosen);
+            if (chosen && !NecklaceFitter.RenderersOf(chosen).Any())
+            {
+                pickNote = $"There is no necklace in “{chosen.name}”. Choose the object that holds the cord and the pendant.";
+                return;
+            }
+            Select(chosen ? WholeNecklace(chosen, avatar) : null);
         }
 
         /// <summary>Choose the avatar. Any object on it works.</summary>
         public void ChooseAvatar(GameObject chosen)
         {
+            avatarNote = null;
+            avatarCleared = !chosen;
             if (chosen && (EditorUtility.IsPersistent(chosen) || !chosen.scene.IsValid()))
             {
-                pickNote = "Choose the avatar in the Hierarchy, not in the Project window.";
+                avatarNote = "That is the prefab in your Project window. Choose the avatar in the Hierarchy.";
                 return;
             }
             preferredAvatar = chosen;
@@ -99,17 +155,20 @@ namespace Jabulba.AvatarAccessoryFitter
         public void ContinueSetup()
         {
             if (!fitter.Necklace || AwaitingDecision || AlreadyFitted) return;
-            if (suggestedFor != fitter.Necklace)
-            {
-                suggestedFor = fitter.Necklace;
-                if (!fitter.HasFittingSurface)
-                    fitter.SelectAvatar(fitter.SuggestAvatar(preferredAvatar));
-            }
+            SuggestWearer();
             if (!fitter.HasFittingSurface) return;
             if (fitter.PathProblem == null && !fitter.PathConfirmed) fitter.ConfirmPath();
             if (showAutomaticFit || fitter.AutomaticFitProblem != null) return;
             displayedFit = fitter.PreviewEditedFit();
             showAutomaticFit = displayedFit != null;
+            if (showAutomaticFit && step == FitStep.Choose) step = FitStep.Adjust;
+        }
+
+        void SuggestWearer()
+        {
+            if (!fitter.Necklace || AlreadyFitted || suggestedFor == fitter.Necklace) return;
+            suggestedFor = fitter.Necklace;
+            if (!fitter.HasFittingSurface) fitter.SelectAvatar(fitter.SuggestAvatar(preferredAvatar));
         }
 
         // Checking the fit takes up to a tenth of a second and fitting to a new pose far longer. Both stutter the Scene view.
@@ -119,8 +178,15 @@ namespace Jabulba.AvatarAccessoryFitter
             if (Playing) return;
             stale = false;
             syncedAt = EditorApplication.timeSinceStartup;
-            if (draggingFront != null) return;
-            ContinueSetup();
+            if (draggingFront != null || gapDraft != null) return;
+            if (step == FitStep.Choose)
+            {
+                SuggestWearer();
+                showAutomaticFit = false;
+                avatarChoices = NecklaceFitter.AvatarsInScene();
+                suggested = fitter.Necklace ? fitter.SuggestAvatar(null) : avatarChoices.Count == 1 ? avatarChoices[0] : null;
+            }
+            else ContinueSetup();
             pathProblem = fitter.PathProblem;
             displayedSurface = fitter.CaptureFittingSurface();
             if (!displayedSurface.HasUsableSurface || fitter.AutomaticFitProblem != null || placement != Placement.None)
@@ -129,16 +195,21 @@ namespace Jabulba.AvatarAccessoryFitter
             if (expectBaked && displayedFit != null)
             {
                 bakedFit = displayedFit;
+                bakedMesh = fitter.BakedVersion?.Mesh;
+                bakedChoices = fitter.Choices;
+                RememberBody();
                 expectBaked = false;
             }
+            nothingNew = displayedFit != null && bakedFit != null && fitter.Choices == bakedChoices && SamePlace() && SameBody();
             wearsFit = displayedFit != null && fitter.BakedVersion != null && fitter.Wears(displayedFit);
             if (displayedFit == null)
             {
                 status = null;
-                if (fitter.Necklace && !fitter.HasFittingSurface) avatarChoices = NecklaceFitter.AvatarsInScene();
+                inTheWay = System.Array.Empty<(GameObject, Vector3)>();
             }
             else if (!Dragging)
             {
+                inTheWay = fitter.ClothingInTheWay(displayedFit, NearNeck);
                 status = fitter.ReviewBake();
                 needsSceneSave = status.HardStop != null && fitter.NeedsSceneSave;
             }
@@ -151,14 +222,23 @@ namespace Jabulba.AvatarAccessoryFitter
                 reachMm = Mathf.Clamp(Mathf.Ceil(span * .045f) * 10, 20, 500);
             }
             if (displayedFit != null) fitter.RememberScene();
+            ReadAttachment();
+            shown = FindStep();
         }
 
         void OnInspectorUpdate()
         {
             if (Playing || !fitter || !fitter.Necklace || Dragging || EditorApplication.timeSinceStartup - syncedAt < .5) return;
-            if (!stale && displayedFit != null && !fitter.SceneChanged())
+            if (!stale && (shown == FitStep.Choose || displayedFit == null && AlreadyFitted || displayedFit != null && !fitter.SceneChanged()))
             {
                 syncedAt = EditorApplication.timeSinceStartup;
+                // Filling in a link by hand does not count as a change of the hierarchy.
+                if (shown != FitStep.Attach && shown != FitStep.Done) return;
+                var link = attachment;
+                ReadAttachment();
+                if (Equals(link, attachment)) return;
+                shown = FindStep();
+                Repaint();
                 return;
             }
             var fit = displayedFit;
@@ -206,56 +286,10 @@ namespace Jabulba.AvatarAccessoryFitter
             using (new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(8, 8, 8, 8) }))
                 DrawSteps();
             EditorGUILayout.EndScrollView();
-            DrawFooter();
+            PointAtMesh();
 
             // A slider lets go of the mouse only after its own event.
             if (panelDrag && GUIUtility.hotControl == 0) EndPanelDrag();
-        }
-
-        void DrawSteps()
-        {
-            DrawSetup();
-            if (!fitter.Necklace) return;
-            if (NeedsHelp) DrawHelp();
-            else if (AlreadyFitted) DrawAlreadyFitted();
-            else if (displayedFit != null) DrawAdjustments();
-            else if (fitter.HasFittingSurface && placement == Placement.None)
-            {
-                EditorGUILayout.HelpBox("The necklace cannot rest on the chosen meshes. " +
-                    string.Join(" ", SurfaceChoices.Where(choice => choice.Problem != null)
-                        .Select(choice => choice.Label + ": " + choice.Problem)), MessageType.Warning);
-            }
-            DrawAdvanced();
-        }
-
-        void DrawSetup()
-        {
-            EditorGUI.BeginChangeCheck();
-            var necklace = (GameObject)EditorGUILayout.ObjectField("Necklace", fitter.Necklace, typeof(GameObject), true);
-            if (EditorGUI.EndChangeCheck()) ChooseNecklace(necklace);
-
-            if (!AlreadyFitted)
-            {
-                var avatar = fitter.Necklace ? fitter.Avatar : preferredAvatar;
-                EditorGUI.BeginChangeCheck();
-                avatar = (GameObject)EditorGUILayout.ObjectField("Avatar", avatar, typeof(GameObject), true);
-                if (EditorGUI.EndChangeCheck()) ChooseAvatar(avatar);
-            }
-
-            if (pickNote != null) EditorGUILayout.HelpBox(pickNote, MessageType.Info);
-            else if (!fitter.Necklace)
-                EditorGUILayout.HelpBox("Drag your necklace and your avatar here from the Hierarchy.", MessageType.Info);
-            if (!fitter.Necklace || NeedsHelp || AlreadyFitted) return;
-
-            if (!fitter.HasFittingSurface)
-            {
-                EditorGUILayout.HelpBox(avatarChoices.Count == 0 ? "Drag your avatar here from the Hierarchy."
-                    : "Which avatar is this necklace for?", MessageType.Info);
-                foreach (var choice in avatarChoices)
-                    if (choice && GUILayout.Button(choice.name)) ChooseAvatar(choice);
-                return;
-            }
-            DrawRestingOn();
         }
 
         List<AvatarMesh> NearNeck
@@ -272,132 +306,103 @@ namespace Jabulba.AvatarAccessoryFitter
         // Meshes around the neck that the necklace does not rest on can hide it from view.
         IEnumerable<GameObject> Covering() => NearNeck.Select(mesh => mesh.Source).Where(source => source && !fitter.RestsOn(source));
 
-        void DrawRestingOn()
-        {
-            if (!fitter.Avatar) return;
-            string names = string.Join(", ", SurfaceChoices.Select(choice => choice.Label));
-            showRestingOn = EditorGUILayout.Foldout(showRestingOn, "Rests on: " + names, true);
-            if (!showRestingOn) return;
-            using var indent = new EditorGUI.IndentLevelScope();
-            foreach (var mesh in NearNeck)
-            {
-                if (!mesh.Source) continue;
-                bool rests = fitter.RestsOn(mesh.Source);
-                if (EditorGUILayout.ToggleLeft(mesh.Source.name, rests) == rests) continue;
-                fitter.SetRestsOn(mesh.Source, !rests);
-                Refresh();
-            }
-            EditorGUILayout.LabelField("Tick clothing the necklace should lie over. The cord may pass through anything left out, such as fur.",
-                EditorStyles.wordWrappedMiniLabel);
-        }
-
-        void DrawHelp()
-        {
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("This necklace needs a hand", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox(PathProblem, MessageType.Warning);
-            DrawPieceControls();
-            // The path can only be judged once every piece has a role.
-            if (fitter.CordRenderer && fitter.Pieces.All(piece => piece.Problem == null)) DrawPathControls();
-        }
-
-        void DrawAlreadyFitted()
-        {
-            EditorGUILayout.Space();
-            EditorGUILayout.HelpBox("This necklace is already fitted.", MessageType.Info);
-            if (GUILayout.Button("Adjust This Fit", GUILayout.Height(26))) ChooseSetup(fitter.BakedVersion);
-            if (GUILayout.Button("Restore Original")) ChooseSetup(null);
-            if (fitter.HistoryProblem != null) EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
-            DrawBreathLink();
-            DrawAttachment();
-        }
-
-        void DrawAdvanced()
-        {
-            EditorGUILayout.Space();
-            showAdvanced = EditorGUILayout.Foldout(showAdvanced, "Advanced", true, EditorStyles.foldoutHeader);
-            if (!showAdvanced) return;
-            using var inset = new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(12, 0, 0, 0) });
-            if (!NeedsHelp)
-            {
-                if (Section(ref showPieces, "Necklace pieces")) DrawPieceControls();
-                if (fitter.CordRenderer && Section(ref showPath, "Cord path")) DrawPathControls();
-            }
-            if (Section(ref showSurfaces, "Fitting surfaces")) DrawFittingSurfaceControls();
-            if (displayedFit != null && Section(ref showChecks, "Measurements")) DrawChecks();
-            if (fitter.FitVersions.Count > 0 && Section(ref showSaved, $"Saved fits ({fitter.FitVersions.Count})")) DrawHistoryControls();
-        }
-
-        bool Section(ref bool open, string title)
-        {
-            bool shown = EditorGUILayout.Foldout(open, title, true);
-            if (shown != open) SceneView.RepaintAll();
-            return open = shown;
-        }
-
         // Adjustments ------------------------------------------------------
+
+        IReadOnlyList<(GameObject Source, Vector3 Point)> inTheWay = System.Array.Empty<(GameObject, Vector3)>();
 
         enum Edit { None, Drag, Commit }
         bool panelDrag;
-        float? gapDraft;
 
-        void DrawAdjustments()
+        void DrawAdjust()
         {
-            EditorGUILayout.Space();
-            using (new EditorGUILayout.HorizontalScope())
+            using var inset = new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(4, 4, 0, 10) });
+            if (displayedFit == null)
             {
-                EditorGUILayout.LabelField("Adjust", EditorStyles.boldLabel, GUILayout.MinWidth(40));
-                using (new EditorGUI.DisabledScope(!fitter.HasAdjustments))
-                    if (GUILayout.Button("Reset All", GUILayout.Width(70)))
-                    {
-                        fitter.ResetAdjustments();
-                        Refresh();
-                    }
-            }
-            int shown = GUILayout.Toolbar(showOriginal ? 1 : 0, new[] { "Fitted", fitter.BakedVersion != null ? "Last Baked" : "Original" });
-            if (shown == 1 != showOriginal)
-            {
-                showOriginal = shown == 1;
-                Refresh();
-            }
-            if (ClippedParts > 0 || Covering().Any())
-            {
-                bool hide = EditorGUILayout.ToggleLeft(new GUIContent("Hide fur and hair near the neck",
-                    "Only while this window is open. Your avatar does not change."), hideCovering);
-                if (hide != hideCovering)
+                if (placement != Placement.None) Notice("Finish marking the cord under Advanced options, Cord path.", Mood.Warning);
+                else
                 {
-                    hideCovering = hide;
-                    Refresh();
+                    Notice("The necklace cannot rest on what is ticked here. " + (fitter.AutomaticFitProblem ?? ""), Mood.Problem);
+                    DrawLiesOver();
                 }
+                return;
             }
-            DrawClipping();
-            if (!clipping) EditorGUILayout.LabelField("Use the sliders, or drag the dots in the Scene view.", EditorStyles.wordWrappedMiniLabel);
+            if (clipping)
+            {
+                DrawChoosingFur();
+                return;
+            }
+            Question("Does it look right?");
+            Whisper("Drag the dots on the necklace, or use the controls here.");
+            Gap();
+            if (status?.HardStop != null && !needsSceneSave) Notice(status.HardStop, Mood.Problem);
+            else if (status?.FailedChecks.Count > 0) DrawIssue(status.FailedChecks[0]);
+            else if (status?.Advisories.Count > 0 && displayedFit.PathFindings.Count > 0)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    Whisper("The cord bends sharply in " + (status.Advisories.Count == 1 ? "one place." : "a few places."));
+                    if (GUILayout.Button("Show", GUILayout.Width(50))) Locate(displayedFit.PathFindings[0].Section);
+                }
+            if (inTheWay.Count > 0) DrawInTheWay(inTheWay[0].Source);
+            DrawLiesOver();
 
             // Raising reads better than a negative drop.
             FrontRow(FrontHandle.Drop, "Height", "Higher or lower on the chest.", -1);
             FrontRow(FrontHandle.Width, "Width", "How far the front of the cord spreads to the sides.", 1);
-            FrontRow(FrontHandle.Horizontal, "Sideways", "Move the front to the avatar's left or right.", 1);
-            ShoulderRow(CordLandmark.LeftShoulder);
-            ShoulderRow(CordLandmark.RightShoulder);
-
             float gap = gapDraft ?? fitter.RequestedClearanceMm;
-            switch (Row("Gap to body", "Space kept between the necklace and the body.", ref gap, 0, 10, .5f, NecklaceFitter.DefaultClearanceMm))
+            switch (Row("Distance from body", "Space kept between the necklace and the body.", ref gap, 0, 10, NecklaceFitter.DefaultClearanceMm))
             {
                 case Edit.Drag:
-                    gapDraft = gap;
                     panelDrag = true;
+                    DragCordClearance(gap);
                     break;
                 case Edit.Commit:
                     CommitCordClearance(gap);
                     break;
             }
+            Gap();
+            showMore = Bar(showMore, "More: sideways, shoulders, fur");
+            if (showMore)
+                using (Inset())
+                {
+                    FrontRow(FrontHandle.Horizontal, "Sideways", "Move the front to the avatar's left or right.", 1);
+                    ShoulderRow(CordLandmark.LeftShoulder);
+                    ShoulderRow(CordLandmark.RightShoulder);
+                    DrawClipping();
+                    if (ClippedParts > 0 || Covering().Any())
+                    {
+                        bool hide = EditorGUILayout.ToggleLeft(new GUIContent("Hide fur and hair near the neck",
+                            "Only while you adjust. Your avatar does not change."), hideCovering);
+                        if (hide != hideCovering)
+                        {
+                            hideCovering = hide;
+                            Refresh();
+                        }
+                    }
+                }
             DrawBreathing();
+            Gap();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(!fitter.HasAdjustments))
+                    if (Link("Start over", "Put every slider back to where it began."))
+                    {
+                        fitter.ResetAdjustments();
+                        Refresh();
+                    }
+                GUILayout.FlexibleSpace();
+                if (Link(showOriginal ? "Show the new fit" : fitter.BakedVersion != null ? "Show the applied fit" : "Show the original"))
+                {
+                    showOriginal = !showOriginal;
+                    Refresh();
+                }
+            }
+            if (GoButton("Looks Good", !Dragging)) AcceptFit();
         }
 
         void FrontRow(FrontHandle handle, string label, string tip, float sign)
         {
             float value = sign * LiveFrontValue(handle);
-            switch (Row(label, tip, ref value, -reachMm, reachMm, 1, 0))
+            switch (Row(label, tip, ref value, -reachMm, reachMm))
             {
                 case Edit.Drag:
                     if (draggingFront != handle) BeginFrontDrag(handle);
@@ -414,7 +419,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             float lift = fitter.ShoulderLiftMm(shoulder);
             float reach = Mathf.Max(10, Mathf.Round(reachMm * .3f));
-            switch (Row(ObjectNames.NicifyVariableName(shoulder.ToString()), "Lift or lower the cord on this shoulder.", ref lift, -reach, reach, .5f, 0))
+            switch (Row(ObjectNames.NicifyVariableName(shoulder.ToString()), "Lift or lower the cord on this shoulder.", ref lift, -reach, reach))
             {
                 case Edit.Drag:
                     if (draggingShoulder != shoulder) BeginShoulderDrag(shoulder);
@@ -432,21 +437,17 @@ namespace Jabulba.AvatarAccessoryFitter
             panelDrag = false;
             if (draggingFront != null) EndFrontDrag();
             EndShoulderDrag();
-            if (gapDraft is float gap)
-            {
-                gapDraft = null;
-                CommitCordClearance(gap);
-            }
+            EndCordClearanceDrag();
             Refresh();
         }
 
-        static Edit Row(string label, string tip, ref float value, float min, float max, float step, float rest)
+        static GUIContent resetIcon;
+
+        static Edit Row(string label, string tip, ref float value, float min, float max, float start = 0)
         {
             var edit = Edit.None;
             using var row = new EditorGUILayout.HorizontalScope();
-            EditorGUILayout.LabelField(new GUIContent(label, tip), GUILayout.Width(88));
-            if (GUILayout.Button("−", EditorStyles.miniButtonLeft, GUILayout.Width(20))) (value, edit) = (value - step, Edit.Commit);
-            if (GUILayout.Button("+", EditorStyles.miniButtonRight, GUILayout.Width(20))) (value, edit) = (value + step, Edit.Commit);
+            GUILayout.Label(new GUIContent(label, tip), GUILayout.Width(118));
             EditorGUI.BeginChangeCheck();
             float slid = GUILayout.HorizontalSlider(value, min, max, GUILayout.MinWidth(50));
             if (EditorGUI.EndChangeCheck()) (value, edit) = (Mathf.Round(slid * 10) * .1f, Edit.Drag);
@@ -455,68 +456,36 @@ namespace Jabulba.AvatarAccessoryFitter
             float typed = EditorGUILayout.DelayedFloatField(Mathf.Round(value * 10) * .1f + 0f, GUILayout.Width(44));
             if (EditorGUI.EndChangeCheck()) (value, edit) = (typed, Edit.Commit);
             GUILayout.Label("mm", EditorStyles.miniLabel, GUILayout.Width(22));
-            using (new EditorGUI.DisabledScope(value == rest))
-                if (GUILayout.Button(new GUIContent("↺", "Reset " + label.ToLowerInvariant()), EditorStyles.miniButton, GUILayout.Width(22)))
-                    (value, edit) = (rest, Edit.Commit);
+            // Keep the place of the button, so that nothing moves when it appears.
+            var rect = GUILayoutUtility.GetRect(18, 18, GUILayout.Width(18));
+            bool changed = Mathf.Abs(value - start) > .001f;
+            resetIcon ??= new GUIContent(EditorGUIUtility.IconContent("Refresh").image);
+            resetIcon.tooltip = changed ? $"Back to {start:0.#} mm" : "";
+            using (new EditorGUI.DisabledScope(!changed))
+            {
+                if (changed) Hand(rect);
+                if (GUI.Button(rect, changed ? resetIcon : GUIContent.none, GUIStyle.none))
+                {
+                    (value, edit) = (start, Edit.Commit);
+                    // A field that is being typed in would keep its text.
+                    GUI.FocusControl(null);
+                }
+            }
             return edit;
         }
 
-        // Status and bake ----------------------------------------------------
-
-        void DrawFooter()
-        {
-            if (displayedFit == null || status == null || AwaitingDecision) return;
-            EditorGUI.DrawRect(GUILayoutUtility.GetRect(0, 1, GUILayout.ExpandWidth(true)), new Color(0, 0, 0, .35f));
-            using var area = new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(8, 8, 6, 8) });
-            using var busy = new EditorGUI.DisabledScope(Dragging);
-            if (ShowsBakedResult)
-            {
-                Status("✓  Baked. The necklace in your scene is the fitted one.", ClearColor);
-                DrawBreathLink();
-                DrawAttachment();
-                if (GUILayout.Button("Restore Original", GUILayout.Height(26))) ChooseSetup(null);
-                if (fitter.HistoryProblem != null) EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
-                return;
-            }
-            if (status.HardStop != null && !needsSceneSave)
-            {
-                Status("!  " + status.HardStop, IssueColor);
-                using (new EditorGUI.DisabledScope(true)) GUILayout.Button("Bake", GUILayout.Height(30));
-                return;
-            }
-            if (status.FailedChecks.Count > 0)
-            {
-                DrawIssue(status.FailedChecks[0]);
-                return;
-            }
-            Status(showOriginal ? $"✓  Showing the {(fitter.BakedVersion != null ? "last baked" : "original")} necklace. The fit is ready to bake." : needsSceneSave ? "✓  The fit is ready. Baking saves the scene first." : "✓  Ready to bake.", ClearColor);
-            if (status.Advisories.Count > 0 && displayedFit.PathFindings.Count > 0)
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    GUILayout.Label("The cord bends sharply in " + (status.Advisories.Count == 1 ? "one place." : "a few places."),
-                        EditorStyles.wordWrappedMiniLabel);
-                    if (GUILayout.Button("Show", EditorStyles.miniButton, GUILayout.Width(50)))
-                        Locate(displayedFit.PathFindings[0].Section);
-                }
-            if (GUILayout.Button(needsSceneSave ? "Save Scene and Bake" : "Bake", GUILayout.Height(30)) &&
-                (!needsSceneSave || EditorSceneManager.SaveScene(fitter.Necklace.scene))) Bake();
-            if (fitter.LastBakeError != null) EditorGUILayout.HelpBox(fitter.LastBakeError, MessageType.Error);
-        }
+        // Problems -----------------------------------------------------------
 
         void DrawIssue(FailedFitCheck issue)
         {
             int more = status.FailedChecks.Count - 1;
-            Status("!  " + Explain(issue) + (more > 0 ? $" ({more} more)" : ""), IssueColor);
+            using var box = new Box(Mood.Problem);
+            Tell(Explain(issue) + (more > 0 ? $" ({more} more)" : ""), Mood.Problem);
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("Show", GUILayout.Height(24))) Locate(issue);
-                if (FixFor(issue) is var (label, fix) && label != null && GUILayout.Button(label, GUILayout.Height(24))) fix();
+                if (GUILayout.Button("Show")) Locate(issue);
+                if (FixFor(issue) is var (label, fix) && label != null && GUILayout.Button(label)) fix();
             }
-            if (GUILayout.Button("Bake Anyway"))
-                BakeAnyway(current => EditorUtility.DisplayDialog("Bake with these problems?",
-                    current.Problem, "Bake Anyway", "Go Back"));
-            if (fitter.LastBakeError != null && fitter.LastBakeError != status.Problem)
-                EditorGUILayout.HelpBox(fitter.LastBakeError, MessageType.Error);
         }
 
         static string Explain(FailedFitCheck issue)
@@ -587,14 +556,6 @@ namespace Jabulba.AvatarAccessoryFitter
             if (view) view.LookAt(point, view.rotation, .06f);
         }
 
-        static readonly Color ClearColor = new(.36f, .85f, .6f), IssueColor = new(1f, .42f, .36f);
-
-        static void Status(string text, Color color)
-        {
-            var style = new GUIStyle(EditorStyles.wordWrappedLabel) { fontStyle = FontStyle.Bold };
-            // The bright tones are unreadable on the light editor skin.
-            style.normal.textColor = EditorGUIUtility.isProSkin ? color : color * .55f + new Color(0, 0, 0, 1);
-            GUILayout.Label(text, style);
-        }
+        static readonly Color IssueColor = new(1f, .42f, .36f);
     }
 }

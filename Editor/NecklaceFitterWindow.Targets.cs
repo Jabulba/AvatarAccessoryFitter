@@ -9,6 +9,87 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeField] List<NecklaceFitter> drafts = new();
         [SerializeField] NecklaceFitter emptyDraft;
+        const string LastNecklace = "Jabulba.AvatarAccessoryFitter.LastNecklace";
+
+        void RememberNecklace()
+        {
+            if (fitter && fitter.Necklace) SessionState.SetString(LastNecklace, NecklaceHistory.Id(fitter.Necklace));
+        }
+
+        /// <summary>Begin with the selected necklace and avatar, or else with the necklace this window had when it was closed.</summary>
+        public void ReviewSelection()
+        {
+            if (Playing || fitter.Necklace) return;
+            var selected = Selection.gameObjects.Where(item => !EditorUtility.IsPersistent(item) && item.scene.isLoaded).ToArray();
+            // With more than an avatar and a necklace there is no telling which ones are meant.
+            if (selected.Length > 2) return;
+            var found = selected.Select(item => (necklace: NecklaceIn(item, out var around), avatar: around)).ToArray();
+            var necklaces = found.Select(item => item.necklace).Where(item => item).Distinct().ToArray();
+            var avatars = found.Where(item => !item.necklace).Select(item => item.avatar).Where(item => item).Distinct().ToArray();
+            if (necklaces.Length > 1 || avatars.Length > 1) return;
+            var necklace = necklaces.FirstOrDefault();
+            var avatar = avatars.FirstOrDefault();
+            if (necklace)
+            {
+                Select(necklace);
+                if (!avatar || fitter.AttachmentAvatar == avatar) return;
+                ChooseAvatar(avatar);
+                step = FitStep.Choose;
+                return;
+            }
+            var last = NecklaceHistory.Resolve<GameObject>(SessionState.GetString(LastNecklace, ""));
+            if (last && (!avatar || DraftFor(last).AttachmentAvatar == avatar)) Select(last);
+            else if (avatar) ChooseAvatar(avatar);
+        }
+
+        // Anything can be selected, so take it only when it is clearly a necklace.
+        GameObject NecklaceIn(GameObject selected, out GameObject avatar)
+        {
+            avatar = AvatarOf(selected);
+            if (IsBody(selected, avatar)) return null;
+            var whole = WholeNecklace(selected, avatar);
+            var draft = DraftFor(whole);
+            return draft.PathProblem == null || !avatar && draft.HasDetectedCord ? whole : null;
+        }
+
+        static GameObject AvatarOf(GameObject part)
+        {
+            var avatars = NecklaceFitter.AvatarsInScene();
+            for (var node = part.transform; node; node = node.parent)
+                if (avatars.Contains(node.gameObject)) return node.gameObject;
+            return null;
+        }
+
+        // The avatar itself, one of its main bones, or a mesh that moves with its legs.
+        static bool IsBody(GameObject part, GameObject avatar)
+        {
+            if (!avatar || part == avatar) return avatar;
+            var rig = avatar.GetComponent<Animator>();
+            if (!rig || !rig.avatar || !rig.isHuman) return false;
+            for (int i = 0; i < (int)HumanBodyBones.LastBone; i++)
+                if (rig.GetBoneTransform((HumanBodyBones)i) == part.transform) return true;
+            if (!part.TryGetComponent(out SkinnedMeshRenderer skin) || !skin.sharedMesh) return false;
+            var legs = new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg }.Select(rig.GetBoneTransform)
+                .Where(bone => bone).Select(bone => System.Array.IndexOf(skin.bones, bone)).ToArray();
+            using var weights = skin.sharedMesh.GetAllBoneWeights();
+            foreach (var weight in weights)
+                if (weight.weight > .1f && System.Array.IndexOf(legs, weight.boneIndex) >= 0) return true;
+            return false;
+        }
+
+        // It is easy to pick only the pendant or only the cord. Look for the necklace it is a part of.
+        GameObject WholeNecklace(GameObject part, GameObject avatar)
+        {
+            var around = new List<GameObject>();
+            for (var node = part.transform; node && !IsBody(node.gameObject, avatar); node = node.parent) around.Add(node.gameObject);
+            foreach (var node in around)
+                if (NecklaceFitter.RenderersOf(node).Any(renderer => NecklaceHistory.ForNecklaceOrCopy(renderer) is { } saved && saved &&
+                        NecklaceHistory.Resolve<GameObject>(saved.rootId) == node)) return node;
+            // Looking into a large group of objects would take long.
+            return around.TakeWhile(node => node == part || NecklaceFitter.RenderersOf(node).Take(21).Count() < 21)
+                .FirstOrDefault(node => DraftFor(ResolveNecklace(node)).PathProblem == null) ?? part;
+        }
+
         GameObject ResolveNecklace(GameObject selection)
         {
             if (!selection || !selection.scene.isLoaded) return selection;

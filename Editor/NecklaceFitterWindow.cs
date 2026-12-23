@@ -27,16 +27,10 @@ namespace Jabulba.AvatarAccessoryFitter
             window.ReviewSelection();
         }
 
-        public void ReviewSelection()
-        {
-            if (!Playing && !fitter.Necklace && Selection.activeGameObject &&
-                !EditorUtility.IsPersistent(Selection.activeGameObject))
-                ChooseNecklace(Selection.activeGameObject);
-        }
-
         void OnEnable()
         {
             autoRepaintOnSceneChange = true;
+            wantsMouseMove = wantsMouseEnterLeaveWindow = true;
             if (!fitter) fitter = DraftFor(null);
             SceneView.duringSceneGui += DrawScene;
             Undo.undoRedoPerformed += Refresh;
@@ -47,10 +41,12 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             // The fit itself does not survive a script reload. Recognize it again afterwards.
             expectBaked |= ShowsBakedResult;
+            RememberNecklace();
             SceneView.duringSceneGui -= DrawScene;
             Undo.undoRedoPerformed -= Refresh;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
             RestoreScene();
+            DestroyImmediate(pointedShape);
             SceneView.RepaintAll();
         }
 
@@ -78,14 +74,16 @@ namespace Jabulba.AvatarAccessoryFitter
             RestoreScene();
             fitter = DraftFor(ResolveNecklace(root));
             displayedFit = bakedFit = null;
+            bakedBody = null;
             status = null;
             expectBaked = showOriginal = panelDrag = false;
-            gapDraft = null;
             nearNeck = null;
             displayedSurface = null;
             selectedSection = -1;
-            inspectedSurface = null;
             attachTo = null;
+            otherBone = null;
+            avatarCleared = false;
+            step = fitter.BakedVersion != null ? FitStep.Done : fitter.HasFittingSurface ? FitStep.Adjust : FitStep.Choose;
             breathNote = null;
             Refresh();
         }
@@ -170,8 +168,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 UpdateSolidPreview();
             }
             if (clipping) ClipInScene(view);
-            if (showSurfaces && showAdvanced || inspectedSurface || ShowsMeasurements)
-                if (Event.current.type == EventType.Repaint) DrawFittingSurface(fitter.CaptureFittingSurface());
+            if (Event.current.type == EventType.Repaint)
+            {
+                if (ShowsMeasurements) DrawFittingSurface(fitter.CaptureFittingSurface());
+                if (pointedMesh) Paint(pointedShape, new Color(.4f, .7f, 1, .5f));
+            }
             if (showAutomaticFit)
             {
                 var depth = Handles.zTest;

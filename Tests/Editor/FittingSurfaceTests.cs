@@ -13,7 +13,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             var root = new GameObject("Fit pose");
-            using var references = new SelectionScope();
             var mesh = new Mesh
             {
                 vertices = new[] { Vector3.zero, Vector3.right, 2 * Vector3.up },
@@ -32,8 +31,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 necklace.transform.localPosition = new Vector3(0, 0, .001f);
                 var fitter = window.Workflow;
                 fitter.SelectNecklace(necklace);
-                Selection.activeGameObject = shirt;
-                window.AddSelectedFittingSurfaces();
+                window.Workflow.AddFittingSurface(shirt);
 
                 var preview = fitter.CaptureFittingSurface();
                 Assert.That(preview.HasUsableSurface, Is.True);
@@ -82,14 +80,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 },
                 subMeshCount = mixed ? 2 : 1
             };
-            using var references = new SelectionScope();
             try
             {
                 mesh.SetIndices(new[] { 0, 1, 2, 3 }, MeshTopology.Quads, 0);
                 if (mixed) mesh.SetIndices(new[] { 4, 5, 6 }, MeshTopology.Triangles, 1);
                 mesh.UploadMeshData(true);
-                Selection.activeGameObject = CreateSurface(root, mesh, "Selected surface");
-                window.AddSelectedFittingSurfaces();
+                window.Workflow.AddFittingSurface(CreateSurface(root, mesh, "Selected surface"));
 
                 var preview = window.Workflow.CaptureFittingSurface();
                 Assert.That(preview.HasUsableSurface, Is.True);
@@ -116,7 +112,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             string modelPath = AssetDatabase.GenerateUniqueAssetPath("Assets/Fitting Surface Import Test.obj");
             var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             var root = new GameObject("Fit pose");
-            using var references = new SelectionScope();
             try
             {
                 File.WriteAllText(modelPath, "v 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\n");
@@ -134,8 +129,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 necklace.transform.SetParent(root.transform, false);
                 var fitter = window.Workflow;
                 fitter.SelectNecklace(necklace);
-                Selection.activeGameObject = shirt;
-                window.AddSelectedFittingSurfaces();
+                window.Workflow.AddFittingSurface(shirt);
                 var before = fitter.CaptureFittingSurface();
                 Assert.That(before.HasUsableSurface, Is.True);
                 Assert.That(before.Triangles, Has.Count.EqualTo(1));
@@ -177,7 +171,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 vertices = new[] { Vector3.zero, Vector3.right, Vector3.up },
                 triangles = new[] { 0, 1, 2 }
             };
-            using var references = new SelectionScope();
             try
             {
                 var shirt = CreateSurface(root, usableMesh, "Shirt");
@@ -185,8 +178,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var newCollar = CreateSurface(root, usableMesh, "Replacement collar");
                 newCollar.transform.localPosition = Vector3.forward;
                 var fitter = window.Workflow;
-                Selection.objects = new Object[] { shirt, badCollar };
-                window.AddSelectedFittingSurfaces();
+                window.Workflow.AddFittingSurface(shirt);
+                window.Workflow.AddFittingSurface(badCollar);
 
                 var blocked = fitter.CaptureFittingSurface();
                 Assert.That(blocked.HasUsableSurface, Is.False);
@@ -235,12 +228,5 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         static bool Includes(FittingSurfaceTriangle triangle, Vector3 point) =>
             triangle.A == point || triangle.B == point || triangle.C == point;
-
-        sealed class SelectionScope : System.IDisposable
-        {
-            readonly Object[] previous = Selection.objects;
-
-            public void Dispose() => Selection.objects = previous;
-        }
     }
 }

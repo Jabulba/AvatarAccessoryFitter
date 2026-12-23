@@ -58,6 +58,30 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void OpeningTheWindowAgainBringsBackTheNecklace([Values("nothing", "another object", "a part of the necklace")] string selected)
+        {
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Object.DestroyImmediate(window);
+            var item = new GameObject(selected);
+            if (selected == "a part of the necklace")
+            {
+                item.transform.SetParent(first.transform, false);
+                SessionState.EraseString("Jabulba.AvatarAccessoryFitter.LastNecklace");
+            }
+            try
+            {
+                Selection.activeGameObject = selected == "nothing" ? null : item;
+                window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                window.ReviewSelection();
+                Assert.That(Fitter.Necklace, Is.EqualTo(first));
+                Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+                window.ChangeFit();
+                Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
+            }
+            finally { Selection.activeGameObject = null; }
+        }
+
+        [Test]
         public void AnUnpackedNecklaceKeepsItsFits([Values] bool saved)
         {
             var scale = first.transform.localScale;
