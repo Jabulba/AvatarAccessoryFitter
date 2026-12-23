@@ -76,6 +76,10 @@ The proposed shape and placement of the necklace on the chosen **fitting surface
 
 An adjustment the creator makes to the **cord path** relative to the **automatic fit**, such as lifting the **cord** at one shoulder or widening the **drape**.
 
+**Breath**
+
+The movement of the **fitting surface** while an animation of the avatar changes its shape. The necklace can follow it, with the **cord** bending and the **pendant** moving as one rigid part.
+
 **Original setup**
 
 The accessory as the creator had it just before the first fit, including any adjustments they had already made.

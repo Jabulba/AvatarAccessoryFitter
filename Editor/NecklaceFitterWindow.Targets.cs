@@ -28,7 +28,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // its parent when the other meshes have known companion roles.
             var scope = renderer ? selection.transform.parent : selection.transform;
             if (!scope) return selection;
-            var possibleCords = scope.GetComponentsInChildren<Renderer>(true).Where(other =>
+            var possibleCords = NecklaceFitter.RenderersOf(scope.gameObject).Where(other =>
                 NecklaceFitter.SharedMesh(other) && NecklacePiece.AuthoredRole(other) == PieceRole.Unknown)
                 .Take(2).ToArray();
             if (possibleCords.Length != 1 || (renderer && possibleCords[0] != renderer)) return selection;

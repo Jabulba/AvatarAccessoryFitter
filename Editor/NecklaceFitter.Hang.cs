@@ -284,7 +284,7 @@ namespace Jabulba.AvatarAccessoryFitter
         const float Margin = .1f;
 
         // Every cord edge, sampled finely enough that the body cannot poke through between samples.
-        static List<(int a, int b, float t)> CordEdges(CordSections sections, IReadOnlyList<int> triangles, Vector3[] path)
+        internal static List<(int a, int b, float t)> CordEdges(CordSections sections, IReadOnlyList<int> triangles, Vector3[] path)
         {
             var seen = new HashSet<(int, int)>();
             var points = new List<(int, int, float)>();

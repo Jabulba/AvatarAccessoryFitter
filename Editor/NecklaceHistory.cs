@@ -177,12 +177,12 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal CordSetup(GameObject root, Renderer cord, Component owner, Transform pendantRoot = null,
             Transform swingPivot = null, Transform claspRoot = null, IEnumerable<Transform> external = null,
-            Transform ornament = null)
+            Transform ornament = null, int? sliders = null)
         {
             mesh = NecklaceFitter.SharedMesh(cord);
             localBounds = cord.localBounds;
             blendShapeWeights = cord is SkinnedMeshRenderer skinned ?
-                Enumerable.Range(0, mesh.blendShapeCount).Select(skinned.GetBlendShapeWeight).ToArray() : Array.Empty<float>();
+                Enumerable.Range(0, sliders ?? mesh.blendShapeCount).Select(skinned.GetBlendShapeWeight).ToArray() : Array.Empty<float>();
             capturedParents = true;
             rootParentId = NecklaceHistory.ParentId(root.transform);
             cordParentId = NecklaceHistory.ParentId(cord.transform);
@@ -256,8 +256,12 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal CordTrace.MarkAnchor[] anchors;
         [SerializeField] internal PieceAssignment[] pieces;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
+        [SerializeField] internal SavedBreath breath;
+        [SerializeField] internal bool breathingChosen;
 
         public Mesh Mesh => setup.Mesh;
+        /// <summary>The animation this fit moves with, or null when it stays still.</summary>
+        public AnimationClip Breathing => breath?.clip;
         public string MeshGuid => meshGuid;
         public CordSetup Setup => setup;
         public float RequestedClearanceMm => requestedClearanceMm;
@@ -308,10 +312,11 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // A retained displacement is indexed by the original vertex order.
         // Keep the visible fit selectable if reimport changed that topology.
-        internal static bool SameTopology(Mesh source, Mesh fitted)
+        internal static bool SameTopology(Mesh source, FitVersion fit)
         {
+            var fitted = fit.Mesh;
             if (source.vertexCount != fitted.vertexCount || source.subMeshCount != fitted.subMeshCount ||
-                source.bindposeCount != fitted.bindposeCount || source.blendShapeCount != fitted.blendShapeCount)
+                source.bindposeCount != fitted.bindposeCount || source.blendShapeCount + (fit.breath?.cordShapes ?? 0) != fitted.blendShapeCount)
                 return false;
             for (int i = 0; i < source.subMeshCount; i++)
                 if (source.GetTopology(i) != fitted.GetTopology(i) ||
@@ -320,10 +325,12 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         internal bool ChangedTopology(Mesh assigned) =>
-            assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) && !SameTopology(original.Mesh, assigned);
+            original.Mesh && WornAs(assigned) is FitVersion fit && !SameTopology(original.Mesh, fit);
+
+        FitVersion WornAs(Mesh assigned) => assigned ? versions.Find(v => v.Mesh == assigned) : null;
 
         internal Mesh SourceFor(Mesh assigned) =>
-            assigned && original.Mesh && versions.Any(v => v.Mesh == assigned) && SameTopology(original.Mesh, assigned)
+            original.Mesh && WornAs(assigned) is FitVersion fit && SameTopology(original.Mesh, fit)
                 ? original.Mesh : assigned;
 
         internal static string ParentId(Transform node) => node.parent ? Id(node.parent) : string.Empty;
@@ -353,15 +360,16 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        CordSetup CaptureSetup(Component owner, CordFitPreview preview) => new(necklace, cord, owner,
+        // A breath is added after the necklace's own sliders and is not one of them.
+        CordSetup CaptureSetup(Component owner, CordFitPreview preview, int? sliders = null) => new(necklace, cord, owner,
             PendantRoot(preview), preview.SwingPivot, ClaspRoot(preview), PlacementCandidates(),
-            preview.Pendant?.Renderer.transform);
+            preview.Pendant?.Renderer.transform, sliders ?? SourceMesh(cord).blendShapeCount);
 
-        FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview)
+        FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview, int sliders)
         {
             var result = CaptureChoices();
             result.meshGuid = meshGuid;
-            result.setup = CaptureSetup(owner, preview);
+            result.setup = CaptureSetup(owner, preview, sliders);
             return result;
         }
 
@@ -380,6 +388,8 @@ namespace Jabulba.AvatarAccessoryFitter
             rightShoulderLiftMm = rightShoulderLiftMm,
             leftShoulderLiftMm = leftShoulderLiftMm,
             manual = manual,
+            breath = new SavedBreath { clip = Breathing },
+            breathingChosen = breathingChosen,
             landmarks = landmarks.ToArray(),
             guides = guides.ToArray(),
             anchors = landmarks.Concat(guides).Select(mark => new CordTrace.MarkAnchor(mark, geometry)).ToArray(),

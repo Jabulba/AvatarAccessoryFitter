@@ -48,6 +48,14 @@ You can also skip this and attach it your own way, before or after fitting. The 
 
 **Fitted** and **Original** switch between the new shape and the one you started with. After a bake, **Original** becomes **Last Baked** and shows the necklace you baked. **↺** resets one slider and **Reset All** resets them all.
 
+### Breathing
+
+If your avatar has a breathing animation, the necklace can rise and fall with the chest. This needs [VRCFury](https://vrcfury.com).
+
+The tool looks for the animation and shows it under **Breathing**. Press **Play** to watch it in the Scene view, then bake as usual. To use another animation, drag it into the field or press the arrow to pick from the ones found. Clear the field to keep the necklace still.
+
+The necklace follows the same blend shapes as the body, so it stays in step however the breathing is switched on or mixed. Breathing that moves bones instead of blend shapes is not supported yet. The necklace still follows the bone it is attached to.
+
 ### Fur, hair and clothes
 
 Small tufts and separate fur meshes never push the cord away. A big mane that is part of the body can, and then the necklace goes around it. To let it clip instead:
@@ -80,6 +88,8 @@ Fit each version of the necklace on its own avatar. Each one keeps its own setti
 | **“The cord bends sharply”** | This is only a hint. Press **Show** and check that you like how it looks. |
 | **“This necklace needs a hand”** | The tool could not tell the cord, clasp and pendant apart, or lost the cord’s path. Choose each piece’s role, or see [Trace the cord yourself](Documentation~/advanced.md#trace-the-cord-yourself). |
 | **“Which avatar is this necklace for?”** | Choose your avatar from the list, or drag it into **Avatar**. |
+| **“This animation does not change the shape of the body under the necklace”** | The animation moves bones or another mesh. Choose another animation, or clear **Breathing**. |
+| **“add a VRCFury Blendshape Link”** | The link is missing, or this version of VRCFury could not be set up automatically. Add the component to the necklace and fill it in as the message says. |
 | **“Save Scene and Bake”** | The scene has not been saved yet. This button does both. |
 
 Most necklaces never need the **Advanced** section. The [advanced guide](Documentation~/advanced.md) explains what is in it.

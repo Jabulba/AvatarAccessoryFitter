@@ -32,7 +32,8 @@ namespace Jabulba.AvatarAccessoryFitter
         bool NeedsHelp => fitter.Necklace && fitter.PathProblem != null;
         bool AlreadyFitted => fitter.BakedVersion != null && !fitter.HasFittingSurface;
         // The body or the necklace can have changed since the bake, so compare with what the necklace wears too.
-        bool ShowsBakedResult => wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion != null && SameShape(displayedFit, bakedFit);
+        bool ShowsBakedResult => wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion != null &&
+            fitter.WearsBreathing && SameShape(displayedFit, bakedFit);
         bool wearsFit;
 
         /// <summary>The necklace in the scene is the fit this window shows.</summary>
@@ -159,9 +160,17 @@ namespace Jabulba.AvatarAccessoryFitter
             SceneView.RepaintAll();
         }
 
+        // An animation can have been added or changed.
+        void OnProjectChange()
+        {
+            fitter.ForgetBreathClips();
+            Repaint();
+        }
+
         void OnHierarchyChange()
         {
             nearNeck = null;
+            fitter.ForgetBreathClips();
             stale = true;
             Repaint();
         }
@@ -288,6 +297,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (GUILayout.Button("Adjust This Fit", GUILayout.Height(26))) ChooseSetup(fitter.BakedVersion);
             if (GUILayout.Button("Restore Original")) ChooseSetup(null);
             if (fitter.HistoryProblem != null) EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
+            DrawBreathLink();
             DrawAttachment();
         }
 
@@ -370,6 +380,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     CommitCordClearance(gap);
                     break;
             }
+            DrawBreathing();
         }
 
         void FrontRow(FrontHandle handle, string label, string tip, float sign)
@@ -450,6 +461,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (ShowsBakedResult)
             {
                 Status("✓  Baked. The necklace in your scene is the fitted one.", ClearColor);
+                DrawBreathLink();
                 DrawAttachment();
                 if (GUILayout.Button("Restore Original", GUILayout.Height(26))) ChooseSetup(null);
                 if (fitter.HistoryProblem != null) EditorGUILayout.HelpBox(fitter.HistoryProblem, MessageType.Warning);
