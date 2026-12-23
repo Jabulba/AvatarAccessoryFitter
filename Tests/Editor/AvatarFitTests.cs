@@ -340,6 +340,56 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fitter.RestsOn(hair), Is.True);
         }
 
+        // A strap around the neck, far thinner than the tufts that are shaved off, with air between it and the skin.
+        GameObject WearCollar(float inner, float outer, float bottom, float top)
+        {
+            const int sides = 48;
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            for (int i = 0; i < sides; i++)
+            {
+                var around = Quaternion.AngleAxis(360f * i / sides, Vector3.up) * Vector3.forward;
+                foreach (var (radius, height) in new[] { (inner, bottom), (outer, bottom), (outer, top), (inner, top) })
+                    vertices.Add(around * radius + Vector3.up * height);
+                for (int j = 0; j < 4; j++)
+                {
+                    int a = i * 4 + j, b = i * 4 + (j + 1) % 4, c = (a + 4) % (sides * 4), d = (b + 4) % (sides * 4);
+                    triangles.AddRange(new[] { a, c, b, b, c, d });
+                }
+            }
+            var mesh = new Mesh { vertices = vertices.ToArray(), triangles = triangles.ToArray() };
+            mesh.RecalculateNormals();
+            meshes.Add(mesh);
+            var collar = new GameObject("Collar", typeof(MeshFilter), typeof(MeshRenderer));
+            collar.transform.SetParent(avatar.transform, false);
+            collar.GetComponent<MeshFilter>().sharedMesh = mesh;
+            return collar;
+        }
+
+        [Test]
+        public void TheCordLiesOverAThinCollarThatWasChosen([Values(false, true)] bool fur)
+        {
+            const float outer = .073f, bottom = 1.42f, top = 1.47f;
+            Build(.06f, fur);
+            var collar = WearCollar(.069f, outer, bottom, top);
+            fitter.SetFrontDrop(-20);
+            var before = Fit(Neck, Quaternion.identity);
+            Assert.That(before.Path.Any(p => Through(p)), Is.True, "Without the collar, the cord should pass where it is.");
+
+            fitter.SetRestsOn(collar, true);
+            var fit = fitter.PreviewAutomaticFit();
+
+            Assert.That(fit, Is.Not.Null, fitter.AutomaticFitProblem);
+            Assert.That(fit.Path.Any(p => Through(p)), Is.False, "The cord goes through the collar.");
+            Assert.That(fit.Vertices.Any(p => Through(p)), Is.False, "The cord sinks into the collar.");
+            Assert.That(fit.Clearance.Passes, Is.True, fit.Clearance.Label);
+            Assert.That(fit.Path.Max(p => Around(p)), Is.LessThan(before.Path.Max(p => Around(p)) + .02f), "The cord stands off the collar.");
+            Assert.That(fit.Path.Min(p => p.y), Is.EqualTo(before.Path.Min(p => p.y)).Within(.004f), "Choosing the collar moved the front.");
+
+            static float Around(Vector3 p) => new Vector2(p.x, p.z).magnitude;
+            static bool Through(Vector3 p) => p.y > bottom && p.y < top && Around(p) < outer * .997f;
+        }
+
         [Test]
         public void ADraggedHeightStaysAndUndoesInOneStep()
         {

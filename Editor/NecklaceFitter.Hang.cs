@@ -43,7 +43,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (cached == null || cached.Signature != signature)
             {
                 lastBody = cached = new BodyCache { Signature = signature };
-                var volume = new BodyVolume(neck, surface.Triangles);
+                var volume = new BodyVolume(neck, surface.Triangles, Clothes(surface));
                 if (volume.Skin.Count > 0 && new NecklaceDrape(volume, false).HasNeck)
                 {
                     cached.Volume = volume;
@@ -51,6 +51,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
             return cached.Volume == null ? null : cached;
+        }
+
+        /// <summary>Everything chosen besides the body itself, which is the tallest mesh. Clothing is there on purpose, so it is never treated as fur.</summary>
+        static List<FittingSurfaceTriangle> Clothes(FittingSurfacePreview surface)
+        {
+            var meshes = surface.Selections.Select(selection => selection.Pieces.Where(piece => piece.Included && piece.Usable).ToList())
+                .Where(pieces => pieces.Count > 0)
+                .OrderByDescending(pieces => pieces.Max(piece => piece.Bounds.max.y) - pieces.Min(piece => piece.Bounds.min.y));
+            return meshes.Skip(1).SelectMany(pieces => pieces).SelectMany(piece => piece.Faces).ToList();
         }
 
         /// <summary>The surface that carries the necklace. On an avatar this leaves out fur the cord sinks into.</summary>

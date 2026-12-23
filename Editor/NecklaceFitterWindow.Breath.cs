@@ -9,7 +9,8 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         BreathFit playing;
         double playingSince, drawnAt;
-        string breathNote;
+        // Unity turns an unset message into an empty one when it recompiles, unless the field is left out.
+        [NonSerialized] string breathNote;
 
         /// <summary>The Scene view shows the avatar and the necklace breathing.</summary>
         public bool PlaysBreath => playing != null;
