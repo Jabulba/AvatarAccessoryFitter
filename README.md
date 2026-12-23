@@ -34,7 +34,9 @@ After baking, the window offers two ways to make the necklace follow a bone, wit
 - **VRCFury Armature Link** keeps the necklace in the avatar’s root and joins it to the bone when you upload. This appears if VRCFury is installed.
 - **Move Under Bone** puts the necklace inside the bone right away.
 
-You can also skip this and attach it your own way, before or after fitting. The necklace is never moved unless you press one of these buttons.
+A necklace that is only placed inside the avatar does not follow the body. When the avatar moves, even into its standing pose, the necklace stays behind and can end up inside the chest.
+
+You can also attach it your own way, before or after fitting. The necklace is never moved unless you press one of these buttons.
 
 ### Adjustments
 
@@ -90,6 +92,7 @@ Fit each version of the necklace on its own avatar. Each one keeps its own setti
 | **“Which avatar is this necklace for?”** | Choose your avatar from the list, or drag it into **Avatar**. |
 | **“This animation does not change the shape of the body under the necklace”** | The animation moves bones or another mesh. Choose another animation, or clear **Breathing**. |
 | **“add a VRCFury Blendshape Link”** | The link is missing, or this version of VRCFury could not be set up automatically. Add the component to the necklace and fill it in as the message says. |
+| **“Not attached to … yet”** | The necklace sits in the right place but does not follow the body, so it ends up inside the chest once the avatar moves. Press one of the two buttons below the message, or attach it your own way. |
 | **“Save Scene and Bake”** | The scene has not been saved yet. This button does both. |
 
 Most necklaces never need the **Advanced** section. The [advanced guide](Documentation~/advanced.md) explains what is in it.
