@@ -85,7 +85,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 foreach (var piece in pieces) piece.Included = piece.ChoiceIndex < 0 ? includeByDefault : !includeByDefault;
                 return new FittingSurfaceSelection(source, source ? source.name : label, problem,
-                    pieces, issues);
+                    pieces, issues, capture.Pose);
             }
         }
 

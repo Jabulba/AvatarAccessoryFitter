@@ -94,21 +94,35 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal static T Resolve<T>(string id) where T : Object
         {
+            if (string.IsNullOrEmpty(id)) return null;
+            if (resolved.TryGetValue(id, out var known) && known) return known as T;
             if (!GlobalObjectId.TryParse(id, out var key)) return null;
             var found = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(key);
             if (!found && key.identifierType == 2) found = FindRenamed(key);
+            if (found) resolved[id] = found;
             return found as T;
         }
 
         // Unpacking only the outer prefab leaves an id that cannot be worked out, so look through the scene for it.
         static readonly Dictionary<string, Dictionary<ulong, Object>> scenes = new();
 
+        // Asking Unity takes milliseconds in a large scene, and the window asks for the same few objects again and again.
+        static readonly Dictionary<string, Object> resolved = new();
+        internal static readonly HashSet<int> withSceneId = new();
+
         [InitializeOnLoadMethod]
         static void WatchScenes()
         {
-            EditorApplication.hierarchyChanged += scenes.Clear;
-            Undo.undoRedoPerformed += scenes.Clear;
-            PrefabUtility.prefabInstanceUnpacked += (_, _) => scenes.Clear();
+            EditorApplication.hierarchyChanged += Forget;
+            Undo.undoRedoPerformed += Forget;
+            PrefabUtility.prefabInstanceUnpacked += (_, _) => Forget();
+
+            static void Forget()
+            {
+                scenes.Clear();
+                resolved.Clear();
+                withSceneId.Clear();
+            }
         }
 
         static Object FindRenamed(GlobalObjectId key)

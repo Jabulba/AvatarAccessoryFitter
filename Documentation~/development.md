@@ -14,6 +14,10 @@ Applying a fit first moves the whole necklace, in `NecklaceFitter.Place`. The co
 
 Without a humanoid rig, `CordDrape` fits the marked path to the surface instead. It starts from where the necklace is, so applying such a fit does not move the necklace object.
 
+## When the window works
+
+Fitting and measuring take from tens to hundreds of milliseconds, so the window does it only after a change. `Sync` works everything out once, and `LookForChanges` asks twice a second whether the avatar or the necklace moved. This also holds when there is no fit or the fit has a problem. Drawing only shows what `Sync` left: marks made of many triangles are kept as one mesh. `FitChecks` counts the runs of `Sync`, and a test uses it to make sure that nothing repeats.
+
 ## Run the tests
 
 In a project you can throw away, with the Unity Test Framework installed, add the package to `testables` in `Packages/manifest.json`:

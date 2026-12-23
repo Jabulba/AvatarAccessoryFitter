@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -47,17 +48,40 @@ namespace Jabulba.AvatarAccessoryFitter
             DrawCordPath(fit.Path, fit.OpenCord);
         }
 
-        static void DrawFaces(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, IReadOnlyList<ClearanceReading> readings)
+        // The outlines of the measured triangles, kept between redraws.
+        readonly Dictionary<IReadOnlyList<ClearanceReading>, Mesh> faceWires = new();
+        readonly HashSet<IReadOnlyList<ClearanceReading>> usedWires = new();
+
+        void DrawFaces(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, IReadOnlyList<ClearanceReading> readings)
         {
-            for (int face = 0; face < readings.Count; face++)
+            usedWires.Add(readings);
+            if (!faceWires.TryGetValue(readings, out var wire) || !wire)
             {
-                Handles.color = readings[face].Color;
-                for (int j = 0; j < 3; j++)
-                    Handles.DrawLine(vertices[triangles[3 * face + j]], vertices[triangles[3 * face + (j + 1) % 3]]);
+                var points = new List<Vector3>(readings.Count * 6);
+                var colors = new List<Color>(readings.Count * 6);
+                for (int face = 0; face < readings.Count; face++)
+                    for (int corner = 0; corner < 6; corner++)
+                    {
+                        points.Add(vertices[triangles[3 * face + (corner + 1) / 2 % 3]]);
+                        colors.Add(readings[face].Color);
+                    }
+                Shape(ref wire, points, MeshTopology.Lines, colors);
+                faceWires[readings] = wire;
             }
+            Paint(wire, Color.white, true);
         }
 
-        static void DrawRigidPart(string label, RigidFitPreview part)
+        void ForgetFaceWires()
+        {
+            foreach (var old in faceWires.Keys.Where(readings => !usedWires.Contains(readings)).ToArray())
+            {
+                DestroyImmediate(faceWires[old]);
+                faceWires.Remove(old);
+            }
+            usedWires.Clear();
+        }
+
+        void DrawRigidPart(string label, RigidFitPreview part)
         {
             if (part == null) return;
             using var draw = new Handles.DrawingScope(Color.white);

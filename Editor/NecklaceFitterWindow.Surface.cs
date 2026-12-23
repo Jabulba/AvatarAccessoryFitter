@@ -12,7 +12,8 @@ namespace Jabulba.AvatarAccessoryFitter
         FittingSurfacePreview displayedSurface;
         IReadOnlyList<FittingSurfaceSelection> SurfaceChoices =>
             displayedSurface?.Selections ?? System.Array.Empty<FittingSurfaceSelection>();
-        Vector3[] fittingSurfaceLines = {};
+        FittingSurfacePreview wiredSurface;
+        Mesh surfaceWire;
         // The mesh under the mouse in this window is tinted in the Scene view.
         GameObject pointedMesh, pointedNow;
         Mesh pointedShape;
@@ -141,33 +142,26 @@ namespace Jabulba.AvatarAccessoryFitter
             pointedShape.SetTriangles(mesh.triangles, 0);
         }
 
+        // An avatar has around a hundred thousand triangles, so keep the lines between redraws.
         void DrawFittingSurface(FittingSurfacePreview preview)
         {
-            var triangles = preview.Triangles;
-            if (fittingSurfaceLines.Length != triangles.Count * 6)
-                fittingSurfaceLines = new Vector3[triangles.Count * 6];
-            for (int i = 0; i < triangles.Count; i++)
+            if (preview == null) return;
+            if (wiredSurface != preview || !surfaceWire)
             {
-                var triangle = triangles[i];
-                int index = i * 6;
-                fittingSurfaceLines[index] = triangle.A;
-                fittingSurfaceLines[index + 1] = triangle.B;
-                fittingSurfaceLines[index + 2] = triangle.B;
-                fittingSurfaceLines[index + 3] = triangle.C;
-                fittingSurfaceLines[index + 4] = triangle.C;
-                fittingSurfaceLines[index + 5] = triangle.A;
+                wiredSurface = preview;
+                var points = new List<Vector3>(preview.Triangles.Count * 6);
+                foreach (var face in preview.Triangles)
+                {
+                    points.Add(face.A);
+                    points.Add(face.B);
+                    points.Add(face.B);
+                    points.Add(face.C);
+                    points.Add(face.C);
+                    points.Add(face.A);
+                }
+                Shape(ref surfaceWire, points, MeshTopology.Lines);
             }
-            var previousDepthTest = Handles.zTest;
-            Handles.zTest = CompareFunction.Always;
-            try
-            {
-                using var drawing = new Handles.DrawingScope(new Color(.35f, 1f, .65f, .4f), Matrix4x4.identity);
-                if (fittingSurfaceLines.Length > 0) Handles.DrawLines(fittingSurfaceLines);
-            }
-            finally
-            {
-                Handles.zTest = previousDepthTest;
-            }
+            Paint(surfaceWire, new Color(.35f, 1f, .65f, .4f), true);
         }
     }
 }

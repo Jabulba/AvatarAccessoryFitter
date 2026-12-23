@@ -49,6 +49,9 @@ namespace Jabulba.AvatarAccessoryFitter
             worn.Mesh == bakedMesh && fitter.WearsBreathing && (nothingNew || SameShape(displayedFit, bakedFit));
         bool wearsFit;
 
+        /// <summary>How often this window has worked out the fit. It stays the same while nothing changes.</summary>
+        public int FitChecks { get; private set; }
+
         /// <summary>The necklace in the scene is the fit this window shows.</summary>
         public bool ShowsWornFit
         {
@@ -194,7 +197,8 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             else ContinueSetup();
             pathProblem = fitter.PathProblem;
-            displayedSurface = fitter.CaptureFittingSurface();
+            var surface = fitter.CaptureFittingSurface();
+            if (!surface.Same(displayedSurface)) displayedSurface = surface;
             if (!displayedSurface.HasUsableSurface || fitter.AutomaticFitProblem != null || placement != Placement.None)
                 showAutomaticFit = false;
             displayedFit = showAutomaticFit ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(displayedSurface)) : null;
@@ -217,7 +221,8 @@ namespace Jabulba.AvatarAccessoryFitter
             else if (!Dragging)
             {
                 inTheWay = fitter.ClothingInTheWay(displayedFit, NearNeck);
-                status = fitter.ReviewBake();
+                status = fitter.ReviewBake(displayedFit);
+                offered = status.FailedChecks.Count > 0 ? FixFor(status.FailedChecks[0]) : default;
                 needsSceneSave = status.HardStop != null && fitter.NeedsSceneSave;
             }
             if (displayedFit != null && reachOf != fitter)
@@ -228,7 +233,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     displayedFit.Path[displayedFit.LandmarkSection(CordLandmark.RightShoulder)]) * 1000;
                 reachMm = Mathf.Clamp(Mathf.Ceil(span * .045f) * 10, 20, 500);
             }
-            if ((displayedFit ?? triedOn) != null) fitter.RememberScene();
+            // A necklace that cannot be fitted stays that way until something changes too.
+            fitter.RememberScene();
+            FitChecks++;
             ReadAttachment();
             shown = FindStep();
         }
@@ -255,8 +262,14 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void OnInspectorUpdate()
         {
-            if (Playing || !fitter || !fitter.Necklace || Dragging || EditorApplication.timeSinceStartup - syncedAt < .5) return;
-            if (!stale && (shown == FitStep.Choose && triedOn == null && !triesSoon || displayedFit == null && AlreadyFitted || (displayedFit ?? triedOn) != null && !fitter.SceneChanged()))
+            if (EditorApplication.timeSinceStartup - syncedAt >= .5) LookForChanges();
+        }
+
+        /// <summary>Work out the fit again if something in the scene has changed. This happens twice a second while the window is open.</summary>
+        public void LookForChanges()
+        {
+            if (Playing || !fitter || !fitter.Necklace || Dragging) return;
+            if (!stale && !triesSoon && (displayedFit == null && AlreadyFitted || !fitter.SceneChanged()))
             {
                 syncedAt = EditorApplication.timeSinceStartup;
                 // Filling in a link by hand does not count as a change of the hierarchy.
@@ -511,7 +524,7 @@ namespace Jabulba.AvatarAccessoryFitter
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Show")) Locate(issue);
-                if (FixFor(issue) is var (label, fix) && label != null && GUILayout.Button(label)) fix();
+                if (offered.label != null && GUILayout.Button(offered.label)) offered.fix();
             }
         }
 
@@ -522,6 +535,9 @@ namespace Jabulba.AvatarAccessoryFitter
             return issue.MeasuredMm < 0 ? $"{part} goes {-issue.MeasuredMm:0.0#} mm into the body."
                 : $"{part} is {issue.MeasuredMm:0.0#} mm from the body. You asked for {issue.RequestedMm:0.##} mm.";
         }
+
+        // Worked out together with the review. Asking again for every step of a drag would measure the whole cord each time.
+        (string label, System.Action fix) offered;
 
         (string label, System.Action fix) FixFor(FailedFitCheck issue)
         {

@@ -140,12 +140,10 @@ namespace Jabulba.AvatarAccessoryFitter
             DrawPathReview(displayedFit);
         }
 
-        void DrawFitPreview(FittingSurfacePreview surface)
+        void DrawFitPreview()
         {
-            var baseline = fitter.PreviewAutomaticFit(surface);
-            if (baseline == null) return;
-            var edited = fitter.PreviewEditedFit(baseline);
-            edited = FrontDragPreview ?? edited;
+            if (displayedSurface == null || fitter.PreviewAutomaticFit(displayedSurface) is not CordFitPreview baseline) return;
+            var edited = FrontDragPreview ?? fitter.PreviewEditedFit(baseline);
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint)
             {
@@ -176,6 +174,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 DrawFitGeometry(edited);
                 DrawPathMarks(edited, baseline, camera);
                 DrawFitReading(edited, camera.transform.forward);
+                ForgetFaceWires();
             }
             DrawGrips(edited);
         }

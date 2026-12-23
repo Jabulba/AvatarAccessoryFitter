@@ -102,6 +102,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         internal ClearanceSurface ClearanceIndex => fittingSurface.ClearanceIndex;
+        internal bool RestsOn(FittingSurfacePreview surface) => surface == fittingSurface || surface.Signature == fittingSurface.Signature;
         readonly FittingSurfacePreview fittingSurface;
         readonly CordSections sections;
         readonly PendantPlacement pendant;
