@@ -265,6 +265,15 @@ namespace Jabulba.AvatarAccessoryFitter
             requestedClearanceMm = millimeters;
         }
 
+        /// <summary>Show this fit roughly with another distance, without choosing it.</summary>
+        internal CordFitPreview DragClearance(CordFitPreview baseline, float millimeters)
+        {
+            float chosen = requestedClearanceMm;
+            requestedClearanceMm = millimeters;
+            try { return baseline.DragFront(frontDropMm, horizontalShiftMm).WithCorrections(this, Corrections); }
+            finally { requestedClearanceMm = chosen; }
+        }
+
         public string AutomaticFitProblem => PathProblem ?? (confirmed ? null : "Confirm the cord path before fitting.");
 
         public CordFitPreview PreviewAutomaticFit() => PreviewAutomaticFit(CaptureFittingSurface());

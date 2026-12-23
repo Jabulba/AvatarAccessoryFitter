@@ -42,6 +42,23 @@ namespace Jabulba.AvatarAccessoryFitter
             return true;
         }
 
+        /// <summary>Changes whenever the user decides something that shapes the fit.</summary>
+        internal Hash128 Choices
+        {
+            get
+            {
+                var choices = new Hash128();
+                foreach (float value in new[] { requestedClearanceMm, claspClearanceMm, pendantClearanceMm, frontDropMm, drapeWidthMm,
+                    horizontalShiftMm, rightShoulderLiftMm, leftShoulderLiftMm }) choices.Append(value);
+                foreach (int value in new[] { overrideClaspClearance ? 1 : 0, overridePendantClearance ? 1 : 0, manual ? 1 : 0,
+                    (int)rightShoulderSpan, (int)leftShoulderSpan }) choices.Append(value);
+                foreach (var mark in landmarks.Concat(guides)) choices.Append(mark.ToString("R"));
+                foreach (var piece in pieces) choices.Append((int)piece.Role);
+                foreach (var choice in surfaceChoices) choices.Append(JsonUtility.ToJson(choice));
+                return choices;
+            }
+        }
+
         // Keep the fitting draft on its source across repeated bakes, Undo and Redo.
         // A script reload drops this, so read it again when it is first needed.
         Dictionary<Renderer, NecklaceHistory> histories;
@@ -115,25 +132,25 @@ namespace Jabulba.AvatarAccessoryFitter
         string ValidateBake(out CordFitPreview preview)
         {
             preview = null;
-            if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before baking.";
+            if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before applying the fit.";
             preview = PreviewEditedFit();
-            if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before baking.";
+            if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before applying the fit.";
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
             if (!AssetDatabase.Contains(SourceMesh(cord)))
-                return "Save the original cord mesh as an asset before baking.";
+                return "Save the original cord mesh as an asset before applying the fit.";
             if (!HasSceneId(necklace) || !HasSceneId(cord) || pieces.Any(p => !HasSceneId(p.Renderer)) ||
                 surfaceChoices.Any(choice => !HasSceneId(choice.Source)))
-                return "Save the scenes containing the necklace and its fitting surfaces before baking.";
+                return "Save the scenes containing the necklace and its fitting surfaces before applying the fit.";
             var saved = For(cord);
             if (saved && Resolve<GameObject>(saved.rootId) != necklace)
-                return "Select the original necklace root before baking another version.";
+                return "Select the original necklace root before applying another fit.";
             if (saved && (!saved.original.Mesh || saved.original.Mesh != SourceMesh(cord)))
-                return "The original mesh is missing or the assignment changed. Recover the original setup before baking.";
+                return "The original mesh is missing or the assignment changed. Recover the original setup before applying the fit.";
             if (saved && !AssetDatabase.IsOpenForEdit(saved))
-                return "Make the original setup and version history writable before baking.";
+                return "Make the original setup and version history writable before applying the fit.";
             if (!saved && System.IO.File.Exists(PathFor(Id(cord))))
-                return "The original setup cannot be read. Repair the history file before baking.";
+                return "The original setup cannot be read. Repair the history file before applying the fit.";
             return null;
         }
 
@@ -165,7 +182,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (review != ReviewBake() || assigned != SharedMesh(cord) ||
                     choices != JsonUtility.ToJson(CaptureChoices()))
                 {
-                    LastBakeError = "The fit changed during review. Check the current result before baking.";
+                    LastBakeError = "The fit changed during review. Check the current result before applying the fit.";
                     return null;
                 }
             }
@@ -322,14 +339,14 @@ namespace Jabulba.AvatarAccessoryFitter
             var root = PendantRoot(preview);
             if (root)
             {
-                Undo.RecordObject(root, "Bake necklace");
+                Undo.RecordObject(root, "Apply necklace fit");
                 MovePendant(root, preview.Pendant.Displacement);
                 KeepOverride(root);
             }
             var node = ClaspRoot(preview);
             if (!node) return;
             var pose = ClaspPose(node, preview.Clasp);
-            Undo.RecordObject(node, "Bake necklace");
+            Undo.RecordObject(node, "Apply necklace fit");
             node.SetLocalPositionAndRotation(pose.position, pose.rotation);
             KeepOverride(node);
         }
@@ -357,8 +374,8 @@ namespace Jabulba.AvatarAccessoryFitter
             BakeReview newRisk = null;
             try
             {
-                TakeOffBreath("Bake necklace");
-                Undo.RecordObject(owner, "Bake necklace");
+                TakeOffBreath("Apply necklace fit");
+                Undo.RecordObject(owner, "Apply necklace fit");
                 PlaceRigidParts(preview);
                 Vector3[] pose;
                 if (owner is SkinnedMeshRenderer renderer)
@@ -485,6 +502,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 expectBaked = true;
                 showOriginal = false;
+                step = FitStep.Done;
             }
             Refresh();
             return result;

@@ -16,43 +16,115 @@ namespace Jabulba.AvatarAccessoryFitter
             .Where(item => item));
 
         /// <summary>The avatar that would wear the necklace.</summary>
-        public GameObject AttachmentAvatar => necklace && Wearer is AvatarNeck wearer ? wearer.Avatar.gameObject : null;
-
-        /// <summary>Bones on the avatar that a necklace can follow, the best one first.</summary>
-        public IReadOnlyList<HumanBodyBones> AttachmentBones => necklace && Wearer is AvatarNeck wearer
-            ? NecklaceBones.Where(bone => wearer.Avatar.GetBoneTransform(bone)).ToArray() : Array.Empty<HumanBodyBones>();
-
-        /// <summary>What makes the necklace follow the avatar, or null when nothing does.</summary>
-        public string Attachment
+        public GameObject AttachmentAvatar
         {
             get
             {
-                if (!necklace || Wearer is not AvatarNeck wearer) return null;
-                for (var node = necklace.transform; node && node != wearer.Avatar.transform; node = node.parent)
-                    foreach (var component in node.GetComponents<Component>())
-                        if (LinkName(component) is string name) return name;
-                if (!necklace.transform.IsChildOf(wearer.Avatar.transform)) return null;
-                var bones = Enumerable.Range(0, (int)HumanBodyBones.LastBone)
-                    .Select(bone => wearer.Avatar.GetBoneTransform((HumanBodyBones)bone)).Where(bone => bone).ToHashSet();
-                for (var node = necklace.transform.parent; node && node != wearer.Avatar.transform; node = node.parent)
-                    if (bones.Contains(node)) return "under the " + node.name + " bone";
-                return null;
+                if (!necklace) return null;
+                if (Wearer is AvatarNeck wearer) return wearer.Avatar.gameObject;
+                if (avatar) return avatar;
+                // A finished necklace on an avatar without a humanoid rig.
+                return (BakedVersion?.surfaces ?? Array.Empty<SavedSurface>()).Select(saved => NecklaceHistory.Resolve<GameObject>(saved.id))
+                    .Where(source => source).Select(source => source.transform).Prepend(necklace.transform.parent)
+                    .Select(AvatarAround).FirstOrDefault(root => root);
             }
         }
 
-        static string LinkName(Component component)
+        static GameObject AvatarAround(Transform node)
+        {
+            if (!node) return null;
+            var parts = node.GetComponentsInParent<Component>(true).Where(part => part).ToArray();
+            var root = parts.FirstOrDefault(part => part.GetType().Name == "VRCAvatarDescriptor") ?? parts.LastOrDefault(part => part is Animator);
+            return root ? root.gameObject : null;
+        }
+
+        /// <summary>Bones on the avatar that a necklace can follow, the best one for a hanging necklace first.</summary>
+        public IReadOnlyList<HumanBodyBones> AttachmentBones => necklace && Wearer is AvatarNeck wearer
+            ? NecklaceBones.Where(bone => wearer.Avatar.GetBoneTransform(bone)).ToArray() : Array.Empty<HumanBodyBones>();
+
+        /// <summary>The cord lies around the neck like a collar instead of hanging down on the chest.</summary>
+        public bool SitsHigh => cord && Wearer is AvatarNeck wearer &&
+            WorldVertices(cord).Min(vertex => vertex.y) > wearer.Neck.y - wearer.Shoulders * .2f;
+
+        /// <summary>What makes the necklace follow the avatar, or null when nothing does.</summary>
+        public string Attachment => FindAttachment()?.how;
+
+        /// <summary>The bone that the necklace follows, when that is known.</summary>
+        public Transform AttachedBone => FindAttachment()?.bone;
+
+        internal (string how, Transform bone)? FindAttachment()
+        {
+            // Nothing outside the avatar is uploaded with it.
+            if (AttachmentAvatar is not GameObject root || !root || !necklace.transform.IsChildOf(root.transform)) return null;
+            for (var node = necklace.transform; node && node != root.transform; node = node.parent)
+                foreach (var component in node.GetComponents<Component>())
+                    if (LinkOf(component, root) is { } link) return link;
+            // The link can be on one of the necklace's own bones.
+            foreach (var component in necklace.GetComponentsInChildren<Component>(true))
+                if (LinkOf(component, root) is { } link) return link;
+            var bones = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                .Where(skin => !skin.transform.IsChildOf(necklace.transform)).SelectMany(skin => skin.bones).Where(bone => bone).ToHashSet();
+            if (Wearer is AvatarNeck wearer)
+                for (int i = 0; i < (int)HumanBodyBones.LastBone; i++)
+                    if (wearer.Avatar.GetBoneTransform((HumanBodyBones)i) is Transform bone && bone) bones.Add(bone);
+            for (var node = necklace.transform.parent; node && node != root.transform; node = node.parent)
+                if (bones.Contains(node)) return ("under the " + node.name + " bone", node);
+            return null;
+        }
+
+        // Moving this object moves the cord.
+        bool CarriesCord(Transform node) => node && (necklace.transform.IsChildOf(node) || cord && (cord.transform.IsChildOf(node) ||
+            cord is SkinnedMeshRenderer skin && skin.bones.Any(bone => bone && bone.IsChildOf(node))));
+
+        (string how, Transform bone)? LinkOf(Component component, GameObject root)
         {
             if (!component) return null;
-            switch (component.GetType().Name)
+            string type = component.GetType().Name;
+            if (type is "ParentConstraint" or "VRCParentConstraint" or "ModularAvatarBoneProxy" or "ModularAvatarMergeArmature")
             {
-                case "ParentConstraint" or "VRCParentConstraint": return "with a Parent Constraint";
-                case "ModularAvatarBoneProxy" or "ModularAvatarMergeArmature": return "with Modular Avatar";
-                case "VRCFury":
+                if (!CarriesCord(component.transform)) return null;
+                if (type.StartsWith("Modular")) return ("with Modular Avatar", null);
+                Transform source;
+                if (component is UnityEngine.Animations.ParentConstraint constraint)
+                    source = Enumerable.Range(0, constraint.sourceCount).Select(i => constraint.GetSource(i).sourceTransform).FirstOrDefault(item => item);
+                else
                     using (var data = new SerializedObject(component))
-                        return data.FindProperty("content") is { propertyType: SerializedPropertyType.ManagedReference } content &&
-                            content.managedReferenceFullTypename.EndsWith("ArmatureLink") ? "with a VRCFury Armature Link" : null;
-                default: return null;
+                        source = data.FindProperty("Sources.source0.SourceTransform")?.objectReferenceValue as Transform;
+                return source ? ("with a Parent Constraint", source) : null;
             }
+            if (type != "VRCFury") return null;
+            using var fury = new SerializedObject(component);
+            if (fury.FindProperty("content") is not { propertyType: SerializedPropertyType.ManagedReference } content ||
+                !content.managedReferenceFullTypename.EndsWith("ArmatureLink")) return null;
+            // A link that was added but not filled in does nothing.
+            if (content.FindPropertyRelative("propBone")?.objectReferenceValue is not GameObject part || !part || !CarriesCord(part.transform)) return null;
+            var targets = content.FindPropertyRelative("linkTo");
+            for (int i = 0; targets != null && i < targets.arraySize; i++)
+            {
+                var target = targets.GetArrayElementAtIndex(i);
+                string offset = target.FindPropertyRelative("offset").stringValue;
+                Transform bone = null;
+                if (target.FindPropertyRelative("useBone").boolValue)
+                {
+                    if (Wearer is AvatarNeck wearer) bone = wearer.Avatar.GetBoneTransform((HumanBodyBones)target.FindPropertyRelative("bone").intValue);
+                }
+                else if (target.FindPropertyRelative("useObj").boolValue)
+                    bone = target.FindPropertyRelative("obj").objectReferenceValue is GameObject item && item ? item.transform : null;
+                else if (offset != "") bone = root.transform.Find(offset);
+                if (bone) return ("with a VRCFury Armature Link", bone);
+            }
+            return null;
+        }
+
+        /// <summary>The user attaches this necklace some other way and needs no reminder. Saved with its fits.</summary>
+        public bool AttachesByHand => SelectedHistory is NecklaceHistory saved && saved && saved.attachesByHand;
+
+        public void SetAttachesByHand(bool byHand)
+        {
+            if (AttachesByHand == byHand || SelectedHistory is not NecklaceHistory saved || !saved) return;
+            saved.attachesByHand = byHand;
+            EditorUtility.SetDirty(saved);
+            AssetDatabase.SaveAssetIfDirty(saved);
         }
 
         /// <summary>Why the necklace cannot get another parent, or null when it can.</summary>
@@ -61,13 +133,18 @@ namespace Jabulba.AvatarAccessoryFitter
             ? "This necklace is part of the avatar's prefab, so it cannot be moved. Unpack the prefab or attach it by hand." : null;
 
         /// <summary>Put the necklace under a bone without moving it in the scene.</summary>
-        public bool MoveUnderBone(HumanBodyBones bone)
+        public bool MoveUnderBone(HumanBodyBones bone) => Wearer is AvatarNeck wearer && MoveUnderBone(wearer.Avatar.GetBoneTransform(bone));
+
+        public bool MoveUnderBone(Transform bone)
         {
-            if (AttachmentProblem != null || Wearer is not AvatarNeck wearer || wearer.Avatar.GetBoneTransform(bone) is not Transform target || !target)
-                return false;
-            Reparent(target, "Attach necklace");
+            if (AttachmentProblem != null || !CanFollow(bone)) return false;
+            Reparent(bone, "Attach necklace");
             return true;
         }
+
+        /// <summary>This object is a part of the avatar that the necklace can follow.</summary>
+        public bool CanFollow(Transform bone) => bone && AttachmentAvatar is GameObject root && root &&
+            bone.IsChildOf(root.transform) && !bone.IsChildOf(necklace.transform);
 
         public static bool HasVRCFury => FuryApi != null;
 
@@ -75,22 +152,27 @@ namespace Jabulba.AvatarAccessoryFitter
             .FirstOrDefault(assembly => assembly.GetName().Name == "com.vrcfury.api")?.GetType("com.vrcfury.api.FuryComponents");
 
         /// <summary>Add a VRCFury Armature Link. The necklace stays in the avatar's root and joins the bone on upload.</summary>
-        public bool LinkWithVRCFury(HumanBodyBones bone)
+        public bool LinkWithVRCFury(HumanBodyBones bone) =>
+            Wearer is AvatarNeck wearer && wearer.Avatar.GetBoneTransform(bone) && LinkWithVRCFury<HumanBodyBones>(bone);
+
+        public bool LinkWithVRCFury(Transform bone) => CanFollow(bone) && LinkWithVRCFury<GameObject>(bone.gameObject);
+
+        bool LinkWithVRCFury<T>(T target)
         {
             // VRCFury is optional and its assembly is not there without the VRChat SDK, so look it up instead of referencing it.
             var create = FuryApi?.GetMethod("CreateArmatureLink", new[] { typeof(GameObject) });
-            if (create == null || Wearer is not AvatarNeck wearer) return false;
-            bool inside = necklace.transform.IsChildOf(wearer.Avatar.transform);
+            if (create == null || AttachmentAvatar is not GameObject root || !root) return false;
+            bool inside = necklace.transform.IsChildOf(root.transform);
             if (!inside && AttachmentProblem != null) return false;
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
-            if (!inside) Reparent(wearer.Avatar.transform, "Attach necklace");
+            if (!inside) Reparent(root.transform, "Attach necklace");
             var before = necklace.GetComponents<Component>();
             var link = create.Invoke(null, new object[] { necklace });
             // The fit is already in the right place. Do not snap it to the bone or merge its own bones.
             link.GetType().GetMethod("SetRecursive").Invoke(link, new object[] { false });
             link.GetType().GetMethod("SetAlign").Invoke(link, new object[] { false });
-            link.GetType().GetMethod("LinkTo", new[] { typeof(HumanBodyBones), typeof(string) }).Invoke(link, new object[] { bone, "" });
+            link.GetType().GetMethod("LinkTo", new[] { typeof(T), typeof(string) }).Invoke(link, new object[] { target, "" });
             foreach (var added in necklace.GetComponents<Component>().Except(before))
             {
                 Undo.RegisterCreatedObjectUndo(added, "Attach necklace");
@@ -104,46 +186,6 @@ namespace Jabulba.AvatarAccessoryFitter
         void Reparent(Transform parent, string action)
         {
             if (necklace.transform.parent != parent) Undo.SetTransformParent(necklace.transform, parent, true, action);
-        }
-    }
-
-    public sealed partial class NecklaceFitterWindow
-    {
-        HumanBodyBones? attachTo;
-
-        void DrawAttachment()
-        {
-            var avatar = fitter.AttachmentAvatar;
-            if (!avatar) return;
-            if (fitter.Attachment is string attached)
-            {
-                EditorGUILayout.LabelField("Attached to the avatar " + attached + ".", EditorStyles.wordWrappedMiniLabel);
-                return;
-            }
-            EditorGUILayout.HelpBox($"Not attached to {avatar.name} yet. As soon as the avatar moves, the necklace stays behind and can end up inside the body. " +
-                "Attach it here, or do it your own way.", MessageType.Warning);
-            var bones = fitter.AttachmentBones;
-            if (bones.Count == 0) return;
-            int index = attachTo is HumanBodyBones chosen ? Mathf.Max(0, bones.ToList().IndexOf(chosen)) : 0;
-            index = EditorGUILayout.Popup("Follow bone", index, bones.Select(bone => ObjectNames.NicifyVariableName(bone.ToString())).ToArray());
-            attachTo = bones[index];
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                if (NecklaceFitter.HasVRCFury && GUILayout.Button(new GUIContent("VRCFury Armature Link",
-                    "Keep the necklace in the avatar's root. VRCFury joins it to the bone when you upload.")))
-                    Attached(fitter.LinkWithVRCFury(bones[index]));
-                using (new EditorGUI.DisabledScope(fitter.AttachmentProblem != null))
-                    if (GUILayout.Button(new GUIContent("Move Under Bone", "Move the necklace into the avatar's bones now.")))
-                        Attached(fitter.MoveUnderBone(bones[index]));
-            }
-            if (fitter.AttachmentProblem != null) EditorGUILayout.HelpBox(fitter.AttachmentProblem, MessageType.Info);
-        }
-
-        void Attached(bool done)
-        {
-            if (!done) return;
-            Refresh();
-            GUIUtility.ExitGUI();
         }
     }
 }

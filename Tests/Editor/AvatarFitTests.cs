@@ -248,6 +248,172 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void APartOfTheAvatarIsNotTakenForTheNecklace([Values("Body", "Spine", "Trousers")] string name, [Values] bool opening)
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            var trousers = new GameObject("Trousers", typeof(SkinnedMeshRenderer)).GetComponent<SkinnedMeshRenderer>();
+            trousers.transform.SetParent(avatar.transform, false);
+            var tube = Object.Instantiate(loop.GetComponent<MeshFilter>().sharedMesh);
+            meshes.Add(tube);
+            tube.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, tube.vertexCount).ToArray();
+            tube.bindposes = new[] { Matrix4x4.identity };
+            trousers.sharedMesh = tube;
+            trousers.bones = new[] { avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.LeftUpperLeg) };
+            var part = avatar.GetComponentsInChildren<Transform>().Single(node => node.name == name).gameObject;
+
+            SessionState.EraseString("Jabulba.AvatarAccessoryFitter.LastNecklace");
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            if (opening)
+            {
+                Selection.activeGameObject = part;
+                try { window.ReviewSelection(); }
+                finally { Selection.activeGameObject = null; }
+            }
+            // A mesh without a skeleton can be the necklace, so a choice made by hand is respected.
+            else if (name != "Body") window.ChooseNecklace(part);
+            Assert.That(!window.Workflow.Necklace, Is.True);
+
+            window.ChooseNecklace(loop);
+            window.ContinueSetup();
+            Assert.That(window.Workflow.Avatar, Is.EqualTo(avatar));
+        }
+
+        [Test]
+        public void ThePendantLeadsToTheWholeNecklace()
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pendant.name = "Pendant";
+            pendant.transform.SetParent(loop.transform, false);
+            pendant.transform.localPosition = new Vector3(0, -.02f, .08f);
+            pendant.transform.localScale = Vector3.one * .02f;
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(pendant);
+            Assert.That(window.Workflow.Necklace, Is.EqualTo(loop));
+        }
+
+        [Test]
+        public void AnObjectWithoutMeshesIsNotANecklace()
+        {
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            var empty = new GameObject("Empty");
+            try
+            {
+                window.ChooseNecklace(empty);
+                Assert.That(!window.Workflow.Necklace, Is.True);
+            }
+            finally { Object.DestroyImmediate(empty); }
+        }
+
+        [TestCase("Loop, Avatar", true, true)]
+        [TestCase("Avatar, Loop", true, true)]
+        [TestCase("Loop, Body", true, true)]
+        [TestCase("Loop, Lamp", true, false)]
+        [TestCase("Lamp, Avatar", false, true)]
+        [TestCase("Loop, Avatar, Lamp", false, false)]
+        [TestCase("Loop, Other loop", false, false)]
+        [TestCase("Avatar, Other avatar", false, false)]
+        public void TheWindowStartsWithTheSelectedNecklaceAndAvatar(string selection, bool necklace, bool wearer)
+        {
+            var extra = new List<GameObject>();
+            try
+            {
+                Build(.06f);
+                PlaceLoop(Neck, Quaternion.identity);
+                // A second avatar, so that the first one is not simply the only choice.
+                extra.Add(Object.Instantiate(avatar));
+                extra[^1].name = "Other avatar";
+                extra.Add(Object.Instantiate(loop));
+                extra[^1].name = "Other loop";
+                extra.Add(new GameObject("Lamp"));
+                var all = extra.Append(loop).Append(avatar).Append(avatar.transform.Find("Body").gameObject).ToArray();
+                Selection.objects = selection.Split(", ").Select(name => (Object)all.Single(item => item.name == name)).ToArray();
+
+                SessionState.EraseString("Jabulba.AvatarAccessoryFitter.LastNecklace");
+                window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                window.ReviewSelection();
+                Assert.That(window.Step, Is.EqualTo(FitStep.Choose));
+                Assert.That(window.Workflow.Necklace ? window.Workflow.Necklace.name : null, Is.EqualTo(necklace ? "Loop" : null));
+                // The avatar shows only together with a necklace, so choose one if there is none.
+                if (!necklace)
+                {
+                    window.ChooseNecklace(loop);
+                    Assert.That(window.Step, Is.EqualTo(FitStep.Choose));
+                }
+                Assert.That(window.Workflow.Avatar ? window.Workflow.Avatar.name : null, Is.EqualTo(wearer ? "Avatar" : null));
+            }
+            finally
+            {
+                Selection.objects = new Object[0];
+                foreach (var item in extra) Object.DestroyImmediate(item);
+            }
+        }
+
+        [Test]
+        public void SlidingTheDistanceMovesTheNecklaceBeforeItIsChosen()
+        {
+            SetUpWindow();
+            float gap = window.Workflow.RequestedClearanceMm;
+            var still = window.Workflow.PreviewEditedFit();
+            window.DragCordClearance(gap + 6);
+            var shown = window.FrontDragPreview;
+            Assert.That(Vector3.Distance(shown.Front, still.Front) * 1000, Is.EqualTo(6).Within(2));
+            Assert.That(shown.RequestedClearanceMm, Is.EqualTo(gap + 6));
+            Assert.That(window.Workflow.RequestedClearanceMm, Is.EqualTo(gap));
+            Assert.That(window.Workflow.PreviewEditedFit(), Is.SameAs(still));
+
+            window.EndCordClearanceDrag();
+            Assert.That(window.FrontDragPreview, Is.Null);
+            Assert.That(window.Workflow.RequestedClearanceMm, Is.EqualTo(gap + 6));
+            Assert.That(Vector3.Distance(window.Workflow.PreviewEditedFit().Front, shown.Front) * 1000, Is.LessThan(2));
+        }
+
+        [Test]
+        public void FurCanBeChosenOnlyWhereThereIsSome([Values] bool fur)
+        {
+            Build(.06f, fur);
+            PlaceLoop(Neck, Quaternion.identity);
+            if (!fur)
+            {
+                // The usual test body has a separate neck. Use one piece from the hips to the head.
+                var body = new Mesh();
+                body.CombineMeshes(new[] { Part(PrimitiveType.Cylinder, new Vector3(0, 1.3f, 0), new Vector3(.06f, .4f, .06f), Quaternion.identity) }, true, true);
+                meshes.Add(body);
+                avatar.transform.Find("Body").GetComponent<MeshFilter>().sharedMesh = body;
+            }
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(loop);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
+            Assert.That(window.Workflow.PreviewEditedFit(), Is.Not.Null);
+            Assert.That(window.CanChooseFur, Is.EqualTo(fur));
+        }
+
+        [Test]
+        public void AClearedAvatarStaysClearedUntilAnotherIsChosen()
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(loop);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Choose));
+            Assert.That(window.Workflow.Avatar, Is.EqualTo(avatar));
+
+            window.ChooseAvatar(null);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Choose));
+            Assert.That(!window.Workflow.Avatar, Is.True);
+            window.StartFitting();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Choose));
+
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
+        }
+
+        [Test]
         public void AnAvatarChosenBeforeTheNecklaceIsKept()
         {
             Build(.06f);
@@ -495,6 +661,117 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Undo.PerformUndo();
             Assert.That(loop.transform.parent, Is.Null);
             Assert.That(loop.GetComponents<Component>().Length, Is.EqualTo(components));
+        }
+
+        [Test]
+        public void ALinkThatLeadsNowhereDoesNotCount()
+        {
+            SetUpWindow();
+            var workflow = window.Workflow;
+            loop.transform.SetParent(avatar.transform, true);
+            var link = loop.AddComponent<UnityEngine.Animations.ParentConstraint>();
+            Assert.That(workflow.Attachment, Is.Null, "Nothing to follow yet.");
+            var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            link.AddSource(new UnityEngine.Animations.ConstraintSource { sourceTransform = spine, weight = 1 });
+            Assert.That(workflow.Attachment, Does.Contain("Constraint"));
+            Assert.That(workflow.AttachedBone, Is.EqualTo(spine));
+            loop.transform.SetParent(null, true);
+            Assert.That(workflow.Attachment, Is.Null, "Outside the avatar it is not uploaded.");
+        }
+
+        [Test]
+        public void AVRCFuryLinkCountsOnceItIsFilledIn()
+        {
+            if (!NecklaceFitter.HasVRCFury) Assert.Ignore("VRCFury is not installed in this project.");
+            SetUpWindow();
+            var workflow = window.Workflow;
+            Assert.That(workflow.LinkWithVRCFury(HumanBodyBones.Neck), Is.True);
+            Assert.That(workflow.AttachedBone.name, Is.EqualTo("Neck"));
+            using var data = new SerializedObject(loop.GetComponents<MonoBehaviour>().Single());
+            var part = data.FindProperty("content.propBone");
+            part.objectReferenceValue = null;
+            data.ApplyModifiedProperties();
+            Assert.That(workflow.Attachment, Is.Null, "The link moves nothing.");
+            part.objectReferenceValue = loop;
+            var target = data.FindProperty("content.linkTo").GetArrayElementAtIndex(0);
+            target.FindPropertyRelative("useBone").boolValue = false;
+            target.FindPropertyRelative("offset").stringValue = "Hips/Spine";
+            data.ApplyModifiedProperties();
+            Assert.That(workflow.AttachedBone.name, Is.EqualTo("Spine"), "The link names a path.");
+            data.FindProperty("content.linkTo").ClearArray();
+            data.ApplyModifiedProperties();
+            Assert.That(workflow.Attachment, Is.Null, "The link leads nowhere.");
+        }
+
+        [Test]
+        public void AnAvatarWithoutAHumanoidRigCanWearTheNecklaceToo()
+        {
+            Build(.06f);
+            Object.DestroyImmediate(avatar.GetComponent<Animator>());
+            PlaceLoop(Neck, Quaternion.identity);
+            fitter.SelectNecklace(loop);
+            fitter.SelectAvatar(avatar);
+            Assert.That(fitter.AttachmentAvatar, Is.EqualTo(avatar));
+            Assert.That(fitter.AttachmentBones, Is.Empty);
+            Assert.That(fitter.Attachment, Is.Null);
+            Assert.That(fitter.MoveUnderBone(loop.transform), Is.False, "It cannot follow itself.");
+            Assert.That(fitter.MoveUnderBone(avatar.GetComponentsInChildren<Transform>().Single(node => node.name == "Neck")), Is.True);
+            Assert.That(loop.transform.parent.name, Is.EqualTo("Neck"));
+        }
+
+        [TestCase(0, true)]
+        [TestCase(-.15f, false)]
+        public void OnlyACordAroundTheNeckSitsHigh(float height, bool high)
+        {
+            Build(.06f);
+            PlaceLoop(Neck + Vector3.up * height, Quaternion.identity);
+            fitter.SelectNecklace(loop);
+            fitter.SelectAvatar(avatar);
+            Assert.That(fitter.SitsHigh, Is.EqualTo(high));
+        }
+
+        [Test]
+        public void ClothingInTheWayIsNamedUntilTheNecklaceLiesOverItOrMayGoThrough()
+        {
+            Build(.06f);
+            var collar = WearCollar(.069f, .073f, 1.42f, 1.47f);
+            var mane = WearCollar(.069f, .073f, 1.42f, 1.47f);
+            mane.name = "Mane";
+            fitter.SetFrontDrop(-20);
+            var fit = Fit(Neck, Quaternion.identity);
+            GameObject[] InTheWay(CordFitPreview worn) => fitter.ClothingInTheWay(worn).Select(item => item.Source).ToArray();
+
+            Assert.That(InTheWay(fit), Is.EqualTo(new[] { collar }), "Fur moves aside.");
+            Assert.That(collar.GetComponent<Renderer>().bounds.Contains(fitter.ClothingInTheWay(fit)[0].Point), Is.True);
+            fitter.LeaveClothing(collar);
+            Assert.That(InTheWay(fit), Is.Empty);
+            Undo.PerformUndo();
+            Assert.That(InTheWay(fit), Is.EqualTo(new[] { collar }));
+            fitter.SetRestsOn(collar, true);
+            Assert.That(InTheWay(fitter.PreviewAutomaticFit()), Is.Empty);
+            fitter.SetRestsOn(collar, false);
+            Assert.That(InTheWay(fit), Is.Empty, "Unticking it is an answer too.");
+        }
+
+        [Test]
+        public void TheWindowWaitsForTheUserAtEveryStep()
+        {
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.StartFitting();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Choose), "There is no necklace.");
+            window.ChooseNecklace(loop);
+            window.ChooseAvatar(avatar);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Choose));
+            Assert.That(window.VisibleSceneClearance, Is.Null, "Nothing is fitted before the user asks for it.");
+            window.StartFitting();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
+            Assert.That(window.VisibleSceneClearance, Is.Not.Null);
+            window.AcceptFit();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Apply));
+            window.ChangeFit();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
         }
 
         void AssertSame(Matrix4x4 pose)

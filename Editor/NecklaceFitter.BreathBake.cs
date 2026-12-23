@@ -270,8 +270,8 @@ namespace Jabulba.AvatarAccessoryFitter
             copy.sharedMesh = mesh;
             copy.enabled = true;
             copy.localBounds = Grown(copy.localBounds, copy.rootBone ? copy.rootBone : copy.transform, travelMm);
-            Undo.RegisterCreatedObjectUndo(node, "Bake necklace");
-            Undo.RecordObject(part, "Bake necklace");
+            Undo.RegisterCreatedObjectUndo(node, "Apply necklace fit");
+            Undo.RecordObject(part, "Apply necklace fit");
             part.enabled = false;
             KeepOverride(part);
             return copy;
@@ -350,7 +350,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     DestroyImmediate(component);
                     return;
                 }
-                Undo.RegisterCreatedObjectUndo(component, "Bake necklace");
+                Undo.RegisterCreatedObjectUndo(component, "Apply necklace fit");
                 EditorUtility.SetDirty(component);
             }
         }

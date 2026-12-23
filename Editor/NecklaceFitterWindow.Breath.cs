@@ -15,22 +15,23 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>The Scene view shows the avatar and the necklace breathing.</summary>
         public bool PlaysBreath => playing != null;
 
+        bool pickBreath;
+
         void DrawBreathing()
         {
             var clip = fitter.Breathing;
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.LabelField(new GUIContent("Breathing", "The animation that makes your avatar breathe. The necklace moves with it."), GUILayout.Width(88));
-                EditorGUI.BeginChangeCheck();
-                var chosen = (AnimationClip)EditorGUILayout.ObjectField(clip, typeof(AnimationClip), false, GUILayout.MinWidth(60));
-                if (EditorGUI.EndChangeCheck()) ChooseBreathing(chosen);
-                var found = fitter.BreathClips;
-                if (found.Count > 0 && GUILayout.Button(EditorGUIUtility.TrIconContent("icon dropdown", "Breathing animations found on this avatar"), EditorStyles.miniButton, GUILayout.Width(22)))
+                GUILayout.Label(new GUIContent("Breathing", "The animation that makes your avatar breathe. The necklace moves with it."), GUILayout.Width(118));
+                if (EditorGUILayout.DropdownButton(new GUIContent(clip ? clip.name : "Doesn’t breathe"), FocusType.Keyboard, GUILayout.MinWidth(60)))
                 {
                     var menu = new GenericMenu();
-                    foreach (var item in found)
+                    // A slash would make a submenu.
+                    foreach (var item in fitter.BreathClips)
                         menu.AddItem(new GUIContent(item.Clip.name.Replace('/', '\u2215')), item.Clip == clip, () => ChooseBreathing(item.Clip));
-                    menu.AddItem(new GUIContent("None"), !clip, () => ChooseBreathing(null));
+                    menu.AddItem(new GUIContent("Use another animation…"), false, () => pickBreath = true);
+                    menu.AddSeparator("");
+                    menu.AddItem(new GUIContent("Don’t breathe"), !clip, () => ChooseBreathing(null));
                     menu.ShowAsContext();
                 }
                 using (new EditorGUI.DisabledScope(!clip || Dragging || fitter.BreathingProblem != null))
@@ -38,20 +39,21 @@ namespace Jabulba.AvatarAccessoryFitter
                         EditorStyles.miniButton, GUILayout.Width(44)) != PlaysBreath)
                     {
                         if (PlaysBreath) StopBreath();
-                        else PlayBreath();
+                        else Later(PlayBreath);
                     }
             }
-            if (fitter.BreathingProblem is string problem) EditorGUILayout.HelpBox(problem, MessageType.Warning);
-            else if (breathNote != null) EditorGUILayout.HelpBox(breathNote, MessageType.Info);
+            if (pickBreath)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Label("Drag it here", GUILayout.Width(118));
+                    EditorGUI.BeginChangeCheck();
+                    var chosen = (AnimationClip)EditorGUILayout.ObjectField(clip, typeof(AnimationClip), false, GUILayout.MinWidth(60));
+                    if (EditorGUI.EndChangeCheck()) ChooseBreathing(chosen);
+                }
+            if (fitter.BreathingProblem is string problem) Notice(problem, Mood.Warning);
+            else if (breathNote != null) Notice(breathNote, Mood.Plain);
             else if (clip && !NecklaceFitter.HasVRCFuryLink)
-                EditorGUILayout.HelpBox("The necklace needs VRCFury to breathe with the avatar. It is not in this project.", MessageType.Info);
-        }
-
-        void DrawBreathLink()
-        {
-            if (fitter.BreathLinkProblem is string problem) EditorGUILayout.HelpBox(problem, MessageType.Warning);
-            else if (fitter.BreathesWith is AnimationClip clip && clip)
-                EditorGUILayout.LabelField($"Breathes with the avatar ({clip.name}).", EditorStyles.wordWrappedMiniLabel);
+                Notice("The necklace needs VRCFury to breathe with the avatar. It is not in this project.", Mood.Warning);
         }
 
         /// <summary>Choose the animation the necklace moves with. Null keeps it still.</summary>
@@ -59,6 +61,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             StopBreath();
             breathNote = null;
+            if (!clip) pickBreath = false;
             fitter.SetBreathing(clip);
             Refresh();
         }

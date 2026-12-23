@@ -15,7 +15,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void AnUnreadableShirtFollowsBoneAndBlendShapeChangesWithoutReselection(bool mirrored)
         {
             var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            var previousSelection = Selection.objects;
             var avatar = new GameObject("Avatar");
             var mesh = new Mesh();
             try
@@ -45,8 +44,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var necklace = new GameObject("Necklace");
                 necklace.transform.SetParent(avatar.transform, false);
                 window.Workflow.SelectNecklace(necklace);
-                Selection.activeGameObject = shirt.gameObject;
-                window.AddSelectedFittingSurfaces();
+                window.Workflow.AddFittingSurface(shirt.gameObject);
 
                 AssertPose(window, shirt, new Vector3(.2f, 0, 0), new Vector3(0, .3f, 0));
 
@@ -70,7 +68,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
             finally
             {
-                Selection.objects = previousSelection;
                 Undo.ClearUndo(window.Workflow);
                 Object.DestroyImmediate(window);
                 Object.DestroyImmediate(avatar);
@@ -89,7 +86,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var modelFile = File.ReadAllBytes(path);
             var metadata = File.ReadAllBytes(path + ".meta");
             var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            var previousSelection = Selection.objects;
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
             try
             {
@@ -100,8 +96,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(source.blendShapeCount, Is.GreaterThan(0));
 
                 window.Workflow.SelectNecklace(instance);
-                Selection.activeGameObject = renderer.gameObject;
-                window.AddSelectedFittingSurfaces();
+                window.Workflow.AddFittingSurface(renderer.gameObject);
                 var original = window.Workflow.CaptureFittingSurface();
                 Assert.That(original.HasUsableSurface, Is.True);
                 Assert.That(original.Triangles.Count, Is.GreaterThan(1));
@@ -126,7 +121,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
             finally
             {
-                Selection.objects = previousSelection;
                 Undo.ClearUndo(window.Workflow);
                 Object.DestroyImmediate(window);
                 Object.DestroyImmediate(instance);

@@ -18,36 +18,85 @@ namespace Jabulba.AvatarAccessoryFitter
 
         int ClippedParts => SurfaceChoices.Sum(choice => choice.Pieces.Count(piece => !piece.Included));
 
+        // Fur can only be in the way where the necklace is.
+        const float FurReach = .03f;
+        FittingSurfacePreview looseSurface;
+        CordFitPreview looseFit;
+        readonly List<FittingSurfacePiece> loose = new();
+        Mesh looseShape;
+
+        /// <summary>Parts near the necklace that it may be allowed to pass through.</summary>
+        IReadOnlyList<FittingSurfacePiece> LooseParts()
+        {
+            if (looseSurface == displayedSurface && looseFit == displayedFit) return loose;
+            looseSurface = displayedSurface;
+            looseFit = displayedFit;
+            loose.Clear();
+            if (displayedSurface == null || displayedFit == null) return loose;
+            var path = displayedFit.Path;
+            bool Near(Vector3 point) => path.Any(spot => (spot - point).sqrMagnitude < FurReach * FurReach);
+            for (int i = 0; i < displayedSurface.Selections.Count; i++)
+                for (int j = 0; j < displayedSurface.Selections[i].Pieces.Count; j++)
+                {
+                    var piece = displayedSurface.Selections[i].Pieces[j];
+                    if (!piece.Usable || displayedSurface.IsBody(i, j)) continue;
+                    var around = piece.Bounds;
+                    if (path.Any(spot => around.SqrDistance(spot) < FurReach * FurReach) &&
+                        piece.Faces.Any(face => Near((face.A + face.B + face.C) / 3))) loose.Add(piece);
+                }
+            return loose;
+        }
+
+        /// <summary>There is something near the necklace that it can be allowed to pass through.</summary>
+        public bool CanChooseFur => ClippedParts > 0 || LooseParts().Count > 0;
+
         void DrawClipping()
         {
             int parts = ClippedParts;
-            string count = parts == 0 ? "" : parts == 1 ? "  (1 part)" : $"  ({parts} parts)";
-            using (new EditorGUILayout.HorizontalScope())
+            if (!CanChooseFur)
             {
-                bool wanted = GUILayout.Toggle(clipping, new GUIContent((clipping ? "Done" : "Let Fur Clip Through") + count,
-                    "Choose fur or other loose parts of the body that the necklace may pass through."), "Button");
-                if (wanted != clipping)
-                {
-                    if (wanted) StartClipping();
-                    else
-                    {
-                        StopClipping();
-                        // The necklace is now somewhere inside the fur. Keep it in sight.
-                        if (parts > 0) hideCovering = true;
-                    }
-                }
-                using (new EditorGUI.DisabledScope(parts == 0))
-                    if (GUILayout.Button("Clear", GUILayout.Width(50))) ClearClipping();
+                Whisper("Your avatar has no loose fur near the necklace.");
+                return;
             }
-            if (clipping)
-                EditorGUILayout.HelpBox("Click the parts in the Scene view that the necklace may pass through. Similar parts are chosen together. " +
-                    "Hold Shift to choose just one. Click again to undo.", MessageType.Info);
+            if (GUILayout.Button(new GUIContent("Let Fur Clip Through…" + (parts == 0 ? "" : $"  ({Parts(parts)})"),
+                "Choose fur that the necklace may pass through."))) Later(StartClipping);
+        }
+
+        static string Parts(int count) => count == 1 ? "1 part" : count + " parts";
+
+        // Choosing happens in the Scene view, so show nothing else here meanwhile.
+        void DrawChoosingFur()
+        {
+            int parts = ClippedParts;
+            Question("Click the fur in the Scene view");
+            Say("The necklace passes through the fur you choose. You can click what is <b>blue</b>. What you chose turns <b>orange</b>.");
+            Gap();
+            using (new Box(parts > 0 ? Mood.Done : Mood.Plain))
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    Tell(parts == 0 ? "Nothing chosen yet" : "✓  " + Parts(parts) + " chosen", parts > 0 ? Mood.Done : Mood.Plain, true);
+                    GUILayout.FlexibleSpace();
+                    if (parts > 0 && GUILayout.Button("Choose None")) Later(ClearClipping);
+                }
+            Whisper("Similar tufts are chosen together. Hold Shift to choose just one. Click again to undo.");
+            if (GoButton("Done"))
+                Later(() =>
+                {
+                    StopClipping();
+                    // The necklace is now somewhere inside the fur. Keep it in sight.
+                    if (parts > 0) hideCovering = true;
+                });
         }
 
         public void StartClipping()
         {
             clipping = true;
             foreach (SceneView view in SceneView.sceneViews) view.wantsMouseMove = true;
+            if (SceneView.lastActiveSceneView is SceneView scene && scene && displayedFit != null)
+            {
+                scene.Focus();
+                if (!InView(displayedFit.Front)) ShowNecklace();
+            }
             Refresh();
         }
 
@@ -58,6 +107,7 @@ namespace Jabulba.AvatarAccessoryFitter
             shapedSurface = null;
             DestroyImmediate(clippedShape);
             DestroyImmediate(hoveredShape);
+            DestroyImmediate(looseShape);
             Refresh();
         }
 
@@ -188,11 +238,22 @@ namespace Jabulba.AvatarAccessoryFitter
                 shapedSurface = displayedSurface;
                 Shape(ref hoveredShape, Enumerable.Empty<FittingSurfacePiece>());
                 Shape(ref clippedShape, displayedSurface.Selections.SelectMany(choice => choice.Pieces).Where(piece => !piece.Included));
+                Shape(ref looseShape, LooseParts().Where(piece => piece.Included));
             }
+            Paint(looseShape, new Color(.3f, .6f, 1, .35f));
             Paint(clippedShape, new Color(1, .55f, .15f, .4f));
             Paint(hoveredShape, new Color(.2f, .93f, .88f, .45f));
             if (hoversBody)
                 SceneLabel(HandleUtility.GUIPointToWorldRay(e.mousePosition + new Vector2(14, 0)).GetPoint(1), "The necklace rests on this", Color.white);
+            Handles.BeginGUI();
+            var content = new GUIContent("Click the fur that the necklace may pass through");
+            var style = Letters(EditorStyles.label, Color.white, 14, true, TextAnchor.MiddleCenter);
+            style.wordWrap = false;
+            float width = style.CalcSize(content).x + 28;
+            var banner = new Rect((view.cameraViewport.width - width) * .5f, 12, width, 30);
+            Fill(banner, new Color(.17f, .36f, .53f, .95f));
+            GUI.Label(banner, content, style);
+            Handles.EndGUI();
         }
 
         void Hover(Event e)
@@ -232,6 +293,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 clipMaterial.SetInt("_Cull", (int)CullMode.Off);
                 clipMaterial.SetInt("_ZWrite", 0);
                 clipMaterial.SetInt("_ZTest", (int)CompareFunction.LessEqual);
+                // Win over the mesh that lies in the same place.
+                clipMaterial.SetFloat("_ZBias", -2);
             }
             clipMaterial.color = color;
             clipMaterial.SetPass(0);

@@ -291,6 +291,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal string rendererId, rootId;
         [SerializeField] internal CordSetup original;
         [SerializeField] internal List<FitVersion> versions = new();
+        [SerializeField] internal bool attachesByHand;
 
         internal IEnumerable<(string label, Placement part)> RigidParts(CordSetup setup, FitVersion destination = null)
         {
