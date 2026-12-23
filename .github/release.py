@@ -18,11 +18,57 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "https://github.com/Jabulba/AvatarAccessoryFitter"
 SITE = "https://jabulba.github.io/AvatarAccessoryFitter"
-LEFT_OUT = {"Tests", "Tests.meta"}
+LEFT_OUT = {"Tests", "Tests.meta", "CONTRIBUTING.md", "CONTRIBUTING.md.meta"}
+# A change to nothing but these does not change the tool.
+INTERNAL = [".github", "Tests", "Tests.meta", "*.md", "*.md.meta", "Documentation~", "package.json"]
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
 def tags(*filters):
-    return subprocess.run(["git", "tag", *filters], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+    return git("tag", *filters).split()
+
+
+def releases():
+    return [tag for tag in tags() if re.fullmatch(r"\d+\.\d+\.\d+", tag)]
+
+
+def log(*selection):
+    """The hash, subject and body of each selected commit, oldest first."""
+    entries = git("log", "--reverse", "--format=%H%x1f%s%x1f%b%x1e", *selection).split("\x1e")
+    return [entry.strip("\n").split("\x1f") for entry in entries if entry.strip()]
+
+
+def pulls(*selection):
+    """The merge commit, number and title of each merged pull request. Bringing develop to main is not one of them."""
+    for commit, subject, body in log("--merges", *selection):
+        merge = re.fullmatch(r"Merge pull request #(\d+) from [^/]+/(.+)", subject)
+        if merge and merge[2] != "develop":
+            yield commit, int(merge[1]), body.strip().split("\n")[0]
+
+
+def beta_changes():
+    """Every commit since the last beta or release, with its details."""
+    changes = []
+    for commit, subject, body in log("--no-merges", "HEAD", "--not", *tags(), "--", ".", *(f":!{path}" for path in INTERNAL)):
+        details = "\n".join(line for line in body.split("\n") if not re.match(r"[A-Z][A-Za-z-]*-[Bb]y: ", line)).strip()
+        changes.append(f"### {subject}\n\n{details}".strip())
+    return "\n\n".join(changes)
+
+
+def release_changes():
+    """The title of every pull request since the last release. The first release has nothing to compare with."""
+    if not releases():
+        return ""
+    return "\n".join(f"- {title} (#{number})" for commit, number, title in pulls("HEAD", "--not", *releases())
+                     if git("diff", "--name-only", f"{commit}^1", commit, "--", ".", *(f":!{path}" for path in INTERNAL)))
+
+
+def written_notes(version):
+    section = re.search(rf"^## {re.escape(version)}\n(.*?)(?=^## |\Z)", (ROOT / "CHANGELOG.md").read_text("utf-8"), re.M | re.S)
+    return section.group(1).strip() if section else ""
 
 
 def next_beta(version):
@@ -41,13 +87,14 @@ def pack(out, beta=False):
     name, version = manifest["name"], manifest["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         sys.exit(f"The version in package.json must look like 1.2.3, not {version}. Beta numbers are added for you.")
-    notes = re.search(rf"^## {re.escape(version)}\n(.*?)(?=^## |\Z)", (ROOT / "CHANGELOG.md").read_text("utf-8"), re.M | re.S)
-    if not notes:
-        sys.exit(f"CHANGELOG.md has no section for {version}")
-    notes = notes.group(1).strip()
     if beta:
-        notes = f"A beta of {version}. To see it in the Creator Companion, turn on **Settings → Packages → Show Pre-Release Packages**.\n\n{notes}"
-        manifest["version"] = version = next_beta(version)
+        number, version = version, next_beta(version)
+        manifest["version"] = version
+        notes = [f"A beta of {number}. To see it in the Creator Companion, turn on **Settings → Packages → Show Pre-Release Packages**.",
+                 "## Changes since the last version", beta_changes() or "Nothing changed in the package."]
+    else:
+        notes = [written_notes(version), release_changes()]
+    notes = "\n\n".join(part for part in notes if part) or "Nothing changed in the package."
     # List the files first, or a zip inside the repository would take in itself.
     out = out.resolve()
     files = [path for path in sorted(ROOT.rglob("*")) if path.is_file() and out not in path.parents]
