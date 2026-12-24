@@ -240,6 +240,7 @@ namespace Jabulba.AvatarAccessoryFitter
             fitter.RememberScene();
             FitChecks++;
             ReadAttachment();
+            ReadSwing();
             shown = FindStep();
         }
 

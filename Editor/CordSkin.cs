@@ -7,17 +7,31 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static int InfluenceLimit(SkinnedMeshRenderer renderer) => renderer.quality == SkinQuality.Auto
             ? (int)QualitySettings.skinWeights : (int)renderer.quality;
 
+        /// <summary>How the original mesh is tied to the bones where they are now. A fit moves the bones and ties its own mesh to their new places.</summary>
+        internal static Matrix4x4[] Binds(SkinnedMeshRenderer renderer, Mesh mesh)
+        {
+            var worn = renderer.sharedMesh;
+            return worn && worn != mesh && worn.bindposeCount == mesh.bindposeCount ? worn.bindposes : mesh.bindposes;
+        }
+
+        /// <summary>What each bone does to the mesh now, within the renderer.</summary>
+        internal static Matrix4x4[] Joints(SkinnedMeshRenderer renderer, Mesh mesh)
+        {
+            var bones = renderer.bones;
+            var transforms = Binds(renderer, mesh);
+            var toLocal = renderer.transform.worldToLocalMatrix;
+            for (int i = 0; i < transforms.Length; ++i)
+                // A bone can be deleted after baking. The original must still be recoverable then.
+                transforms[i] = i < bones.Length && bones[i] ? toLocal * bones[i].localToWorldMatrix * transforms[i] : Matrix4x4.identity;
+            return transforms;
+        }
+
         // Map a displacement in the editable base mesh to the posed renderer.
         // BakeMesh has already applied all active frames to the source pose.
         internal static Matrix4x4[] Matrices(SkinnedMeshRenderer renderer, Mesh mesh)
         {
             if (mesh.bindposeCount == 0) return null;
-            var bones = renderer.bones;
-            var transforms = mesh.bindposes;
-            var toLocal = renderer.transform.worldToLocalMatrix;
-            for (int i = 0; i < transforms.Length; ++i)
-                // A bone can be deleted after baking. The original must still be recoverable then.
-                transforms[i] = i < bones.Length && bones[i] ? toLocal * bones[i].localToWorldMatrix * transforms[i] : Matrix4x4.identity;
+            var transforms = Joints(renderer, mesh);
             using var counts = mesh.GetBonesPerVertex();
             using var weights = mesh.GetAllBoneWeights();
             var result = new Matrix4x4[mesh.vertexCount];

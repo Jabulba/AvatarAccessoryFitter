@@ -66,9 +66,11 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 mesh = Instantiate(SourceMesh(cord));
-                ShapeCord(mesh, preview, PlaceCord(preview));
+                var placed = PlaceCord(preview);
+                ShapeCord(mesh, preview, placed);
                 using var candidate = new CandidatePose();
                 PlaceParts(preview, candidate.Copy);
+                Rebind(mesh, placed, candidate.Copy);
                 return MeasureOutput(preview, candidate.Pose(cord, mesh), candidate, out _);
             }
             catch (Exception error)

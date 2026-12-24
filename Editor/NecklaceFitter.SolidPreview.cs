@@ -71,6 +71,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     fitter.ShapeCord(mesh, fit, placed);
                     if (breath != null && fitter.cord is SkinnedMeshRenderer) fitter.AddCordShapes(mesh, breath, placed);
                     fitter.PlaceParts(fit, pose.Copy);
+                    fitter.Rebind(mesh, placed, pose.Copy);
                     var parts = breath == null ? Array.Empty<Renderer>() : fitter.BreathingParts(fit);
                     foreach (var renderer in RenderersOf(fitter.necklace).ToArray())
                     {

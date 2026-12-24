@@ -10,7 +10,7 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 
 - **Unity 6** (6000.0) with the VRChat Avatars SDK for Unity 6.
 - **An avatar.** A humanoid rig gives the best result.
-- **A necklace with a cord that is a tube**: one closed loop, or two ends that meet at a clasp or pendant. If the pendant swings, keep it as a separate object, not merged into the cord.
+- **A necklace with a cord that is a tube**: one closed loop, or two ends that meet at a clasp or pendant.
 
 ## Install
 
@@ -22,12 +22,13 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 
 ![The Necklace Fitter window next to a fitted necklace](Documentation~/images/window.png)
 
-Drag the necklace and the avatar into the scene, select both and open **Tools → Avatar Accessory Fitter → Necklace**. The window leads you through four steps. Finished steps fold away, and you can click any of them to go back.
+Drag the necklace and the avatar into the scene, select both and open **Tools → Avatar Accessory Fitter → Necklace**. The window leads you through five steps. Finished steps fold away, and you can click any of them to go back.
 
 1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. The Scene view shows the necklace on your avatar. Then press **Fit It**. It doesn’t matter where the necklace was standing.
 2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Looks Good** when you like it.
 3. **Apply** the fit. The necklace in your scene moves to your avatar and takes the new shape.
-4. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
+4. **Swing** is optional. It lets the pendant and the front of the cord move with a PhysBone. The step appears when the VRChat Avatars SDK is in your project.
+5. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
 
 The window says **Your necklace is ready** when nothing is left to do. Save the scene and upload as usual.
 
@@ -76,6 +77,20 @@ If your avatar has a breathing animation, the necklace can rise and fall with th
 The tool looks for the animation and shows it under **Breathing** in the **Adjust** step. Press **Play** to watch it in the Scene view. If it is the wrong one, open the menu to pick another, choose **Use another animation…** to drag one in, or choose **Don’t breathe**.
 
 The necklace follows the same blend shapes as the body, so it stays in step however the breathing is switched on or mixed. Breathing that moves bones instead of blend shapes is not supported yet. The necklace still follows the bone it is attached to.
+
+### Let the necklace swing
+
+The tool can add a PhysBone that is worked out for your avatar. The pendant turns around the place where the cord passes through, and the front of the cord lifts and sways a little. Both stop before they go into the body. The necklace needs no bones for this, and the pendant can share one mesh with the cord.
+
+Move the slider between **Heavy** and **Light**. The Scene view shows how far the necklace can swing. Press **Show** to see it again. **More** has separate sliders for **Pendant**, **Cord**, **Bounce** and **Gravity**, and lets you choose whether hands can push or grab the pendant. Then press **Add the Swing**, or **Skip this** if the necklace should stay still.
+
+When you change the fit later, the swing is worked out again with the same settings. Click the **Swing** step to change or remove it.
+
+If the necklace came with its own PhysBones, the step checks them on your avatar and recommends one of these:
+
+- **Keep them as they are.** This is what happens if you choose nothing.
+- **Only fix how far they swing.** Everything else about them stays.
+- **Replace them.** For example when the pendant turns around the wrong place, or part of it follows another bone.
 
 ### Attach it to the avatar
 

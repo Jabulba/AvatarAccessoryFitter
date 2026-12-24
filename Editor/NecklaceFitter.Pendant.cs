@@ -51,19 +51,23 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // The cord is traced on its original mesh even when a version is
         // assigned. Map that version's pendant back to its original pose.
-        Matrix4x4 UndoBakedPendant()
+        Matrix4x4 UndoBakedPendant() => pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer is Renderer renderer && renderer
+            ? UndoBaked(renderer, PieceRole.Pendant) : Matrix4x4.identity;
+
+        Matrix4x4 UndoBaked(Renderer renderer, PieceRole role)
         {
             var undo = Matrix4x4.identity;
             if (!Histories.TryGetValue(cord, out var saved) || !saved) return undo;
             var assigned = SharedMesh(cord);
             var setup = saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
-            var renderer = pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer;
-            if (setup == null || !renderer || renderer == cord) return undo;
+            if (setup == null || renderer == cord) return undo;
+            var carrier = CarrierOf(renderer, role);
+            // From the inside out: the part itself first, then the bones it hangs from.
             foreach (var (_, fitted) in saved.RigidParts(setup))
             {
                 var root = fitted.Transform;
                 var original = saved.original.PlacementFor(fitted.TransformId);
-                if (original == null || !root || !root.parent || !renderer.transform.IsChildOf(root)) continue;
+                if (original == null || !root || !root.parent || !carrier.IsChildOf(root)) continue;
                 if (original.LocalRotation == fitted.LocalRotation)
                 {
                     // Matrix products would round a pure move and leave stray overrides behind.
@@ -77,9 +81,8 @@ namespace Jabulba.AvatarAccessoryFitter
             return undo;
         }
 
-        // A threaded section can be off center. Keep the existing shoulder
-        // and back marks, and let an explicit Front mark supersede this hint.
-        Vector3 SuggestAttachment(Vector3[] sections)
+        // The section that threads the pendant can be off center. Look for the one nearest to the front.
+        int FindAttachment(Vector3[] sections, int front)
         {
             var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
             var toWorld = UndoBakedPendant().inverse * cord.transform.localToWorldMatrix;
@@ -87,17 +90,17 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var local = piece.Renderer.transform.worldToLocalMatrix * toWorld;
                 var bounds = piece.Bounds;
-                for (int distance = 0; distance < sections.Length / 4; distance++)
+                for (int distance = 0; distance <= sections.Length / 2; distance++)
                 for (int side = 1; side >= -1; side -= 2)
                 {
-                    int i = (sections.Length + side * distance) % sections.Length;
+                    int i = (front + sections.Length + side * distance) % sections.Length;
                     var center = local.MultiplyPoint3x4(sections[i]);
                     if (!bounds.Contains(center)) continue;
                     var tangent = local.MultiplyVector(CordSections.Tangent(sections, i, false)).normalized;
-                    if (piece.ThreadsLoop(center, tangent, assembly)) return sections[i];
+                    if (piece.ThreadsLoop(center, tangent, assembly)) return i;
                 }
             }
-            return sections[0];
+            return -1;
         }
 
         Transform FindSwingPivot() => FindSwing().pivot;
@@ -110,11 +113,13 @@ namespace Jabulba.AvatarAccessoryFitter
             // static child mesh can be offset from its driven pivot.
             foreach (var component in necklace.GetComponentsInChildren<MonoBehaviour>(true))
             {
-                if (!component || component.GetType().Name != "VRCPhysBone") continue;
+                // A swing that this tool added is worked out from the fit, so it must not change the fit.
+                if (!component || component.GetType().Name != "VRCPhysBone" || AddedByUs(component.transform)) continue;
                 using var driver = new SerializedObject(component);
                 var root = driver.FindProperty("rootTransform")?.objectReferenceValue as Transform;
                 if (!root) root = component.transform;
-                if (!renderer.transform.IsChildOf(root) || cord.transform.IsChildOf(root)) continue;
+                if (!Carries(root, renderer, PieceRole.Pendant) || cord.transform.IsChildOf(root) ||
+                    BonesOf(cord, PieceRole.Cord).Any(bone => bone.IsChildOf(root))) continue;
                 float angle = driver.FindProperty("maxAngleX")?.floatValue ?? 0;
                 var turn = driver.FindProperty("limitRotation")?.vector3Value ?? Vector3.zero;
                 return (root, angle, Quaternion.Euler(turn) * Vector3.forward);

@@ -44,6 +44,8 @@ namespace Jabulba.AvatarAccessoryFitter
             if (barrel.Renderer == cord || !Histories.TryGetValue(cord, out var saved) || !saved ||
                 !node.parent || SharedMesh(cord) == saved.original.Mesh)
                 return node.localToWorldMatrix;
+            if (BonesToFit().Any(bone => CarrierOf(barrel.Renderer, PieceRole.Clasp).IsChildOf(bone)))
+                return UndoBaked(barrel.Renderer, PieceRole.Clasp) * node.localToWorldMatrix;
             var setup = saved.original.PlacementFor(NecklaceHistory.Id(node));
             if (setup == null) return node.localToWorldMatrix;
             return node.parent.localToWorldMatrix * Matrix4x4.TRS(setup.LocalPosition, setup.LocalRotation, node.localScale);

@@ -120,6 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (skin.localBounds != current.LocalBounds) conflicts.Add("Cord bounds");
                 }
             }
+            if (SwingWasEdited) conflicts.Add("the PhysBone of the swing");
             HistoryConflicts = conflicts;
             if (conflicts.Count > 0 && !overwriteEdits)
                 return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
@@ -156,7 +157,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.RegisterCompleteObjectUndo(this, action);
             try
             {
-                TakeOffBreath(action);
+                TakeOffBreath(action, operation == SetupAction.Restore);
                 foreach (var target in targets.Where(setup.RecordsOverridesOf).ToArray())
                 {
                     RestorePrefabProperties(setup, target);
@@ -191,10 +192,15 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (overrideDefaults) PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 }
                 foreach (var target in targets) KeepOverride(target);
-                if (operation == SetupAction.Switch) WearBreath(version.breath);
 
                 DiscoverPieces();
                 if (version != null) LoadChoices(version, operation == SetupAction.Refit ? setup.Mesh : null);
+                else swing = new SwingSettings();
+                if (operation == SetupAction.Switch)
+                {
+                    WearBreath(version.breath);
+                    WearSwing(version.swing);
+                }
                 Undo.FlushUndoRecordObjects();
                 if (operation == SetupAction.Refit)
                     refitBaseline = new CordSetup(necklace, renderer, owner, external: parts.Select(part => part.Transform));
@@ -280,6 +286,7 @@ namespace Jabulba.AvatarAccessoryFitter
             leftShoulderLiftMm = version.leftShoulderLiftMm;
             breathing = version.breath?.clip;
             breathingChosen = version.breathingChosen;
+            swing = version.swing?.settings.Copy() ?? new SwingSettings();
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 
             if (refitSource && !SameTopology(refitSource, version)) return;

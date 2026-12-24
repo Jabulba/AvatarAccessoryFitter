@@ -118,13 +118,13 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>The animation the necklace in the scene was baked with, or null when it stays still.</summary>
         public AnimationClip BreathesWith => BakedVersion?.breath is { links: { Length: > 0 } } worn ? worn.clip : null;
 
-        /// <summary>A copy that this tool added so that a rigid part can move with a breath.</summary>
+        /// <summary>A skinned copy that this tool added so that a part can breathe or swing.</summary>
         internal static bool IsBreathCopy(Renderer renderer)
         {
             if (renderer is not SkinnedMeshRenderer skin || !skin.transform.parent) return false;
             var mesh = skin.sharedMesh;
             // The generated meshes may have been deleted.
-            if (!mesh) return skin.name.EndsWith(CopySuffix) && skin.transform.parent.TryGetComponent(out Renderer source) && !source.enabled;
+            if (!mesh) return (skin.name.EndsWith(CopySuffix) || skin.name.EndsWith(SwingSuffix)) && skin.transform.parent.TryGetComponent(out Renderer source) && !source.enabled;
             return AssetDatabase.IsSubAsset(mesh) && AssetDatabase.GetMainAssetTypeAtPath(AssetDatabase.GetAssetPath(mesh)) == typeof(Mesh);
         }
 
@@ -143,6 +143,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var root = PendantRoot(fit);
             var parts = root ? RenderersOf(root.gameObject) : Enumerable.Empty<Renderer>();
+            // Bones can move the pendant instead of its own object.
+            parts = parts.Concat(pieces.Where(piece => piece.Role == PieceRole.Pendant).Select(piece => piece.Renderer));
             if (cord is not SkinnedMeshRenderer) parts = parts.Append(cord);
             return parts.Where(part => part is SkinnedMeshRenderer or MeshRenderer && Draws(part) && !(part == cord && part is SkinnedMeshRenderer))
                 .Distinct().ToArray();
@@ -250,9 +252,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (skins.Count > 0) LinkBreath(saved, skins);
         }
 
-        static SkinnedMeshRenderer AddBreathCopy(Renderer part, Mesh mesh, float travelMm)
+        static SkinnedMeshRenderer AddBreathCopy(Renderer part, Mesh mesh, float travelMm, string suffix = CopySuffix)
         {
-            var node = new GameObject(part.name + CopySuffix) { layer = part.gameObject.layer };
+            var node = new GameObject(part.name + suffix) { layer = part.gameObject.layer };
             node.transform.SetParent(part.transform, false);
             var copy = node.AddComponent<SkinnedMeshRenderer>();
             if (part is SkinnedMeshRenderer skin) EditorUtility.CopySerialized(skin, copy);
@@ -286,9 +288,10 @@ namespace Jabulba.AvatarAccessoryFitter
             return bounds;
         }
 
-        /// <summary>Remove everything a breathing fit added to the scene.</summary>
-        void TakeOffBreath(string action)
+        /// <summary>Remove everything that a breath and a swing added to the scene.</summary>
+        void TakeOffBreath(string action, bool restore = false)
         {
+            TakeOffSwing(restore);
             RemoveBreathLinks();
             foreach (var copy in necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(IsBreathCopy).ToArray())
             {
@@ -392,7 +395,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 if (BakedVersion?.breath is not { links: { Length: > 0 } } saved) return null;
                 var moving = necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true)
-                    .Where(skin => IsBreathCopy(skin) || saved.cordShapes > 0 && skin == cord).ToArray();
+                    .Where(skin => IsBreathCopy(skin) || saved.cordShapes > 0 && skin == cord && !BreathCopyOf(cord)).ToArray();
                 var scope = AttachmentAvatar ? AttachmentAvatar : necklace;
                 var linked = BlendShapeLinks(scope).Concat(scope == necklace ? Array.Empty<(Component, bool, Renderer[], string[])>() : BlendShapeLinks(necklace))
                     .SelectMany(link => link.Item3).ToHashSet();

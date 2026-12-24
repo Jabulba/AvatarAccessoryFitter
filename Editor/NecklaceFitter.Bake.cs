@@ -216,6 +216,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var tangents = mesh.tangents;
             var toWorld = placed.ToWorld;
             var skin = placed.Skin;
+            // The necklace itself already made part of the turn.
+            var made = Quaternion.Inverse(placed.Turn);
             void Place(int index, Vector3 target, Quaternion turn)
             {
                 var delta = placed.ToLocal.MultiplyPoint3x4(target) - placed.Points[index];
@@ -225,7 +227,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (normals.Length != 0 || tangents.Length != 0)
                 {
                     var frame = skin == null ? toWorld : toWorld * skin[index];
-                    var rotation = Matrix4x4.Rotate(turn);
+                    var rotation = Matrix4x4.Rotate(turn * made);
                     var deformation = frame.inverse * rotation * frame;
                     if (normals.Length != 0)
                         normals[index] = deformation.inverse.transpose.MultiplyVector(normals[index]).normalized;
@@ -300,7 +302,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (preview.Pendant == null || preview.Pendant.Renderer == cord) return null;
             var pivot = preview.SwingPivot;
-            if (!pivot) return preview.Pendant.Renderer.transform;
+            // Bones move a skinned pendant. Its own object does nothing.
+            if (!pivot) return BonesToFit().Contains(CarrierOf(preview.Pendant.Renderer, PieceRole.Pendant)) ? null : preview.Pendant.Renderer.transform;
             // Move the scale control only if it belongs solely to the
             // pendant. A sibling marked Ignore must keep its world pose.
             return NecklacePiece.AuthoredSwing(pivot) && pivot.parent != necklace.transform &&
@@ -309,7 +312,8 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         Transform ClaspRoot(CordFitPreview preview) =>
-            preview.Clasp != null && preview.Clasp.Renderer != cord ? preview.Clasp.Renderer.transform : null;
+            preview.Clasp != null && preview.Clasp.Renderer != cord && !BonesToFit().Contains(CarrierOf(preview.Clasp.Renderer, PieceRole.Clasp))
+                ? preview.Clasp.Renderer.transform : null;
 
         // Extract the turn in parent coordinates, removing the clasp's own
         // scale first. A rotated nonuniform parent can demand shear, which a
@@ -354,6 +358,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 TakeOffBreath("Apply necklace fit");
                 Undo.RecordObject(owner, "Apply necklace fit");
                 PlaceParts(preview);
+                Rebind(mesh, placed);
+                AssetDatabase.SaveAssetIfDirty(mesh);
                 Vector3[] pose;
                 if (owner is SkinnedMeshRenderer renderer)
                 {
@@ -411,6 +417,20 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (!AssetDatabase.Contains(record) || EditorUtility.IsDirty(record))
                     throw new InvalidOperationException("Check the version history folder is writable.");
                 Histories[cord] = record;
+                SwingError = null;
+                if (swing.on && SwingProblem == null)
+                {
+                    try { version.swing = WorkOutSwing(preview, null, AdviseSwing(preview)); }
+                    catch (Exception error)
+                    {
+                        // The fit itself is fine.
+                        SwingError = "The necklace does not swing in this fit. " + error.Message;
+                        version.advisories = version.advisories.Append(SwingError).ToArray();
+                        swing.on = false;
+                    }
+                    WearSwing(version.swing);
+                    SaveSwing();
+                }
                 reviewedFit = null;
                 Undo.CollapseUndoOperations(group);
                 return version;
@@ -424,6 +444,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     record.versions.Remove(version);
                     record.original = original;
                     for (int i = 0; i < prior.Length; i++) record.versions[i].setup = prior[i];
+                    EditorUtility.SetDirty(record);
+                    AssetDatabase.SaveAssetIfDirty(record);
                 }
                 else if (AssetDatabase.Contains(record)) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(record));
                 else DestroyImmediate(record);
@@ -471,7 +493,9 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 expectBaked = true;
                 showOriginal = false;
-                step = FitStep.Done;
+                // A swing from before was worked out again for this fit.
+                step = fitter.Swings ? FitStep.Done : FitStep.Swing;
+                swingDraft = fitter.Swing;
             }
             Refresh();
             return result;

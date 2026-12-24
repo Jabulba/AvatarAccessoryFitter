@@ -10,6 +10,10 @@ The package is Editor-only and targets Unity 6000.0. All code is in `Editor`, an
 4. `NecklaceFitter.Hang` moves the necklace’s own cord, clasp and pendant onto the loop.
 5. `NecklaceFitter.Breathe` repeats the last step for every key of the breathing animation, moving the loop with the skin under it.
 
+`NecklaceFitter.Bones.cs` moves the bones inside the necklace along with the part they belong to. The fitted mesh gets new bind poses for that, so the original mesh is always posed with those of the mesh in use, see `CordSkin.Binds`.
+
+`NecklaceFitter.OwnSwing.cs` checks the PhysBones that the necklace came with. `NecklaceFitter.Swing.cs` adds movement to a fit that was applied. `PlanSwing` uses `NecklaceFitter.SwingSpace.cs` to find the cones in which the cord and the pendant stay off the body. `SwingMeasure` keeps what does not depend on the sliders, so that they move smoothly. `SwingMesh` makes a copy of the mesh that hangs from the added bones. The result is saved with the fit version, so switching between fits brings it back. The package does not reference the VRChat SDK: the PhysBone type is found by name and filled in through `SerializedObject`.
+
 Applying a fit first moves the whole necklace, in `NecklaceFitter.Place`. The cord’s mesh, the pendant and the clasp only make up for what is left.
 
 Without a humanoid rig, `CordDrape` fits the marked path to the surface instead. It starts from where the necklace is, so applying such a fit does not move the necklace object.
@@ -27,6 +31,8 @@ In a project you can throw away, with the Unity Test Framework installed, add th
 ```
 
 Then run the EditMode tests in **Window → General → Test Runner**.
+
+The test necklaces in `Tests/Editor/Necklaces` are made in Blender with `Source~/make_necklaces.py` and checked with `Source~/check_necklaces.py`.
 
 Some tests skip themselves unless these files are present:
 

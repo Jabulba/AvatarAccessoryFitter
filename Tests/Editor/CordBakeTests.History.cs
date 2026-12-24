@@ -36,6 +36,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             Assert.That(Fitter.AttachmentAvatar, Is.EqualTo(avatar));
+            if (NecklaceFitter.HasPhysBones)
+            {
+                Assert.That(window.Step, Is.EqualTo(FitStep.Swing));
+                // Without a pendant and with a still cord, nothing is left to swing. That must not get in the way of another fit.
+                Assert.That(window.SetUpSwing(new SwingSettings { on = true, ownCordDegrees = true }), Is.False);
+                Assert.That(Fitter.Swing.on, Is.False);
+                window.SkipSwing();
+            }
             Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
 
             window.AttachByHand();
@@ -400,16 +408,19 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             bone.localPosition = .008f * Vector3.up;
             Reopen(cord.gameObject);
-            Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.True, Fitter.HistoryProblem);
+            Assert.That(window.Refit(Fitter.FitVersions.Single()), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("Bone position"));
+            Assert.That(window.Refit(Fitter.FitVersions.Single(), true), Is.True, Fitter.HistoryProblem);
             Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
-            CheckPosition(Fitter.Landmark(CordLandmark.Front).Value, new Vector3(0, .008f, .08f));
+            CheckPosition(Fitter.Landmark(CordLandmark.Front).Value, new Vector3(0, 0, .08f));
             bone = ((SkinnedMeshRenderer)Fitter.CordRenderer).bones[0];
             bone.localPosition += Vector3.left * .004f;
             Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
-            CheckPosition(Fitter.Landmark(CordLandmark.RightShoulder).Value, new Vector3(.076f, .008f, 0));
+            CheckPosition(Fitter.Landmark(CordLandmark.RightShoulder).Value, new Vector3(.076f, 0, 0));
+            var moved = bone.localPosition;
             var revision = Bake();
             Assert.That(revision, Is.Not.Null, Fitter.LastBakeError);
-            CheckPosition(revision.Guides.Single(), guide + bone.localPosition);
+            CheckPosition(revision.Guides.Single(), guide + moved);
         }
 
         [Test]

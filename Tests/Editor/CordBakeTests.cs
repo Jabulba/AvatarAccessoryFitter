@@ -65,6 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             SceneManager.SetActiveScene(scene);
             folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "CordBakeTests"));
             source = CordPathTests.PlainLoop(96, 8, .00108f);
+            source.RecalculateNormals();
             source.uv = source.vertices.Select(v => new Vector2(v.x, v.z)).ToArray();
             AssetDatabase.CreateAsset(source, folder + "/Cord.asset");
             var loop = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
@@ -502,6 +503,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(GeometryUtility.TestPlanesAABB(planes, skinned.bounds), Is.False, $"Camera {camera.transform.position:F6}, bounds {skinned.bounds}");
             var before = mesh.vertices.Select(v => skinned.transform.TransformPoint(
                 oneBone ? v : .6f * v + .4f * (bone.localRotation * v))).ToArray();
+            // The fit moves the bone along with the cord.
+            var turn = bone.localRotation;
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             var baked = skinned.sharedMesh;
             bool OverridesBounds() => new SerializedObject(skinned).FindProperty("m_AABB").prefabOverride;
@@ -518,7 +521,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(skinned.GetBlendShapeWeight(0), Is.EqualTo(35));
             Assert.That(baked, Is.Not.EqualTo(mesh));
             Assert.That(baked.boneWeights, Is.EqualTo(mesh.boneWeights));
-            Assert.That(baked.bindposes, Is.EqualTo(mesh.bindposes));
             Assert.That(baked.GetBlendShapeName(0), Is.EqualTo("Lift"));
             Assert.That(baked.GetBlendShapeFrameCount(0), Is.EqualTo(2));
             Assert.That(baked.GetBlendShapeFrameWeight(0, 0), Is.EqualTo(50));
@@ -558,7 +560,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 for (int i = 0; i < original.Vertices.Count; i++)
                 {
                     var local = vertices[original.SourceIndices[i]] + Vector3.up * .0204f;
-                    var adjusted = oneBone ? local : .6f * local + .4f * (bone.localRotation * local);
+                    var adjusted = oneBone ? local : .6f * local + .4f * (turn * local);
                     Assert.That(Vector3.Distance(original.Vertices[i], adjusted), Is.LessThanOrEqualTo(.0001f));
                 }
                 Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
