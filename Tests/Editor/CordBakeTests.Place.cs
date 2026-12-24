@@ -13,10 +13,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         static readonly Vector3 FarAway = new(0, 1, 3);
 
         /// <summary>A cord with a pendant and a charm that the tool leaves alone, several meters from an avatar.</summary>
-        (GameObject root, Renderer cord, Transform charm) FarFromAvatar(string bones, float yaw = 0)
+        (GameObject root, Renderer cord, Transform charm) FarFromAvatar(string bones, float yaw = 0, bool fur = false)
         {
             var meshes = new List<Object>();
             var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, meshes);
+            // Fur below the cord, right behind a longer pendant.
+            if (fur) AvatarFitTests.GrowRuff(avatar, meshes, .065f, .085f, 1.42f, 1.434f);
             avatar.transform.rotation = Quaternion.Euler(0, yaw, 0);
             var root = new GameObject("Necklace");
             var cord = new GameObject("Cord");
@@ -58,7 +60,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             pendant.name = "Pendant";
             pendant.SetParent(root.transform, false);
             pendant.position = Fitter.Landmark(CordLandmark.Front).Value;
-            pendant.localScale = Vector3.one * .006f;
+            pendant.localScale = new Vector3(.006f, fur ? .05f : .006f, .006f);
             if (bones == "Outside")
                 foreach (var bone in ((SkinnedMeshRenderer)cord.GetComponent<Renderer>()).bones) bone.SetParent(null, true);
             support.SetActive(false);
@@ -85,7 +87,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [TestCase("Inside", 120)]
         public void ApplyingAFitMovesTheWholeNecklaceToTheAvatar(string bones, float yaw)
         {
-            var (root, cord, charm) = FarFromAvatar(bones, yaw);
+            var (root, cord, charm) = FarFromAvatar(bones, yaw, bones == "None");
+            // The pendant and the cord then rest on different surfaces.
+            if (bones == "None") Fitter.SetPendantFur(0);
             var before = Drawn(cord);
             var pendant = root.transform.Find("Pendant");
             var beside = pendant.position - charm.position;

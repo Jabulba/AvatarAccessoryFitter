@@ -22,9 +22,11 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             Source = source;
             Coverage = coverage;
-            IsFur = Fur.IsMatch(source.name);
+            IsFur = IsNamedLikeFur(source.name);
             Supports = coverage >= .75f && !IsFur;
         }
+
+        internal static bool IsNamedLikeFur(string name) => Fur.IsMatch(name);
 
         // Fur and hair move aside for a cord. They can still be chosen by hand.
         static readonly Regex Fur = new("hair|fur|fluff|mane|tuft|whisker|feather|fthr", RegexOptions.IgnoreCase);

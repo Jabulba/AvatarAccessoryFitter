@@ -61,6 +61,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 bool over = fitter.RestsOn(source);
                 if (EditorGUILayout.ToggleLeft(source.name, over) != over) LayOver(source, !over);
                 PointsAt(GUILayoutUtility.GetLastRect(), source);
+                if (over && fitter.CanSinkInto(near.First(mesh => mesh.Source == source)))
+                    FurRow("      Lie on it", "How much the necklace lies on top of this fur instead of sinking into it.", fitter.FurOn(source), 1, source);
                 for (int i = 0; i < SurfaceChoices.Count; i++)
                     if (SurfaceChoices[i].Source == source) DrawSurfaceProblem(i);
             }

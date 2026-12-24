@@ -36,7 +36,7 @@ namespace Jabulba.AvatarAccessoryFitter
         float reachMm;
         NecklaceFitter reachOf;
 
-        bool Dragging => draggingFront != null || draggingShoulder != null || gapDraft != null;
+        bool Dragging => draggingFront != null || draggingShoulder != null || gapDraft != null || furDraft != null;
         // Working this out takes several milliseconds after a bake, so repaints use the answer from the last change.
         string PathProblem => stale ? fitter.PathProblem : pathProblem;
         string pathProblem;
@@ -185,7 +185,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (Playing) return;
             stale = false;
             syncedAt = EditorApplication.timeSinceStartup;
-            if (draggingFront != null || gapDraft != null) return;
+            if (draggingFront != null || gapDraft != null || furDraft != null) return;
             if (step == FitStep.Choose)
             {
                 SuggestWearer();
@@ -224,6 +224,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 status = fitter.ReviewBake(displayedFit);
                 offered = status.FailedChecks.Count > 0 ? FixFor(status.FailedChecks[0]) : default;
                 needsSceneSave = status.HardStop != null && fitter.NeedsSceneSave;
+                // This also finds fur right under the necklace, so the slider stays once the necklace lies on top.
+                onFur = fitter.OnFur(displayedFit, fitter.FurAtBack);
+                onFurAtBack = onFur || fitter.OnFur(displayedFit, true);
             }
             if (displayedFit != null && reachOf != fitter)
             {
@@ -399,6 +402,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     CommitCordClearance(gap);
                     break;
             }
+            if (onFur) FurRow("Lie on fur", "How much the necklace lies on top of the fur instead of sinking into it.", fitter.Fur, NecklaceFitter.DefaultFur);
             Gap();
             showMore = Bar(showMore, "More: sideways, shoulders, fur");
             if (showMore)
@@ -407,6 +411,19 @@ namespace Jabulba.AvatarAccessoryFitter
                     FrontRow(FrontHandle.Horizontal, "Sideways", "Move the front to the avatar's left or right.", 1);
                     ShoulderRow(CordLandmark.LeftShoulder);
                     ShoulderRow(CordLandmark.RightShoulder);
+                    if (onFur && displayedFit.Pendant != null)
+                        FurRow("Pendant on fur", "The same for the pendant only. It follows Lie on fur until you change it.",
+                            fitter.PendantFur, fitter.OverridePendantFur ? null : fitter.PendantFur, pendant: true);
+                    if (onFur || onFurAtBack)
+                    {
+                        bool back = EditorGUILayout.ToggleLeft(new GUIContent("Also lie on fur at the back",
+                            "Otherwise the necklace goes under a mane behind the neck."), fitter.FurAtBack);
+                        if (back != fitter.FurAtBack)
+                        {
+                            fitter.SetFurAtBack(back);
+                            Refresh();
+                        }
+                    }
                     DrawClipping();
                     if (ClippedParts > 0 || Covering().Any())
                     {
@@ -472,18 +489,52 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
+        // Fur of the body itself near the necklace. Without it these controls would do nothing.
+        bool onFur, onFurAtBack;
+
+        /// <summary>The Adjust step offers to lie on fur.</summary>
+        public bool CanLieOnFur => onFur;
+
+        void FurRow(string label, string tip, float amount, float? start, GameObject source = null, bool pendant = false)
+        {
+            if (furDraft is var (dragged, ofPendant, draft) && dragged == source && ofPendant == pendant) amount = draft;
+            float percent = amount * 100;
+            // Without a start of its own, the round arrow follows the other slider again. Nobody can type this number.
+            switch (Row(label, tip, ref percent, 0, 100, start * 100 ?? float.NegativeInfinity, "%"))
+            {
+                case Edit.Drag:
+                    panelDrag = true;
+                    DragFur(Mathf.Round(percent) * .01f, source, pendant);
+                    break;
+                case Edit.Commit when float.IsNegativeInfinity(percent):
+                    fitter.SetPendantFur(null);
+                    Refresh();
+                    break;
+                case Edit.Commit:
+                    CommitFur(percent * .01f, source, pendant);
+                    break;
+            }
+            using var ends = new EditorGUILayout.HorizontalScope();
+            GUILayout.Space(122);
+            GUILayout.Label("sinks in", EditorStyles.centeredGreyMiniLabel, GUILayout.ExpandWidth(false));
+            GUILayout.FlexibleSpace();
+            GUILayout.Label("on top", EditorStyles.centeredGreyMiniLabel, GUILayout.ExpandWidth(false));
+            GUILayout.Space(94);
+        }
+
         void EndPanelDrag()
         {
             panelDrag = false;
             if (draggingFront != null) EndFrontDrag();
             EndShoulderDrag();
             EndCordClearanceDrag();
+            EndFurDrag();
             Refresh();
         }
 
         static GUIContent resetIcon;
 
-        static Edit Row(string label, string tip, ref float value, float min, float max, float start = 0)
+        static Edit Row(string label, string tip, ref float value, float min, float max, float start = 0, string unit = "mm")
         {
             var edit = Edit.None;
             using var row = new EditorGUILayout.HorizontalScope();
@@ -495,12 +546,12 @@ namespace Jabulba.AvatarAccessoryFitter
             // Adding zero turns a negative zero into a plain one.
             float typed = EditorGUILayout.DelayedFloatField(Mathf.Round(value * 10) * .1f + 0f, GUILayout.Width(44));
             if (EditorGUI.EndChangeCheck()) (value, edit) = (typed, Edit.Commit);
-            GUILayout.Label("mm", EditorStyles.miniLabel, GUILayout.Width(22));
+            GUILayout.Label(unit, EditorStyles.miniLabel, GUILayout.Width(22));
             // Keep the place of the button, so that nothing moves when it appears.
             var rect = GUILayoutUtility.GetRect(18, 18, GUILayout.Width(18));
             bool changed = Mathf.Abs(value - start) > .001f;
             resetIcon ??= new GUIContent(EditorGUIUtility.IconContent("Refresh").image);
-            resetIcon.tooltip = changed ? $"Back to {start:0.#} mm" : "";
+            resetIcon.tooltip = !changed ? "" : start < min ? "Follow the necklace again" : $"Back to {start:0.#} {unit}";
             using (new EditorGUI.DisabledScope(!changed))
             {
                 if (changed) Hand(rect);

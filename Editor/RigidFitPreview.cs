@@ -16,6 +16,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public Matrix4x4 RendererToWorld { get; }
         // Measuring every face against the body is slow. Wait until someone asks.
         readonly FittingSurfacePreview surface;
+        internal ClearanceSurface ClearanceIndex => surface.ClearanceIndex;
+        internal bool RestsOn(FittingSurfacePreview other) => surface == other || surface.Signature == other.Signature;
         internal float RequestedMm { get; }
         ClearanceReading? clearance;
         IReadOnlyList<ClearanceReading> faceClearances;

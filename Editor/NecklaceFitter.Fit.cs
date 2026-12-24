@@ -34,8 +34,8 @@ namespace Jabulba.AvatarAccessoryFitter
             internal Quaternion Facing = Quaternion.identity;
             internal Quaternion? EndTurn;
             /// <summary>Repeat this fit quickly with another front drop and sideways shift.
-            /// It may touch the body by a fraction of a millimeter.</summary>
-            internal System.Func<float, float, CordFitPreview> Drag;
+            /// It may touch the body by a fraction of a millimeter. On other fur, if there is any, it is only a rough picture.</summary>
+            internal System.Func<float, float, (BodyVolume cord, BodyVolume pendant)?, CordFitPreview> Drag;
         }
         public float RequestedClearanceMm { get; }
         // Measuring every face against the body is slow. Wait until someone asks.
@@ -127,7 +127,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return inspectedSection;
         }
 
-        internal CordFitPreview DragFront(float dropMm, float shiftMm) => layout.Drag(dropMm, shiftMm);
+        internal CordFitPreview DragFront(float dropMm, float shiftMm, (BodyVolume cord, BodyVolume pendant)? fur = null) => layout.Drag(dropMm, shiftMm, fur);
 
         internal static CordFitPreview Project(NecklaceFitter fitter, CordSections sections, FittingSurfacePreview surface,
             IReadOnlyList<int> indices, IReadOnlyList<int> triangles, Vector3[] marks, PendantPlacement pendant,
@@ -141,7 +141,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 Origin = marks[(int)CordLandmark.Front],
                 Right = drape.Right,
                 Forward = drape.Forward,
-                Drag = (drop, shift) => Project(fitter, sections, surface, indices, triangles, marks, pendant, drop, shift)
+                Drag = (drop, shift, _) => Project(fitter, sections, surface, indices, triangles, marks, pendant, drop, shift)
             };
             return new CordFitPreview(fitter, fitted, sections, landmarkSections, surface, indices, triangles, pendant, layout);
         }
@@ -298,6 +298,7 @@ namespace Jabulba.AvatarAccessoryFitter
             signature.Append(ref transform);
             signature.Append(requestedClearanceMm);
             signature.Append(horizontalShiftMm);
+            AppendFur(ref signature, surface);
             AppendClaspSignature(ref signature);
             var (pivot, angle, axis) = FindSwing();
             AppendPendantSignature(ref signature, pivot, angle, axis);
@@ -319,11 +320,11 @@ namespace Jabulba.AvatarAccessoryFitter
             if (OpenCord) PrepareOpenMarks(sourcePath, marks);
             var body = BodyFor(surface);
             var support = body?.Support ?? surface;
-            var pendant = PendantAt(marks[(int)CordLandmark.Front], support, pivot);
+            var pendant = PendantAt(marks[(int)CordLandmark.Front], body?.PendantSupport ?? surface, pivot);
             var sourceIndices = System.Array.AsReadOnly(indices);
             var faces = System.Array.AsReadOnly(triangles);
             automaticFit = body != null
-                ? Hang(body.Volume, sections, support, sourceIndices, faces, marks, pendant, FrontDropMm, HorizontalShiftMm)
+                ? Hang(body.Volume, body.PendantVolume, sections, support, sourceIndices, faces, marks, pendant, FrontDropMm, HorizontalShiftMm)
                 : CordFitPreview.Project(this, sections, surface, sourceIndices, faces, marks, pendant, FrontDropMm, HorizontalShiftMm);
             automaticSignature = signature;
             return automaticFit;

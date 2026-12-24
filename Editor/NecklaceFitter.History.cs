@@ -270,6 +270,10 @@ namespace Jabulba.AvatarAccessoryFitter
             frontDropMm = version.frontDropMm;
             horizontalShiftMm = version.horizontalShiftMm;
             drapeWidthMm = version.drapeWidthMm;
+            fur = version.fur;
+            furAtBack = version.furAtBack;
+            overridePendantFur = version.overridePendantFur;
+            pendantFur = version.pendantFur;
             rightShoulderSpan = version.rightShoulderSpan;
             leftShoulderSpan = version.leftShoulderSpan;
             rightShoulderLiftMm = version.rightShoulderLiftMm;

@@ -246,6 +246,7 @@ namespace Jabulba.AvatarAccessoryFitter
             frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
             rightShoulderLiftMm = leftShoulderLiftMm = 0;
             rightShoulderSpan = leftShoulderSpan = LiftSpan.Local;
+            ResetFur();
             pieces.Clear();
             tracedPiece = selectedPiece = -1;
             otherSelected.Clear();

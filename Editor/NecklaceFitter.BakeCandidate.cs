@@ -87,7 +87,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var world = preview.SourceIndices.Select(i => Node(cord.transform).TransformPoint(pose[i])).ToArray();
             CheckCordShape(preview, world, review);
             if (review.HardStop != null) throw new InvalidOperationException(review.HardStop);
-            var surface = preview.ClearanceIndex;
+            ClearanceSurface surface = preview.ClearanceIndex, under = preview.Pendant?.ClearanceIndex;
             bool sameBody = true;
             if (candidate == null)
             {
@@ -99,9 +99,10 @@ namespace Jabulba.AvatarAccessoryFitter
                     throw new InvalidOperationException("Check the fitting surface after placement. " +
                         string.Join(" ", invalid));
                 }
-                var support = SupportFor(live);
+                var (support, pendantSupport) = SupportFor(live);
                 surface = support.ClearanceIndex;
-                sameBody = preview.RestsOn(support);
+                under = pendantSupport.ClearanceIndex;
+                sameBody = preview.RestsOn(support) && preview.Pendant?.RestsOn(pendantSupport) != false;
             }
             // The result should be the preview up to rounding, on the same body. Then one measurement is enough for all of them.
             var reading = sameBody && Matches(world, preview.Vertices) ? preview.Clearance
@@ -124,9 +125,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (points.Any(point => !float.IsFinite(point.sqrMagnitude)))
                     throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
                 CheckRigidShape(name, part, points, review);
-                review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? part.Clearance
-                    : surface.Measure(points, part.Triangles, part.RequestedMm, out _));
                 bool pendant = part == preview.Pendant;
+                review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? part.Clearance
+                    : (pendant ? under : surface).Measure(points, part.Triangles, part.RequestedMm, out _));
 
                 var role = pendant ? PieceRole.Pendant : PieceRole.Clasp;
                 var assembly = pieces.Where(piece => piece.Role == role).Select(piece => piece.Posed(local)).ToArray();

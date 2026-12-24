@@ -55,7 +55,8 @@ namespace Jabulba.AvatarAccessoryFitter
             int parts = ClippedParts;
             if (!CanChooseFur)
             {
-                Whisper("Your avatar has no loose fur near the necklace.");
+                Whisper(onFur || onFurAtBack ? "None of the fur next to the cord can be chosen to clip through."
+                    : "Your avatar has no loose fur near the necklace.");
                 return;
             }
             if (GUILayout.Button(new GUIContent("Let Fur Clip Through…" + (parts == 0 ? "" : $"  ({Parts(parts)})"),

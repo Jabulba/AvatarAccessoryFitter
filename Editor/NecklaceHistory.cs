@@ -252,6 +252,9 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal float frontDropMm, horizontalShiftMm, drapeWidthMm;
         [SerializeField] internal float rightShoulderLiftMm, leftShoulderLiftMm;
         [SerializeField] internal LiftSpan rightShoulderSpan, leftShoulderSpan;
+        // Fits from before the necklace could lie on fur have none of these, and sink in.
+        [SerializeField] internal float fur, pendantFur;
+        [SerializeField] internal bool furAtBack, overridePendantFur;
         [SerializeField] internal double measuredClearanceMm;
         [SerializeField] internal bool manual;
         [SerializeField] internal Vector3[] landmarks, guides;
@@ -359,6 +362,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             [SerializeField] internal string id, label;
             [SerializeField] internal bool includeByDefault;
+            [SerializeField] internal float sink;
             [SerializeField] internal SurfacePieceChoice[] overrides;
         }
 
@@ -394,6 +398,10 @@ namespace Jabulba.AvatarAccessoryFitter
             pendantClearanceMm = pendantClearanceMm,
             frontDropMm = frontDropMm,
             drapeWidthMm = drapeWidthMm,
+            fur = fur,
+            furAtBack = furAtBack,
+            overridePendantFur = overridePendantFur,
+            pendantFur = pendantFur,
             horizontalShiftMm = horizontalShiftMm,
             rightShoulderSpan = rightShoulderSpan,
             leftShoulderSpan = leftShoulderSpan,
@@ -411,6 +419,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 id = NecklaceHistory.Id(choice.Source),
                 label = choice.Source.name,
                 includeByDefault = choice.includeByDefault,
+                sink = choice.sink,
                 overrides = choice.overrides.ToArray()
             }).ToArray()
         };

@@ -118,6 +118,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         void SetUpWindow()
         {
             Build(.06f);
+            OpenWindow();
+        }
+
+        void OpenWindow()
+        {
             PlaceLoop(Neck, Quaternion.identity);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.ChooseNecklace(loop);
@@ -135,10 +140,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             return clothes;
         }
 
-        CordFitPreview Fit(Vector3 position, Quaternion rotation)
+        CordFitPreview Fit(Vector3 position, Quaternion rotation, float fur = NecklaceFitter.DefaultFur)
         {
             PlaceLoop(position, rotation);
             fitter.SelectNecklace(loop);
+            fitter.SetFur(fur);
             fitter.AddFittingSurface(avatar.transform.Find("Body").gameObject);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var fit = fitter.PreviewAutomaticFit();
@@ -192,10 +198,135 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(fitter);
             SetUp();
             Build(.05f, true);
-            var furry = Fit(Neck, Quaternion.identity);
+            var top = Fit(Neck, Quaternion.identity, 1).Path;
+            fitter.SetFur(0);
+            var furry = fitter.PreviewAutomaticFit();
             // The tips reach 60 mm beyond the neck. Riding on them would add far more.
             Assert.That(AutomaticFitTests.Length(furry.Path), Is.EqualTo(bare).Within(.03f));
             AssertSmooth(furry);
+
+            // Even on top it goes under the fur behind the neck, unless asked. It must not slip off the tufts and fall around the body.
+            float behind = -furry.Path.Min(p => p.z);
+            Assert.That(top.Min(p => p.y), Is.GreaterThan(furry.Path.Min(p => p.y) - .03f));
+            Assert.That(-top.Min(p => p.z), Is.EqualTo(behind).Within(.004f));
+            fitter.SetFur(1);
+            fitter.SetFurAtBack(true);
+            Assert.That(-fitter.PreviewAutomaticFit().Path.Min(p => p.z), Is.GreaterThan(behind + .006f));
+        }
+
+        static float Around(Vector3 p) => new Vector2(p.x, p.z).magnitude;
+
+        // A ruff of fur, far thinner than what is shaved off. It is part of the body mesh.
+        void GrowRuff() => GrowRuff(avatar, meshes, .045f, .075f, 1.44f, 1.455f);
+
+        internal static void GrowRuff(GameObject avatar, List<Object> meshes, float inner, float outer, float bottom, float top)
+        {
+            var ruff = WearCollar(avatar, meshes, inner, outer, bottom, top);
+            var filter = avatar.transform.Find("Body").GetComponent<MeshFilter>();
+            var both = new Mesh();
+            both.CombineMeshes(new[] { filter.sharedMesh, ruff.GetComponent<MeshFilter>().sharedMesh }
+                .Select(mesh => new CombineInstance { mesh = mesh, transform = Matrix4x4.identity }).ToArray(), true, true);
+            meshes.Add(both);
+            filter.sharedMesh = both;
+            Object.DestroyImmediate(ruff);
+        }
+
+        [Test]
+        public void TheNecklaceCanSinkIntoAChosenFurMesh()
+        {
+            Build(.06f);
+            // It touches the whole neck, so that the neck looks thicker.
+            var mane = WearCollar(.055f, .085f, 1.38f, 1.6f);
+            mane.name = "Mane";
+            PlaceLoop(Neck, Quaternion.identity);
+            fitter.SelectNecklace(loop);
+            fitter.AddFittingSurface(avatar.transform.Find("Body").gameObject);
+            fitter.SetRestsOn(mane, true);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(fitter.FurOn(mane), Is.EqualTo(1), "It starts on top.");
+            var fits = new[] { 1, .5f, 0 }.Select(amount =>
+            {
+                fitter.SetFurOn(mane, amount);
+                return fitter.PreviewAutomaticFit();
+            }).ToArray();
+            float Behind(int fit) => -fits[fit].Path.Min(p => p.z);
+            Assert.That(Behind(1), Is.InRange(Behind(2) + .003f, Behind(0) - .003f), "Halfway sunken in.");
+            Assert.That(Behind(2), Is.LessThan(Behind(0) - .015f));
+            foreach (var fit in fits) Assert.That(fit.Front.y, Is.EqualTo(fits[0].Front.y).Within(.001f), "Sinking in moved the front.");
+            Undo.PerformUndo();
+            Assert.That(fitter.FurOn(mane), Is.EqualTo(.5f));
+            // Unticking forgets it.
+            fitter.SetRestsOn(mane, false);
+            fitter.SetRestsOn(mane, true);
+            Assert.That(fitter.FurOn(mane), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ThePendantFollowsTheFurSliderUntilItHasItsOwn()
+        {
+            var body = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V509_HD_OneMesh.fbx");
+            var necklace = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");
+            if (!body || !necklace) Assert.Ignore("Install the Rexouium and the split Gankyil PC fixture.");
+            avatar = Object.Instantiate(body);
+            loop = Object.Instantiate(necklace);
+            fitter.SelectNecklace(loop);
+            fitter.SelectAvatar(avatar);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            float Lean()
+            {
+                var fit = fitter.PreviewEditedFit();
+                Assert.That(fit.Clearance.Passes, Is.True, "Cord " + fit.Clearance.Label);
+                Assert.That(fit.Pendant.Clearance.Passes, Is.True, "Pendant " + fit.Pendant.Clearance.Label);
+                return Vector3.Angle(fit.Pendant.Displacement.rotation * loop.transform.up, loop.transform.up);
+            }
+            // This is also the check of the gap on this avatar at its own size, see ALargeAvatarKeepsTheWholeGap.
+            KeepsTheGapAtOtherHeights();
+            fitter.SetFrontDrop(0);
+            float following = Lean();
+            fitter.SetPendantFur(0);
+            float own = Lean();
+            Assert.That(following, Is.GreaterThan(own + 10), "A tuft under the pendant tilts it.");
+            fitter.SetFur(0);
+            Assert.That(own, Is.EqualTo(Lean()).Within(5), "Only the cord lies on the fur.");
+            fitter.SetPendantFur(null);
+            fitter.SetFur(.5f);
+            Assert.That((fitter.OverridePendantFur, fitter.PendantFur), Is.EqualTo((false, .5f)));
+        }
+
+        [Test]
+        public void TheFurSliderShowsWhatItDoes()
+        {
+            Build(.05f);
+            GrowRuff();
+            OpenWindow();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
+            Assert.That(window.CanLieOnFur, Is.True);
+            var workflow = window.Workflow;
+            Assert.That(workflow.Fur, Is.EqualTo(NecklaceFitter.DefaultFur));
+            var gentle = workflow.PreviewEditedFit();
+            window.DragFur(.8f);
+            window.DragFur(1);
+            float dragged = AutomaticFitTests.Length(window.FrontDragPreview.Path);
+            Assert.That(workflow.Fur, Is.EqualTo(NecklaceFitter.DefaultFur), "Nothing is chosen yet.");
+            window.EndFurDrag();
+            _ = window.Step;
+            Assert.That(workflow.Fur, Is.EqualTo(1));
+            Assert.That(window.CanLieOnFur, Is.True, "The slider must not vanish once the necklace lies on top.");
+            var full = workflow.PreviewEditedFit();
+            Assert.That(dragged, Is.EqualTo(AutomaticFitTests.Length(full.Path)).Within(.01f), "The necklace jumped on release.");
+            Undo.PerformUndo();
+            Assert.That(workflow.Fur, Is.EqualTo(NecklaceFitter.DefaultFur));
+
+            workflow.SetFur(0);
+            var sunk = workflow.PreviewEditedFit();
+            foreach (var fit in new[] { gentle, full })
+            {
+                Assert.That(fit.Clearance.Passes, Is.True, fit.Clearance.Label);
+                Assert.That(fit.Front.y, Is.EqualTo(sunk.Front.y).Within(.002f), "Lying on fur moved the front up or down.");
+            }
+            // The cord hangs free at the front, so it swings out a little more than the fur lifts it.
+            Assert.That(gentle.Front.z - sunk.Front.z, Is.InRange(.005f, .02f), "The gentle amount rises a little.");
+            Assert.That(full.Front.z - gentle.Front.z, Is.InRange(.001f, .035f), "The full amount lies on top.");
         }
 
         [Test]
@@ -472,8 +603,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         // The cord hangs free between two contact points here, which smooth test bodies do not do.
-        [Test]
-        public void ALargeAvatarKeepsTheWholeGap([Values("PC", "Mobile")] string model, [Values(1f, 1.6f, 2.4f, 3f)] float size)
+        // ThePendantFollowsTheFurSliderUntilItHasItsOwn checks the PC necklace at size 1, to load this heavy avatar once less.
+        [TestCase("PC", 1.6f)]
+        [TestCase("PC", 2.4f)]
+        [TestCase("PC", 3)]
+        [TestCase("Mobile", 1)]
+        [TestCase("Mobile", 1.6f)]
+        [TestCase("Mobile", 2.4f)]
+        [TestCase("Mobile", 3)]
+        public void ALargeAvatarKeepsTheWholeGap(string model, float size)
         {
             var body = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V509_HD_OneMesh.fbx");
             var necklace = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
@@ -485,7 +623,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.SelectNecklace(loop);
             fitter.SelectAvatar(avatar);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
-            foreach (float drop in new[] { 0f, 15f, -15f })
+            var gap = fitter.PreviewEditedFit().Clearance;
+            Assert.That(gap.Passes, Is.True, gap.Label);
+            KeepsTheGapAtOtherHeights();
+        }
+
+        void KeepsTheGapAtOtherHeights()
+        {
+            foreach (float drop in new[] { 15f, -15f })
             {
                 fitter.SetFrontDrop(drop);
                 var gap = fitter.PreviewEditedFit().Clearance;
@@ -510,7 +655,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         // A strap around the neck, far thinner than the tufts that are shaved off, with air between it and the skin.
-        GameObject WearCollar(float inner, float outer, float bottom, float top)
+        GameObject WearCollar(float inner, float outer, float bottom, float top) => WearCollar(avatar, meshes, inner, outer, bottom, top);
+
+        static GameObject WearCollar(GameObject avatar, List<Object> meshes, float inner, float outer, float bottom, float top)
         {
             const int sides = 48;
             var vertices = new List<Vector3>();
@@ -595,7 +742,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             workflow.SetDrapeWidth(3);
             workflow.SetShoulderLift(CordLandmark.RightShoulder, 2);
             workflow.SetCordClearance(2);
+            workflow.SetFur(.1f);
+            workflow.SetPendantFur(.2f);
+            workflow.SetFurAtBack(true);
+            var body = avatar.transform.Find("Body").gameObject;
+            workflow.SetFurOn(body, .3f);
             workflow.ResetAdjustments();
+            Assert.That((workflow.Fur, workflow.OverridePendantFur, workflow.FurAtBack, workflow.FurOn(body)),
+                Is.EqualTo((NecklaceFitter.DefaultFur, false, false, 1f)));
             Assert.That((workflow.FrontDropMm, workflow.DrapeWidthMm, workflow.ShoulderLiftMm(CordLandmark.RightShoulder),
                 workflow.RequestedClearanceMm), Is.EqualTo((0f, 0f, 0f, 1f)));
             Undo.PerformUndo();
@@ -774,6 +928,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.StartFitting();
             Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
             Assert.That(window.VisibleSceneClearance, Is.Not.Null);
+            Assert.That(window.CanLieOnFur, Is.False, "A smooth body has no fur.");
             window.AcceptFit();
             Assert.That(window.Step, Is.EqualTo(FitStep.Apply));
             window.ChangeFit();

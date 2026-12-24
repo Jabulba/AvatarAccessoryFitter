@@ -18,6 +18,8 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly float girth;
         // Share of the weight that lets a plain cord rest at the chosen height. Found while settling.
         float heft = 1;
+        // How much of its height the fur has while the loop settles.
+        float grown = 1;
 
         /// <summary>The narrowest slice of the neck, where a tight loop would sit.</summary>
         internal Vector3 NeckCenter => center;
@@ -84,6 +86,19 @@ namespace Jabulba.AvatarAccessoryFitter
         /// </summary>
         internal Vector3[] Solve(Vector3 attachment, Func<float, float> offset)
         {
+            // Tightening from the outside lays the cord over the tips. On long, sparse fur it can slip off them and fall
+            // around the body. Then tighten it around the neck first and let the fur grow under it.
+            var loop = Tighten(attachment, offset, 1);
+            return body.HasFur && Fell(loop) ? Tighten(attachment, offset, 0) : loop;
+        }
+
+        // Behind the neck a cord rests at the base of it.
+        bool Fell(Vector3[] loop) =>
+            Array.Exists(loop, point => Vector3.Dot(point - center, frame.Forward) < 0 && point.y < center.y - girth * 1.5f);
+
+        Vector3[] Tighten(Vector3 attachment, Func<float, float> offset, float grownAtFirst)
+        {
+            grown = grownAtFirst;
             int count = 24;
             var loop = new Vector3[count];
             float wide = girth * 1.7f;
@@ -102,6 +117,11 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 loop = Refine(loop);
                 Relax(loop, offset, loop.Length < 100 ? 300 : 240);
+            }
+            while (grown < 1)
+            {
+                grown = Mathf.Min(1, grown + .125f);
+                Relax(loop, offset, grown < 1 ? 40 : 160);
             }
             return loop;
         }
@@ -135,7 +155,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     heft = Mathf.Clamp(heft * (1 + Mathf.Clamp((rest.y - height) / pull, -1, 1) * .02f), .02f, 3);
                     rest.y = height;
                     rest += frame.Right * Vector3.Dot(curve[0] - rest, frame.Right);
-                    float buried = clear[0] - body.Distance(rest);
+                    float buried = clear[0] - body.Distance(rest, grown);
                     if (buried > 0) rest += frame.Forward * buried;
                     next[0] = rest;
                 }
@@ -143,8 +163,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     // A loaded pendant makes a real corner. Do not stiffen across it.
                     var p = Settle(i, !pendant || i > 1 && i < n - 1);
-                    float depth = clear[i] - body.Distance(p);
-                    if (depth > 0) p += body.Outward(p) * depth;
+                    float depth = clear[i] - body.Distance(p, grown);
+                    if (depth > 0) p += body.Outward(p, grown) * depth;
                     next[i] = p;
                 }
                 (curve, next) = (next, curve);
