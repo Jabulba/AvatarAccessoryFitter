@@ -72,20 +72,61 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             foreach (var bone in bones) Assert.That(bone.localPosition, Is.EqualTo(Before(bone).localPosition), bone.name);
         }
 
+        /// <summary>The PhysBone of a necklace that came with one: which bone it moves, how, and how far.</summary>
+        static string OwnBone(GameObject necklace)
+        {
+            using var values = new SerializedObject(PhysBones(necklace).Single());
+            var moves = values.FindProperty("rootTransform").objectReferenceValue as Transform;
+            return $"{moves?.name} {moves && moves.IsChildOf(necklace.transform)} {values.FindProperty("pull").floatValue} {values.FindProperty("limitType").intValue} " +
+                $"{values.FindProperty("maxAngleX").floatValue} {values.FindProperty("maxAngleZ").floatValue} {values.FindProperty("limitRotation").vector3Value}";
+        }
+
+        GameObject WithOwnBone(GameObject loose)
+        {
+            var type = System.AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType("VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone")).First(found => found != null);
+            var pendant = loose.GetComponentsInChildren<Transform>().Single(node => node.name == "PendantBone");
+            using var values = new SerializedObject(loose.AddComponent(type));
+            values.FindProperty("rootTransform").objectReferenceValue = pendant;
+            values.FindProperty("endpointPosition").vector3Value = pendant.InverseTransformPoint(pendant.position + Vector3.down * .02f);
+            values.FindProperty("pull").floatValue = .33f;
+            values.ApplyModifiedPropertiesWithoutUndo();
+            PrefabUtility.SaveAsPrefabAssetAndConnect(loose, folder + "/Own.prefab", InteractionMode.AutomatedAction);
+            return loose;
+        }
+
+        [Test]
+        public void OnlyTheLimitsOfAPhysBoneChangeAndComeBack()
+        {
+            if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var necklace = Wear("GoodRig", WithOwnBone);
+            var before = OwnBone(necklace);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Swing));
+            Assert.That(window.SwingAdvice.Suggested, Is.EqualTo(OwnSwing.FixLimits), window.SwingAdvice.Reason);
+            var still = Drawn(necklace);
+            Assert.That(window.SetUpSwing(new SwingSettings { on = true, own = OwnSwing.FixLimits }), Is.True, Fitter.SwingError);
+            Assert.That(Apart(Drawn(necklace), still), Is.LessThan(.00002f), "The necklace moved.");
+            var after = OwnBone(necklace);
+            Assert.That(after, Does.StartWith("PendantBone True 0.33 1"));
+            Undo.PerformUndo();
+            Assert.That(OwnBone(necklace), Is.EqualTo(before));
+            Assert.That(Fitter.Swings, Is.False);
+            Undo.PerformRedo();
+            Assert.That(OwnBone(necklace), Is.EqualTo(after));
+
+            window.ChangeFit();
+            Fitter.SetFrontDrop(6);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(Fitter.Swings, Is.True);
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(OwnBone(necklace), Is.EqualTo(before));
+        }
+
         [Test]
         public void AnyPendantSwingsAroundTheCordWithoutGoingIntoTheBody(
             [Values("PlainSplit", "BadWeights", "OpenCord")] string model)
         {
             if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
-            var meshes = new List<Object>();
-            var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, meshes);
-            var necklace = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
-                $"Packages/com.jabulba.avatar-accessory-fitter/Tests/Editor/Necklaces/{model}.fbx"));
-            window.ChooseNecklace(necklace);
-            window.ChooseAvatar(avatar);
-            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
-            window.StartFitting();
-            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            var necklace = Wear(model);
             Assert.That(window.Step, Is.EqualTo(FitStep.Swing));
             Assert.That(PhysBones(necklace), Is.Empty, "Nobody asked for a swing yet.");
 
@@ -144,7 +185,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
             Assert.That(PhysBones(necklace), Is.Empty);
             Assert.That(necklace.GetComponentsInChildren<Renderer>(true).All(part => part.enabled && !part.forceRenderingOff && !part.name.Contains("swinging")), Is.True);
-            foreach (var mesh in meshes) Object.DestroyImmediate(mesh);
         }
     }
 }

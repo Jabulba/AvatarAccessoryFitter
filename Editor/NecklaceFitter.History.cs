@@ -120,6 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (skin.localBounds != current.LocalBounds) conflicts.Add("Cord bounds");
                 }
             }
+            if (SwingWasEdited) conflicts.Add("the PhysBone of the swing");
             HistoryConflicts = conflicts;
             if (conflicts.Count > 0 && !overwriteEdits)
                 return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
@@ -156,7 +157,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.RegisterCompleteObjectUndo(this, action);
             try
             {
-                TakeOffBreath(action);
+                TakeOffBreath(action, operation == SetupAction.Restore);
                 foreach (var target in targets.Where(setup.RecordsOverridesOf).ToArray())
                 {
                     RestorePrefabProperties(setup, target);

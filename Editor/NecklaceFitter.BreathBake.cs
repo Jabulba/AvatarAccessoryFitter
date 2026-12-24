@@ -289,9 +289,9 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>Remove everything that a breath and a swing added to the scene.</summary>
-        void TakeOffBreath(string action)
+        void TakeOffBreath(string action, bool restore = false)
         {
-            TakeOffSwing();
+            TakeOffSwing(restore);
             RemoveBreathLinks();
             foreach (var copy in necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(IsBreathCopy).ToArray())
             {

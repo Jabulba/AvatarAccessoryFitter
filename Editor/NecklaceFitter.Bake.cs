@@ -420,7 +420,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 SwingError = null;
                 if (swing.on && preview.Pendant != null && SwingProblem == null)
                 {
-                    try { version.swing = WorkOutSwing(preview, null); }
+                    try { version.swing = WorkOutSwing(preview, null, AdviseSwing(preview)); }
                     catch (Exception error)
                     {
                         // The fit itself is fine.

@@ -17,8 +17,10 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool ownDegrees, ownBounce, ownGravity;
         public float degrees, bounce, gravity;
         public bool touch = true, grab = true;
+        /// <summary>What to do with PhysBones that the necklace came with.</summary>
+        public OwnSwing own;
 
-        public float Degrees => ownDegrees ? degrees : Mathf.Lerp(12, 50, lightness);
+        public float Degrees => ownDegrees ? degrees : own == OwnSwing.FixLimits ? 45 : Mathf.Lerp(12, 50, lightness);
         public float Bounce => ownBounce ? bounce : Mathf.Lerp(.15f, .8f, lightness);
         public float Gravity => ownGravity ? gravity : .8f;
         internal float Pull => Mathf.Lerp(.45f, .12f, lightness);
@@ -37,6 +39,15 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal SavedBreath.Carrier[] carriers = Array.Empty<SavedBreath.Carrier>();
         [SerializeField] internal Vector3 pivot, end, axis;
         [SerializeField] internal float degrees, radius;
+        // What the necklace came with, to bring it back.
+        [SerializeField] internal SwingAdvice advice;
+        [SerializeField] internal NecklaceFitter.RemovedBone[] removed = Array.Empty<NecklaceFitter.RemovedBone>();
+        [SerializeField] internal NecklaceFitter.SavedLimits before, after;
+        /// <summary>What the added PhysBone looked like, to notice later edits.</summary>
+        [SerializeField] internal string written;
+
+        /// <summary>Only the limits of the necklace's own PhysBone were changed.</summary>
+        internal bool OnlyLimits => !string.IsNullOrEmpty(before.nodeId);
     }
 
     public sealed partial class NecklaceFitter
@@ -71,20 +82,27 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (BakedVersion == null) return "Apply the fit first.";
                 if (!pieces.Any(piece => piece.Role == PieceRole.Pendant)) return "This necklace has no pendant that could swing.";
                 if (FollowsOtherBones) return "The cord follows bones of the avatar, so it already moves with them.";
-                if (OwnPhysBone) return "This pendant already has a PhysBone. It stays as it is.";
                 return null;
             }
         }
 
-        // Movement that the necklace came with.
-        Component OwnPhysBone => !HasPhysBones || !necklace ? null : necklace.GetComponentsInChildren(PhysBone, true)
-            .FirstOrDefault(bone => !AddedByUs(bone.transform));
+        // Something else can have the same name.
+        bool IsSwingBone(Transform node) => node.name == SwingBone && node.parent == necklace.transform &&
+            (BakedVersion?.swing is { carriers: { Length: > 0 } } || necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(copy => IsBreathCopy(copy) && copy.bones.Contains(node)));
 
-        bool AddedByUs(Transform node) => node.name == SwingBone && node.parent == necklace.transform ||
-            FitVersions.Any(version => version.swing != null && !string.IsNullOrEmpty(version.swing.node) && NecklaceHistory.Same(version.swing.node, NecklaceHistory.Id(node)));
+        bool AddedByUs(Transform node)
+        {
+            if (IsSwingBone(node)) return true;
+            // Without its mesh, nothing says which fit the necklace has.
+            var worn = SharedMesh(cord) ? BakedVersion is FitVersion version ? new[] { version } : Array.Empty<FitVersion>() : FitVersions;
+            return worn.Any(fit => !string.IsNullOrEmpty(fit.swing?.node) && NecklaceHistory.Same(fit.swing.node, NecklaceHistory.Id(node)));
+        }
 
         Component SwingDriver(SavedSwing saved)
         {
+            if (saved.OnlyLimits)
+                return HasPhysBones && NecklaceHistory.Resolve<Transform>(saved.before.nodeId) is Transform own && own && own.IsChildOf(necklace.transform)
+                    ? own.GetComponents(PhysBone).ElementAtOrDefault(saved.before.index) : null;
             var node = string.IsNullOrEmpty(saved.node) ? necklace.transform.Find(SwingBone) : NecklaceHistory.Resolve<Transform>(saved.node);
             return node && HasPhysBones && node.IsChildOf(necklace.transform) ? node.GetComponent(PhysBone) : null;
         }
@@ -95,11 +113,14 @@ namespace Jabulba.AvatarAccessoryFitter
             SwingError = settings.on ? SwingProblem : null;
             if (SwingError != null || BakedVersion is not FitVersion version) return false;
             CordFitPreview fit = null;
+            SwingAdvice advice = null;
             if (settings.on)
             {
                 fit = PathConfirmed ? PreviewEditedFit() : null;
                 if (fit?.Pendant == null || !Wears(fit)) SwingError = "Apply the fit again first. The necklace or the avatar changed.";
                 if (SwingError != null) return false;
+                // Look at the necklace's own PhysBones before they change.
+                advice = AdviseSwing(fit);
             }
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
@@ -109,11 +130,11 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 swing = settings.Copy();
                 TakeOffBreath("Set up swing");
-                var next = swing.on ? WorkOutSwing(fit, version.swing) : null;
+                var next = swing.on ? WorkOutSwing(fit, version.swing, advice) : null;
                 WearBreath(version.breath);
                 WearSwing(next);
-                // Undo has to change the saved swing together with the scene. Any other Undo call would close this record,
-                // so nothing may come between.
+                // The saved swing knows how to bring the necklace's own PhysBones back, so Undo has to change it together with
+                // the scene. Any other Undo call would close this record, so nothing may come between.
                 Undo.RecordObject(SelectedHistory, "Set up swing");
                 version.swing = next;
                 Undo.FlushUndoRecordObjects();
@@ -157,59 +178,31 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        internal SwingRoom RoomToSwing(CordFitPreview fit, float wanted)
+        /// <summary>The necklace keeps its own PhysBone and only gets other limits.</summary>
+        static bool KeepsOwn(SwingSettings settings, SwingAdvice advice) => settings.own == OwnSwing.FixLimits && advice is { canFixLimits: true };
+
+        internal SwingRoom RoomToSwing(CordFitPreview fit, SwingSettings settings, SwingAdvice advice)
         {
-            const float least = 3, slack = .5f;
-            var pivot = fit.Front;
-            var points = fit.Pendant.Vertices;
-            var some = Enumerable.Range(0, points.Count).Where(i => i % Mathf.Max(1, points.Count / 600) == 0).Select(i => points[i] - pivot).ToArray();
-            var hang = some.Aggregate(Vector3.zero, (sum, point) => sum + point).normalized;
-            if (hang == Vector3.zero) hang = Vector3.down;
-            var outward = Vector3.ProjectOnPlane(fit.Forward, hang).normalized;
-            if (outward == Vector3.zero) outward = Vector3.ProjectOnPlane(Vector3.up, hang).normalized;
-            var aside = Vector3.Cross(hang, outward);
-            var body = BodyFor(CaptureFittingSurface())?.PendantVolume;
-            Vector3 Lean(float degrees) => Quaternion.AngleAxis(degrees, aside) * hang;
-            if (Vector3.Dot(Lean(10), outward) < 0) aside = -aside;
-
-            float Gap(Quaternion turn, float enough)
-            {
-                float gap = float.PositiveInfinity;
-                foreach (var point in some)
-                {
-                    gap = Mathf.Min(gap, body.Distance(pivot + turn * point) * 1000);
-                    if (gap < enough) break;
-                }
-                return gap;
-            }
-            // Without a body to measure, lean the whole limit away from it.
-            if (body == null) return new SwingRoom(pivot, hang, Lean(wanted), wanted);
-
-            float floor = Mathf.Min(Gap(Quaternion.identity, float.NegativeInfinity), RequestedPendantClearanceMm) - slack;
-            bool Clear(float degrees, float lean)
-            {
-                var axis = Lean(lean);
-                var edge = Quaternion.AngleAxis(degrees, aside) * axis;
-                for (int i = 0; i < 24; i++)
-                    if (Gap(Quaternion.FromToRotation(hang, Quaternion.AngleAxis(i * 15, axis) * edge), floor) < floor) return false;
-                return true;
-            }
-            for (float degrees = wanted; degrees > least; degrees *= .85f)
-            {
-                if (!Clear(degrees, degrees)) continue;
-                // Lean no more than needed, so that the pendant can also swing back a little.
-                float low = 0, high = degrees;
-                for (int i = 0; i < 5; i++)
-                    if (Clear(degrees, (low + high) / 2)) high = (low + high) / 2;
-                    else low = (low + high) / 2;
-                return new SwingRoom(pivot, hang, Lean(high), degrees);
-            }
-            return new SwingRoom(pivot, hang, Lean(least), least);
+            var bone = KeepsOwn(settings, advice) ? LimitedBone(fit) : null;
+            var space = bone ? new SwingSpace(this, fit, RootOf(bone).position, DirectionOf(bone)) : new SwingSpace(this, fit, fit.Front);
+            return space.Widest(settings.Degrees);
         }
 
-        SavedSwing WorkOutSwing(CordFitPreview fit, SavedSwing before)
+        SavedSwing WorkOutSwing(CordFitPreview fit, SavedSwing before, SwingAdvice advice)
         {
-            var room = RoomToSwing(fit, swing.Degrees);
+            // Never replace PhysBones that the user wanted to keep.
+            if (swing.own == OwnSwing.FixLimits && advice is { canFixLimits: false })
+                throw new InvalidOperationException("The tool cannot fix how far the necklace's own PhysBones swing anymore. Look at them in the Swing step.");
+            var room = RoomToSwing(fit, swing, advice);
+            if (KeepsOwn(swing, advice) && LimitedBone(fit) is Component own && own)
+            {
+                var pendant = RootOf(own);
+                return new SavedSwing
+                {
+                    settings = swing.Copy(), advice = advice, degrees = room.Degrees, before = ReadLimits(own),
+                    after = ConeOf(pendant, pendant.InverseTransformDirection(room.Hang), room.Axis, room.Degrees)
+                };
+            }
             var points = fit.Pendant.Vertices;
             float length = points.Max(point => Vector3.Dot(point - room.Pivot, room.Hang));
             var middle = room.Pivot + room.Hang * (length / 2);
@@ -218,6 +211,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var saved = new SavedSwing
             {
                 settings = swing.Copy(),
+                advice = advice,
                 pivot = root.InverseTransformPoint(room.Pivot),
                 end = root.InverseTransformPoint(room.Pivot + room.Hang * length),
                 axis = root.InverseTransformDirection(room.Axis),
@@ -241,7 +235,8 @@ namespace Jabulba.AvatarAccessoryFitter
             bool follows = pieces.Where(piece => piece.Role == PieceRole.Pendant).All(piece =>
                 piece.Renderer.transform.IsChildOf(node) && (piece.Renderer is not SkinnedMeshRenderer skin || skin.sharedMesh.bindposeCount == 0));
             bool alone = pieces.All(piece => piece.Role == PieceRole.Pendant || !piece.Renderer.transform.IsChildOf(node));
-            return node != necklace.transform && follows && alone && Vector3.Distance(node.position, pivot) < length * .05f ? node : null;
+            // Only one PhysBone can move an object, and the necklace's own has to come back later.
+            return node != necklace.transform && follows && alone && !node.GetComponent(PhysBone) && Vector3.Distance(node.position, pivot) < length * .05f ? node : null;
         }
 
         SavedBreath.Carrier[] SwingMeshes(SavedSwing saved)
@@ -419,6 +414,13 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (saved is not { settings: { on: true } } || !HasPhysBones) return;
             const string action = "Set up swing";
+            if (saved.OnlyLimits)
+            {
+                if (SwingDriver(saved) is not Component own || !own) return;
+                saved.before = ReadLimits(own);
+                WriteLimits(own, saved.after);
+                return;
+            }
             var node = string.IsNullOrEmpty(saved.node) ? null : NecklaceHistory.Resolve<Transform>(saved.node);
             if (!node)
             {
@@ -442,9 +444,40 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (part == cord && !linked) RelinkBreath(copy);
                 }
             }
+            RemoveOwn(saved);
             var bone = Undo.AddComponent(node.gameObject, PhysBone);
             SetPhysBone(bone, saved);
+            saved.written = Describe(bone);
         }
+
+        /// <summary>The settings of a PhysBone in short, without what only matters in the Inspector.</summary>
+        static string Describe(Component bone)
+        {
+            var text = new System.Text.StringBuilder();
+            using var values = new SerializedObject(bone);
+            bool inside = true;
+            for (var property = values.GetIterator(); property.Next(inside);)
+            {
+                inside = property.propertyType is SerializedPropertyType.Generic or SerializedPropertyType.Vector3;
+                string path = property.propertyPath, value = property.propertyType switch
+                {
+                    SerializedPropertyType.Float => property.floatValue.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                    SerializedPropertyType.Integer or SerializedPropertyType.Enum or SerializedPropertyType.ArraySize => property.intValue.ToString(),
+                    SerializedPropertyType.Boolean => property.boolValue.ToString(),
+                    SerializedPropertyType.String => property.stringValue,
+                    SerializedPropertyType.ObjectReference => ((bool)property.objectReferenceValue).ToString(),
+                    SerializedPropertyType.AnimationCurve => string.Join(" ", property.animationCurveValue.keys.Select(key => FormattableString.Invariant($"{key.time:R} {key.value:R} {key.inTangent:R} {key.outTangent:R}"))),
+                    _ => null
+                };
+                if (value != null && (path == "m_Enabled" || !path.StartsWith("m_") && !path.StartsWith("foldout") && !path.EndsWith("Opacity") && path is not ("version" or "showGizmos")))
+                    text.Append(path).Append('=').Append(value).Append('\n');
+            }
+            return Hash128.Compute(text.ToString()).ToString();
+        }
+
+        /// <summary>The user changed the PhysBone after the tool set it up.</summary>
+        bool SwingWasEdited => WornSwing is SavedSwing worn && SwingDriver(worn) is Component bone && bone &&
+            (worn.OnlyLimits ? !ReadLimits(bone).Same(worn.after) : !string.IsNullOrEmpty(worn.written) && Describe(bone) != worn.written);
 
         // The breath moves the cord that is drawn.
         void RelinkBreath(SkinnedMeshRenderer copy)
@@ -459,20 +492,16 @@ namespace Jabulba.AvatarAccessoryFitter
             var root = necklace.transform;
             var node = bone.transform;
             var end = node.InverseTransformPoint(root.TransformPoint(saved.end));
-            // The limit is measured from the direction of the bone.
-            var toBone = Quaternion.FromToRotation(Vector3.up, end);
-            var axis = (Quaternion.Inverse(toBone) * node.InverseTransformDirection(root.TransformDirection(saved.axis))).normalized;
-            // A PhysBone turns around x first and then around z, which is not Unity's order.
-            var turn = new Vector3(Mathf.Asin(Mathf.Clamp(axis.z, -1, 1)), 0, Mathf.Atan2(-axis.x, axis.y)) * Mathf.Rad2Deg;
+            var limits = ConeOf(node, end, root.TransformDirection(saved.axis), saved.degrees);
             var settings = saved.settings;
             using var values = new SerializedObject(bone);
             void Set(string name, float value) => values.FindProperty(name).floatValue = value;
             void Choose(string name, int value) => values.FindProperty(name).intValue = value;
             values.FindProperty("endpointPosition").vector3Value = end;
-            values.FindProperty("limitRotation").vector3Value = turn;
-            Choose("limitType", 1);
-            Set("maxAngleX", saved.degrees);
-            Set("maxAngleZ", saved.degrees);
+            values.FindProperty("limitRotation").vector3Value = limits.turn;
+            Choose("limitType", limits.type);
+            Set("maxAngleX", limits.x);
+            Set("maxAngleZ", limits.z);
             Set("pull", settings.Pull);
             Set("spring", settings.Bounce);
             Set("gravity", settings.Gravity);
@@ -491,12 +520,21 @@ namespace Jabulba.AvatarAccessoryFitter
             values.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        void TakeOffSwing()
+        void TakeOffSwing(bool restore)
         {
+            var worn = HasPhysBones ? WornSwing : null;
+            if (worn is { OnlyLimits: true })
+            {
+                WriteLimits(SwingDriver(worn), worn.before);
+                return;
+            }
+            var added = HasPhysBones ? necklace.GetComponentsInChildren(PhysBone, true).Where(bone => AddedByUs(bone.transform)).ToArray() : Array.Empty<Component>();
+            foreach (var node in necklace.transform.Cast<Transform>().Where(IsSwingBone).ToArray()) Undo.DestroyObjectImmediate(node.gameObject);
+            foreach (var bone in added) if (bone) Undo.DestroyObjectImmediate(bone);
             if (!HasPhysBones) return;
-            foreach (var bone in necklace.GetComponentsInChildren(PhysBone, true).Where(bone => AddedByUs(bone.transform)).ToArray())
-                if (bone.name == SwingBone && bone.transform.parent == necklace.transform) Undo.DestroyObjectImmediate(bone.gameObject);
-                else Undo.DestroyObjectImmediate(bone);
+            if (worn != null) BringBackOwn(worn.removed);
+            // The added objects or the fitted mesh can be gone, and what they replaced still has to come back.
+            if (restore) BringBackOwn(FitVersions.Reverse().Where(version => version.swing != null).SelectMany(version => version.swing.removed));
         }
     }
 }

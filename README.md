@@ -84,7 +84,13 @@ The tool can give the pendant a PhysBone that is worked out for your avatar: it 
 
 Move the slider between **Heavy** and **Light**. The Scene view shows how far the pendant can swing. Press **Show** to see it again. **More** has separate sliders for **How far**, **Bounce** and **Gravity**, and lets you choose whether hands can push or grab the pendant. Then press **Add the Swing**, or **Skip this** if the pendant should stay still.
 
-When you change the fit later, the swing is worked out again with the same settings. Click the **Swing** step to change or remove it. A pendant that already has a PhysBone stays as it is.
+When you change the fit later, the swing is worked out again with the same settings. Click the **Swing** step to change or remove it.
+
+If the necklace came with its own PhysBones, the step checks them on your avatar and recommends one of these:
+
+- **Keep them as they are.** This is what happens if you choose nothing.
+- **Only fix how far they swing.** Everything else about them stays.
+- **Replace them.** For example when the pendant turns around the wrong place, or part of it follows another bone.
 
 ### Attach it to the avatar
 

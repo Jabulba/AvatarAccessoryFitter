@@ -60,7 +60,9 @@ The body breathes with blend shapes. The tool measures the skin under the neckla
 - Standing upright, the pendant hangs exactly as it was fitted. Gravity only pulls once the avatar leans.
 - The swing adds one PhysBone. VRChat on mobile removes all PhysBones of an avatar that has too many.
 
-**Restore Original** and **Remove the swing** take all of it away again.
+- Bones and PhysBones that came with the necklace move along with the fit. **Replace them** removes the PhysBones that move the cord or the pendant and remembers them. PhysBones on other details, such as charms, always stay.
+
+**Restore Original** takes all of it away again and brings back what the necklace came with.
 
 ## Measurements
 
