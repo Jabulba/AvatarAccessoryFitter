@@ -181,6 +181,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal float RequestMm => requestMm;
         internal Vector3 Source => source;
+        internal FittingSurfacePreview Surface => surface;
 
         /// <summary>World points of the pendant in its original pose.</summary>
         internal Vector3[] OriginalPoints(System.Func<NecklacePiece, Matrix4x4, Vector3[]> sample) =>

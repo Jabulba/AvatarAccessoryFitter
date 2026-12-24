@@ -31,7 +31,7 @@ The cord must be a single tube. It can be a closed loop, or have two ends that m
 
 The list **The necklace lies over** in the **Adjust** step shows the meshes near the neck. Ticked ones hold the necklace up. It may go through the others.
 
-- Fur and hair are tucked away under **Show fur and hair**, because a necklace rarely lies on top of them.
+- Fur and hair are tucked away under **Show fur and hair**, because a necklace rarely lies on top of them. A ticked one has its own **Lie on it** slider. The tool knows fur by its name, such as “Mane” or “Fluff”. Any other mesh counts as clothing, which always stays whole.
 - Drag a mesh into **Add clothing** if it is missing from the list.
 - An avatar without a humanoid rig starts with its largest mesh ticked. Check the list, because the tool cannot tell where the neck is.
 - If a mesh is gone since you saved the fit, the window asks for a replacement or lets you remove it.

@@ -5,7 +5,7 @@ The package is Editor-only and targets Unity 6000.0. All code is in `Editor`, an
 ## How a fit is made
 
 1. `AvatarNeck` finds the neck, head, shoulders and hips from the humanoid rig.
-2. `BodyVolume` turns the chosen meshes into a solid body around the neck. Thin loose geometry such as fur tufts is shaved off.
+2. `BodyVolume` turns the chosen meshes into a solid body around the neck. Thin loose geometry such as fur tufts is shaved off. `BodyVolume.With` puts fur back on up to the height that the user chose, less and less beside the neck, and reuses the shaved body for that. Separate fur meshes that the necklace sinks into are added there too.
 3. `NecklaceDrape` lays a loop of cord over that body.
 4. `NecklaceFitter.Hang` moves the necklace’s own cord, clasp and pendant onto the loop.
 5. `NecklaceFitter.Breathe` repeats the last step for every key of the breathing animation, moving the loop with the skin under it.

@@ -488,6 +488,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.SetFrontDrop(6);
             Fitter.SetShoulderLift(CordLandmark.RightShoulder, .3f);
             Fitter.SetDrapeWidth(8);
+            Fitter.SetFur(.25f);
+            Fitter.SetPendantFur(.75f);
+            Fitter.SetFurAtBack(true);
+            Fitter.SetFurOn(shirt, .5f);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             var id = GlobalObjectId.GetGlobalObjectIdSlow(first);
             var path = scene.path;
@@ -511,7 +515,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Bake(), Is.Null);
             ExpectNoOverride();
 
-            var replacement = Shirt("Replacement", -.1f, -.4f, -.3f, -.3f);
+            var replacement = Shirt("Mane", -.1f, -.4f, -.3f, -.3f);
             replacement.transform.localScale = Vector3.zero;
             window.ReplaceFittingSurface(1, replacement);
             var unusable = Fitter.CaptureFittingSurface().Selections[1].Unresolved;
@@ -537,6 +541,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.FrontDropMm, Is.EqualTo(6));
             Assert.That(Fitter.DrapeWidthMm, Is.EqualTo(8));
             Assert.That(Fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3f));
+            Assert.That((Fitter.Fur, Fitter.PendantFur, Fitter.FurAtBack, Fitter.FurOn(replacement)), Is.EqualTo((.25f, .75f, true, .5f)));
+            // Fits from before the necklace could lie on fur did not save this. They keep sinking in.
+            Assert.That(JsonUtility.ToJson(JsonUtility.FromJson<FitVersion>("{}")), Does.Contain("\"fur\":0.0"));
             Assert.That(Fitter.PathConfirmed, Is.True, Fitter.PathProblem);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             var revision = Bake();

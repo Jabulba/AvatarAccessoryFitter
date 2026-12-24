@@ -9,6 +9,7 @@ namespace Jabulba.AvatarAccessoryFitter
     /// A solid model of the body around the neck. Clothes and skin merge into one volume.
     /// Anything thinner than twice the opening radius, such as a fur tuft, is shaved off
     /// so that a cord rests on the body underneath it. Chosen clothing stays whole, however thin it is.
+    /// <see cref="With"/> adds fur back, up to a chosen height.
     /// </summary>
     internal sealed class BodyVolume
     {
@@ -26,20 +27,43 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly AvatarNeck frame;
         readonly Vector3 origin;
         readonly float cell;
+        // How far the back of the neck is behind its bone.
+        readonly float nape;
         readonly int nx, ny, nz;
-        readonly float[] distance, bare;
+        readonly float[] bare;
+        readonly IReadOnlyList<FittingSurfaceTriangle> triangles, clothes;
+        readonly Vector3[] corners;
+        readonly bool[] core;
+        float[] distance, body;
+        // Fur of the body that holds the necklace, and how high it may lift it.
+        Fur tufts;
+        float rise;
+        bool back;
+        List<FittingSurfaceTriangle> skin;
 
         internal float Cell => cell;
         internal AvatarNeck Frame => frame;
 
         /// <summary>One continuous surface around the shaved body, in world space.
-        /// It follows the original mesh on bare skin and clothing, and runs underneath fur.</summary>
-        internal IReadOnlyList<FittingSurfaceTriangle> Skin { get; }
+        /// It follows the original mesh on bare skin and clothing, and runs underneath fur that does not hold the necklace.</summary>
+        internal IReadOnlyList<FittingSurfaceTriangle> Skin => skin ??= Cover();
+
+        /// <summary>How far fur reaches out of the body.</summary>
+        internal sealed class Fur
+        {
+            internal IReadOnlyList<FittingSurfaceTriangle> Triangles;
+            internal float[] Distance;
+        }
 
         /// <param name="clothes">The part of the triangles that is clothing.</param>
-        internal BodyVolume(AvatarNeck frame, IReadOnlyList<FittingSurfaceTriangle> triangles, IReadOnlyList<FittingSurfaceTriangle> clothes)
+        /// <param name="whole">The triangles together with fur that the necklace sinks into. The neck is measured with it,
+        /// so that sinking in does not move the necklace up or down.</param>
+        internal BodyVolume(AvatarNeck frame, IReadOnlyList<FittingSurfaceTriangle> triangles, IReadOnlyList<FittingSurfaceTriangle> clothes,
+            IReadOnlyList<FittingSurfaceTriangle> whole)
         {
             this.frame = frame;
+            this.triangles = triangles;
+            this.clothes = clothes;
             float width = frame.Shoulders;
             cell = width / 80;
             float bottom = Mathf.Min(width * .9f, (frame.Neck.y - frame.Hips.y) * .85f);
@@ -49,25 +73,77 @@ namespace Jabulba.AvatarAccessoryFitter
             ny = Mathf.CeilToInt((bottom + top) / cell);
             nz = Mathf.CeilToInt(width * 1.8f / cell);
 
-            var corners = Corners(triangles);
-            var core = Open(Fill(corners));
-            KeepBody(core);
-            distance = bare = Field(core);
-            if (clothes.Count == 0)
-            {
-                Skin = Wrap(Shave(triangles, corners));
-                return;
-            }
+            corners = Corners(triangles);
+            core = Solid(corners);
+            distance = body = bare = Field(core);
+            if (whole != triangles) bare = Field(Solid(Corners(whole)));
+            nape = Mathf.Clamp(ExitBare(frame.Neck, -frame.Forward, width) is Vector3 back ? -Ahead(back) : width, width * .12f, width * .25f);
+            if (clothes.Count == 0) return;
             Dress(core, clothes);
-            distance = Field(core);
-            var skin = Wrap(Shave(triangles, corners));
-            // The wrap rounds off buckles and edges. Keep the real outside of the clothing as well.
-            foreach (var t in clothes)
+            distance = body = Field(core);
+        }
+
+        /// <summary>Measure fur, or the whole furry body, to use it in <see cref="With"/>.</summary>
+        internal Fur Measure(IReadOnlyList<FittingSurfaceTriangle> fur)
+        {
+            var solid = (bool[])core.Clone();
+            Dress(solid, fur);
+            return new Fur { Triangles = fur, Distance = Field(solid) };
+        }
+
+        /// <summary>The same body with fur on it.</summary>
+        /// <param name="tufts">Fur of the body itself. It lifts the necklace by up to <paramref name="rise"/> meters, and higher fur
+        /// goes through. That hides small tufts and leaves big ones alone.</param>
+        /// <param name="back">Fur also counts behind the neck.</param>
+        /// <param name="sunk">Other fur, and how much of its thickness is above the body, from 0 to 1.</param>
+        internal BodyVolume With(Fur tufts, float rise, bool back, IReadOnlyList<(Fur Fur, float Share)> sunk)
+        {
+            if (rise <= 0) tufts = null;
+            if (tufts == null && sunk.Count == 0) return this;
+            var result = (BodyVolume)MemberwiseClone();
+            (result.tufts, result.rise, result.back, result.skin) = (tufts, rise, back, null);
+            var raised = result.distance = (float[])body.Clone();
+            Parallel.For(0, nz, z =>
+            {
+                int first = z * nx * ny, end = first + nx * ny;
+                foreach (var (fur, share) in sunk)
+                    for (int i = first; i < end; i++) raised[i] = Mathf.Min(raised[i], Mathf.Lerp(body[i], fur.Distance[i], share));
+                float limit = tufts == null ? 0 : rise * Beside(origin.z + (z + .5f) * cell, back);
+                if (limit <= 0) return;
+                for (int i = first; i < end; i++) raised[i] = Mathf.Min(raised[i], Mathf.Max(tufts.Distance[i], body[i] - limit));
+            });
+            return result;
+        }
+
+        // A mane behind the neck would push the cord far away. Beside the neck this fades out, so that the cord dives under it smoothly.
+        float Beside(float ahead, bool back) => back ? 1 : Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-nape, 0, ahead));
+
+        float Ahead(Vector3 world) => Vector3.Dot(world - frame.Neck, frame.Forward);
+
+        /// <summary>Any of these points would be lifted if the necklace lay on top of this fur.</summary>
+        internal bool Lifts(Fur fur, IEnumerable<Vector3> points, bool back)
+        {
+            foreach (var point in points)
+                if (Beside(Ahead(point), back) > .5f &&
+                    Distance(point, body) - Distance(point, fur.Distance) > cell) return true;
+            return false;
+        }
+
+        List<FittingSurfaceTriangle> Cover()
+        {
+            var cover = Wrap(Shave(triangles, corners));
+            // The wrap rounds off buckles, edges and the tips of fur. Keep the real outside of them as well.
+            foreach (var t in clothes) if (FacesOut(t)) cover.Add(t);
+            if (tufts == null) return cover;
+            bool Under(Vector3 point) => Distance(point, body) <= rise * Beside(Ahead(point), back);
+            foreach (var t in tufts.Triangles) if (FacesOut(t) && Under(t.A) && Under(t.B) && Under(t.C)) cover.Add(t);
+            return cover;
+
+            bool FacesOut(FittingSurfaceTriangle t)
             {
                 var middle = (t.A + t.B + t.C) / 3;
-                if (InGrid(ToGrid(middle)) && Vector3.Dot(t.Normal, Outward(middle)) > 0) skin.Add(t);
+                return InGrid(ToGrid(middle)) && Vector3.Dot(t.Normal, Outward(middle)) > 0;
             }
-            Skin = skin;
         }
 
         Vector3[] Corners(IReadOnlyList<FittingSurfaceTriangle> triangles)
@@ -83,6 +159,13 @@ namespace Jabulba.AvatarAccessoryFitter
             return corners;
         }
 
+        bool[] Solid(Vector3[] corners)
+        {
+            var solid = Open(Fill(corners));
+            KeepBody(solid);
+            return solid;
+        }
+
         float[] Field(bool[] core)
         {
             var field = Signed(Close(core, frame.Shoulders * Filling / cell));
@@ -93,7 +176,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool InGrid(Vector3 p) => p.x >= 0 && p.y >= 0 && p.z >= 0 && p.x < nx && p.y < ny && p.z < nz;
 
         // A strap can be thinner than a cell and slip between the samples.
-        // Fill the cells right behind every face that looks away from the body. The distance is still that of the bare body here.
+        // Fill the cells right behind every face that looks away from the body. The distance is still that of the body without them here.
         void Dress(bool[] core, IReadOnlyList<FittingSurfaceTriangle> clothes)
         {
             var corners = Corners(clothes);
@@ -351,8 +434,15 @@ namespace Jabulba.AvatarAccessoryFitter
                     });
         }
 
-        /// <summary>Approximate signed distance to the shaved body. Negative inside.</summary>
+        /// <summary>Approximate signed distance to the body, with the fur that holds the necklace. Negative inside.</summary>
         internal float Distance(Vector3 world) => Distance(world, distance);
+
+        /// <summary>This body has fur that can lift the necklace.</summary>
+        internal bool HasFur => distance != body;
+
+        /// <summary>The same while the fur has only grown to a share of its height.</summary>
+        internal float Distance(Vector3 world, float grown) =>
+            grown >= 1 || !HasFur ? Distance(world) : Mathf.Lerp(Distance(world, body), Distance(world), grown);
 
         float Distance(Vector3 world, float[] distance)
         {
@@ -370,12 +460,12 @@ namespace Jabulba.AvatarAccessoryFitter
             return near + (deep - near) * z;
         }
 
-        internal Vector3 Outward(Vector3 world)
+        internal Vector3 Outward(Vector3 world, float grown = 1)
         {
             float d = cell;
             Vector3 right = frame.Right * d, up = Vector3.up * d, forward = frame.Forward * d;
-            var slope = new Vector3(Distance(world + right) - Distance(world - right),
-                Distance(world + up) - Distance(world - up), Distance(world + forward) - Distance(world - forward));
+            var slope = new Vector3(Distance(world + right, grown) - Distance(world - right, grown),
+                Distance(world + up, grown) - Distance(world - up, grown), Distance(world + forward, grown) - Distance(world - forward, grown));
             return Direction(slope).normalized;
         }
 

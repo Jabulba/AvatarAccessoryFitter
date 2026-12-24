@@ -38,6 +38,7 @@ The window says **Your necklace is ready** when nothing is left to do. Save the 
 | **Height** | Moves the front higher or lower on the chest. |
 | **Width** | Spreads the front of the cord to the sides. |
 | **Distance from body** | Sets the space between the necklace and the body. |
+| **Lie on fur** | Lets the necklace sink into the fur, or lie on top of it. Only there if your avatar has fur near the necklace. |
 | **Sideways** | Moves the front to the avatar’s left or right. |
 | **Left Shoulder**, **Right Shoulder** | Lifts or lowers the cord on that shoulder. |
 
@@ -49,7 +50,16 @@ The window tells you when the necklace goes through a piece of clothing. Press *
 
 ### Fur and hair
 
-Small tufts and separate fur meshes never push the cord away. A big mane that is part of the body can, and then the necklace goes around it. To let it clip instead:
+**Lie on fur** decides what happens to fur that is part of the body. It starts in the middle: small tufts end up under the necklace, higher ones may still poke through. Slide it to **on top** to rise above higher fur too, or to **sinks in** to stay close to the body.
+
+Under **More** you find two extras:
+
+- **Pendant on fur** is the same for the pendant only. A pendant cannot bend, so on high fur it tilts or stands off the chest. It follows the first slider until you change it.
+- **Also lie on fur at the back** puts the necklace on top of a mane behind the neck. Otherwise it goes under it.
+
+Separate fur meshes, such as a mane or hair, do not hold the necklace. Tick one under **The necklace lies over**, behind **Show fur and hair**, to put the necklace on top. **Lie on it** then lets the necklace sink into it a little.
+
+A big mane that is part of the body can still push the cord away. To let it clip instead:
 
 1. Open **More** and press **Let Fur Clip Through**. The button is only there if your avatar has loose fur near the necklace.
 2. Click the fur in the Scene view. What you can click is blue, and what you chose turns orange. Similar tufts are chosen together. Hold **Shift** to choose just one, or click again to undo.

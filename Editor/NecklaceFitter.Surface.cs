@@ -51,6 +51,8 @@ namespace Jabulba.AvatarAccessoryFitter
             [SerializeField] GameObject source;
             [SerializeField] string label;
             [SerializeField] internal bool includeByDefault = true;
+            // How far the necklace sinks into this mesh, from 0 for on top to 1.
+            [SerializeField] internal float sink;
             [SerializeField] internal List<SurfacePieceChoice> overrides = new();
 
             [NonSerialized] FittingSurfaceCapture capture;
@@ -63,6 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 source = NecklaceHistory.Resolve<GameObject>(saved.id);
                 label = saved.label;
                 includeByDefault = saved.includeByDefault;
+                sink = saved.sink;
                 overrides = saved.overrides.ToList();
             }
 
@@ -70,6 +73,8 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 source = replacement;
                 label = source.name;
+                // Clothing always stays whole.
+                if (!AvatarMesh.IsNamedLikeFur(label)) sink = 0;
             }
 
             internal FittingSurfaceSelection Capture()

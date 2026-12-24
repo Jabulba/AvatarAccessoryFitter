@@ -50,7 +50,11 @@ The avatar pose the creator chooses when fitting an accessory.
 
 **Fitting surface**
 
-The surface the creator chooses for the accessory to follow in the **fit pose**. It can include skin, clothing or both, with the outermost selected layer taking precedence where they overlap.
+The surface the creator chooses for the accessory to follow in the **fit pose**. It can include skin, clothing or both, with the outermost selected layer taking precedence where they overlap. Fur is the exception, see **lie on fur**.
+
+**Lie on fur**
+
+How far the accessory rises out of fur, from sinking in, where it rests on the body underneath, to lying on top. The fur itself does not change.
 
 **Clearance**
 

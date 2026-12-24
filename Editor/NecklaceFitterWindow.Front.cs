@@ -66,6 +66,34 @@ namespace Jabulba.AvatarAccessoryFitter
             CommitCordClearance(gap);
         }
 
+        (GameObject Source, bool Pendant, float Amount)? furDraft;
+
+        /// <summary>Show the necklace on this much fur while the slider moves.</summary>
+        public void DragFur(float amount, GameObject source = null, bool pendant = false)
+        {
+            if (!float.IsFinite(amount)) return;
+            if (furDraft == null) dragBaseline = fitter.PreviewAutomaticFit();
+            if (dragBaseline == null || furDraft == (source, pendant, amount)) return;
+            furDraft = (source, pendant, amount);
+            FrontDragPreview = fitter.DragFur(dragBaseline, amount, source, pendant);
+            Refresh();
+        }
+
+        public void EndFurDrag()
+        {
+            if (furDraft is not var (source, pendant, amount)) return;
+            CancelFrontDrag();
+            CommitFur(amount, source, pendant);
+        }
+
+        void CommitFur(float amount, GameObject source, bool pendant)
+        {
+            if (source) fitter.SetFurOn(source, amount);
+            else if (pendant) fitter.SetPendantFur(amount);
+            else fitter.SetFur(amount);
+            Refresh();
+        }
+
         void CommitFront(FrontHandle handle, float millimeters)
         {
             if (handle == FrontHandle.Drop) fitter.SetFrontDrop(millimeters);
@@ -78,6 +106,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             draggingFront = null;
             gapDraft = null;
+            furDraft = null;
             FrontDragPreview = dragBaseline = null;
             Refresh();
         }

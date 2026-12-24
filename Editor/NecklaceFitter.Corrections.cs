@@ -134,7 +134,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         internal bool HasAdjustments => frontDropMm != 0 || horizontalShiftMm != 0 || !Corrections.Equals(default(DrapeCorrections)) ||
-            requestedClearanceMm != DefaultClearanceMm;
+            requestedClearanceMm != DefaultClearanceMm || HasFurChoices;
 
         /// <summary>Return to the automatic fit in one step.</summary>
         public void ResetAdjustments()
@@ -143,6 +143,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Record("Reset adjustments");
             frontDropMm = horizontalShiftMm = drapeWidthMm = 0;
             requestedClearanceMm = DefaultClearanceMm;
+            ResetFur();
             ClearShoulderLift(CordLandmark.RightShoulder);
             ClearShoulderLift(CordLandmark.LeftShoulder);
         }

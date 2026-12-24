@@ -8,6 +8,7 @@ First release.
 
 - Fits a necklace to a humanoid avatar automatically: the cord is resized and laid around the neck, and the pendant hangs from it with its swing intact.
 - Height, width, sideways, shoulder and gap adjustments, with sliders or by dragging in the Scene view.
+- Lies on top of small tufts of fur, with a slider to sink in more or less, and another one for the pendant.
 - Click fur in the Scene view to let the necklace pass through it instead of going around.
 - Attaches the necklace to a bone, directly or with a VRCFury Armature Link.
 - Moves the necklace with the avatar's breathing. The animation is found for you, or choose your own. Needs VRCFury.
