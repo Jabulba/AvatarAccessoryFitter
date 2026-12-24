@@ -418,7 +418,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     throw new InvalidOperationException("Check the version history folder is writable.");
                 Histories[cord] = record;
                 SwingError = null;
-                if (swing.on && preview.Pendant != null && SwingProblem == null)
+                if (swing.on && SwingProblem == null)
                 {
                     try { version.swing = WorkOutSwing(preview, null, AdviseSwing(preview)); }
                     catch (Exception error)

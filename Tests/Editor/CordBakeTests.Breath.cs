@@ -258,9 +258,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var counted = before;
                 counted.subSystemList = before.subSystemList.Append(new PlayerLoopSystem { type = typeof(CordBakeTests), updateDelegate = () => loops++ }).ToArray();
                 PlayerLoop.SetPlayerLoop(counted);
-                IEnumerator Wait()
+                IEnumerator Wait(int until = int.MaxValue)
                 {
-                    for (double end = EditorApplication.timeSinceStartup + .5; EditorApplication.timeSinceStartup < end;) yield return null;
+                    for (double end = EditorApplication.timeSinceStartup + .5; EditorApplication.timeSinceStartup < end && loops < until;) yield return null;
                 }
                 yield return Wait();
                 loops = 0;
@@ -268,14 +268,24 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 int idle = loops;
                 window.PlayBreath();
                 loops = 0;
-                yield return Wait();
+                yield return Wait(idle + 6);
                 Assert.That(window.PlaysBreath, Is.True);
+                Assert.That(loops, Is.GreaterThan(idle + 5));
+                if (!NecklaceFitter.HasPhysBones) yield break;
+
+                window.StopBreath();
+                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                window.PlaySwing();
+                loops = 0;
+                yield return Wait(idle + 6);
+                Assert.That(window.PlaysSwing, Is.True);
                 Assert.That(loops, Is.GreaterThan(idle + 5));
             }
             finally
             {
                 PlayerLoop.SetPlayerLoop(before);
                 window.StopBreath();
+                window.StopSwing();
             }
         }
 

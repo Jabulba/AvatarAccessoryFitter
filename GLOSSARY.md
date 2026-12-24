@@ -42,7 +42,7 @@ The point around which the **pendant** swings. It can coincide with the **attach
 
 **Swing**
 
-The movement that a PhysBone gives the **pendant** around its **swing pivot**. It ends at a limit that keeps the **pendant** out of the **fitting surface**.
+The movement that a PhysBone gives the **pendant** around its **swing pivot** and the front of the **cord** around the middle between the shoulders. Each ends at a limit that keeps it out of the **fitting surface**.
 
 **Resting orientation**
 

@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
-    // Let the pendant of the applied necklace move.
+    // Let the applied necklace move.
     public sealed partial class NecklaceFitterWindow
     {
         // Read after a change, because finding these takes a moment.
@@ -17,9 +17,10 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] SwingSettings swingDraft = new();
         [SerializeField] bool showSwingMore;
         NecklaceFitter.SwingPreview swinging;
+        NecklaceFitter.SwingMeasure swingMeasure;
         double swingStarted;
 
-        /// <summary>The Scene view shows how far the pendant can swing.</summary>
+        /// <summary>The Scene view shows how far the necklace can swing.</summary>
         public bool PlaysSwing => swinging != null;
 
         void ReadSwing()
@@ -44,6 +45,9 @@ namespace Jabulba.AvatarAccessoryFitter
             Open(FitStep.Swing);
         }
 
+        /// <summary>Go on without changing how the necklace moves.</summary>
+        public void SkipSwing() => Open(FitStep.Done);
+
         /// <summary>Give the necklace this movement.</summary>
         public bool SetUpSwing(SwingSettings settings)
         {
@@ -61,7 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawSwing()
         {
             using var inset = new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(4, 4, 0, 10) });
-            Question("How should the pendant swing?");
+            Question("How should the necklace swing?");
             var draft = swingDraft;
             bool changed = false, limits = false;
             if (swingAdvice != null)
@@ -74,12 +78,12 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (changed) StopSwing();
                 if (draft.own == OwnSwing.Keep)
                 {
-                    if (GoButton("Keep Them")) Later(() => { if (swings) SetUpSwing(Wanted(false)); else Open(FitStep.Done); });
+                    if (GoButton("Keep Them")) Later(() => { if (swings) SetUpSwing(Wanted(false)); else SkipSwing(); });
                     return;
                 }
                 limits = draft.own == OwnSwing.FixLimits;
             }
-            else Say("This step is optional. The pendant gets a PhysBone that swings freely but stops before it goes into the body.");
+            else Say("This step is optional. The pendant and the front of the cord get a PhysBone that stops before the body.");
             Gap(4);
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -98,23 +102,39 @@ namespace Jabulba.AvatarAccessoryFitter
                     else Later(PlaySwing);
                 }
             }
-            if (PlaysSwing && swinging.Room.Degrees < draft.Degrees - 1)
-                Whisper($"There is only room for {swinging.Room.Degrees:0}° on this avatar.");
+            if (PlaysSwing)
+            {
+                var plan = swinging.Plan;
+                if (plan.Pendant is { } pendant && pendant.Degrees < draft.Degrees - 1)
+                    Whisper(pendant.Degrees <= NecklaceFitter.LeastPendantDegrees ? "The pendant has almost no room on this avatar." : $"The pendant only has room for {pendant.Degrees:0}° on this avatar.");
+                if (plan.CordProblem != null && draft.CordDegrees > 0) Whisper($"The cord stays still, because {plan.CordProblem}.");
+                else if (plan.Cord is { } front && front.Degrees < draft.CordDegrees * .8f) Whisper($"The cord only has room for {front.Degrees:0.0}° on this avatar.");
+            }
             if (!limits) showSwingMore = Bar(showSwingMore, "More");
             if (showSwingMore && !limits)
                 using (Inset())
                 {
-                    changed |= HowFar();
-                    changed |= Own("Bounce", "How long it keeps swinging", ref draft.ownBounce, ref draft.bounce, draft.Bounce, 0, 100, "%", 100);
-                    changed |= Own("Gravity", "How much it hangs down when the avatar leans or lies down", ref draft.ownGravity, ref draft.gravity, draft.Gravity, 0, 100, "%", 100);
-                    draft.touch = EditorGUILayout.ToggleLeft("Hands can push it", draft.touch);
-                    draft.grab = EditorGUILayout.ToggleLeft("Hands can grab it", draft.grab);
+                    if (displayedFit?.Pendant != null) changed |= HowFar();
+                    changed |= Own("Cord", "How far the front of the cord can swing. 0 keeps it still.", ref draft.ownCordDegrees, ref draft.cordDegrees, draft.CordDegrees, 0, 15, "°", 1);
+                    // These two do not change how far it swings, which is all that the Scene view shows.
+                    Own("Bounce", "How long it keeps swinging", ref draft.ownBounce, ref draft.bounce, draft.Bounce, 0, 100, "%", 100);
+                    Own("Gravity", "How much it hangs down when the avatar leans or lies down", ref draft.ownGravity, ref draft.gravity, draft.Gravity, 0, 100, "%", 100);
+                    if (displayedFit?.Pendant != null)
+                    {
+                        draft.touch = EditorGUILayout.ToggleLeft("Hands can push the pendant", draft.touch);
+                        draft.grab = EditorGUILayout.ToggleLeft("Hands can grab the pendant", draft.grab);
+                    }
                 }
-            if (changed) Later(PlaySwing);
+            if (changed)
+            {
+                // Several mouse moves can come before the next frame.
+                EditorApplication.delayCall -= PlaySwing;
+                EditorApplication.delayCall += PlaySwing;
+            }
             if (!string.IsNullOrEmpty(fitter.SwingError)) Notice(fitter.SwingError, Mood.Problem);
             if (GoButton(swings ? "Update the Swing" : limits ? "Fix the Limits" : swingAdvice != null ? "Replace the PhysBones" : "Add the Swing")) Later(() => SetUpSwing(Wanted(true)));
-            if (swings && Link("Don’t change anything")) Later(() => Open(FitStep.Done));
-            else if (!swings && swingAdvice == null && Link("Skip this, the pendant stays still")) Later(() => Open(FitStep.Done));
+            if (swings && Link("Don’t change anything")) Later(SkipSwing);
+            else if (!swings && swingAdvice == null && Link("Skip this, the necklace stays still")) Later(SkipSwing);
             if (swings && swingAdvice == null && Link("Remove the swing")) Later(() => SetUpSwing(Wanted(false)));
 
             SwingSettings Wanted(bool on)
@@ -127,13 +147,13 @@ namespace Jabulba.AvatarAccessoryFitter
             bool Pick(OwnSwing choice, string text)
             {
                 bool suggested = swingAdvice.Suggested == choice;
-                bool picked = EditorGUILayout.ToggleLeft(suggested ? text + "  (recommended)" : text, draft.own == choice, EditorStyles.radioButton) && draft.own != choice;
+                bool picked = GUILayout.Toggle(draft.own == choice, suggested ? text + "  (recommended)" : text, EditorStyles.radioButton) && draft.own != choice;
                 if (picked) draft.own = choice;
                 if (suggested) using (Inset()) Whisper(swingAdvice.Reason);
                 return picked;
             }
 
-            bool HowFar() => Own("How far", "How far the pendant can swing to each side", ref draft.ownDegrees, ref draft.degrees, draft.Degrees, 5, 80, "°", 1);
+            bool HowFar() => Own("Pendant", "How far the pendant can swing to each side", ref draft.ownDegrees, ref draft.degrees, draft.Degrees, 5, 80, "°", 1);
 
             // Follows the main slider until it is moved.
             static bool Own(string label, string tip, ref bool own, ref float value, float now, float min, float max, string unit, float scale)
@@ -147,19 +167,27 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        /// <summary>Show once how far the pendant can swing.</summary>
+        /// <summary>Show once how far the necklace can swing.</summary>
         public void PlaySwing()
         {
-            Sync();
-            if (Playing || shown != FitStep.Swing || displayedFit?.Pendant == null) return;
+            if (!this || Playing) return;
             // While a slider moves, go on from the same moment.
             bool goesOn = PlaysSwing;
+            if (!goesOn) Sync();
+            if (shown != FitStep.Swing || displayedFit == null) return;
             float moment = goesOn ? SwingMoment : 0;
-            RemoveSwingPreview();
-            swinging = new NecklaceFitter.SwingPreview(fitter, fitter.RoomToSwing(displayedFit, swingDraft, swingAdvice));
+            if (swingMeasure == null || !swingMeasure.Fits(displayedFit, swingDraft, swingAdvice))
+                swingMeasure = new NecklaceFitter.SwingMeasure(fitter, displayedFit, swingDraft, swingAdvice);
+            var plan = swingMeasure.Plan(swingDraft);
+            if (!goesOn || !swinging.Take(plan))
+            {
+                RemoveSwingPreview();
+                swinging = new NecklaceFitter.SwingPreview(fitter, plan);
+            }
             swingStarted = EditorApplication.timeSinceStartup - Mathf.Clamp(moment, 0, .5f) * SwingSeconds;
             if (!goesOn) EditorApplication.update += MoveSwing;
             MoveSwing();
+            Repaint();
         }
 
         const float SwingSeconds = 4;
@@ -180,10 +208,11 @@ namespace Jabulba.AvatarAccessoryFitter
             SceneView.RepaintAll();
         }
 
-        /// <summary>Show the pendant at rest again.</summary>
+        /// <summary>Show the necklace at rest again.</summary>
         public void StopSwing()
         {
             EditorApplication.update -= MoveSwing;
+            swingMeasure = null;
             if (swinging == null) return;
             RemoveSwingPreview();
             SceneView.RepaintAll();

@@ -27,7 +27,7 @@ Drag the necklace and the avatar into the scene, select both and open **Tools â†
 1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. The Scene view shows the necklace on your avatar. Then press **Fit It**. It doesnâ€™t matter where the necklace was standing.
 2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Looks Good** when you like it.
 3. **Apply** the fit. The necklace in your scene moves to your avatar and takes the new shape.
-4. **Swing** is optional. It lets the pendant move with a PhysBone. The step appears when the VRChat Avatars SDK is in your project.
+4. **Swing** is optional. It lets the pendant and the front of the cord move with a PhysBone. The step appears when the VRChat Avatars SDK is in your project.
 5. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
 
 The window says **Your necklace is ready** when nothing is left to do. Save the scene and upload as usual.
@@ -78,11 +78,11 @@ The tool looks for the animation and shows it under **Breathing** in the **Adjus
 
 The necklace follows the same blend shapes as the body, so it stays in step however the breathing is switched on or mixed. Breathing that moves bones instead of blend shapes is not supported yet. The necklace still follows the bone it is attached to.
 
-### Let the pendant swing
+### Let the necklace swing
 
-The tool can give the pendant a PhysBone that is worked out for your avatar: it turns around the place where the cord passes through, and it stops before it goes into the body. This also works when the pendant has no bone, its origin is in the wrong place, or it shares one mesh with the cord.
+The tool can add a PhysBone that is worked out for your avatar. The pendant turns around the place where the cord passes through, and the front of the cord lifts and sways a little. Both stop before they go into the body. The necklace needs no bones for this, and the pendant can share one mesh with the cord.
 
-Move the slider between **Heavy** and **Light**. The Scene view shows how far the pendant can swing. Press **Show** to see it again. **More** has separate sliders for **How far**, **Bounce** and **Gravity**, and lets you choose whether hands can push or grab the pendant. Then press **Add the Swing**, or **Skip this** if the pendant should stay still.
+Move the slider between **Heavy** and **Light**. The Scene view shows how far the necklace can swing. Press **Show** to see it again. **More** has separate sliders for **Pendant**, **Cord**, **Bounce** and **Gravity**, and lets you choose whether hands can push or grab the pendant. Then press **Add the Swing**, or **Skip this** if the necklace should stay still.
 
 When you change the fit later, the swing is worked out again with the same settings. Click the **Swing** step to change or remove it.
 

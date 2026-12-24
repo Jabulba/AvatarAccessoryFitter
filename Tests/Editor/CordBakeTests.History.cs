@@ -36,6 +36,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             Assert.That(Fitter.AttachmentAvatar, Is.EqualTo(avatar));
+            if (NecklaceFitter.HasPhysBones)
+            {
+                Assert.That(window.Step, Is.EqualTo(FitStep.Swing));
+                // Without a pendant and with a still cord, nothing is left to swing. That must not get in the way of another fit.
+                Assert.That(window.SetUpSwing(new SwingSettings { on = true, ownCordDegrees = true }), Is.False);
+                Assert.That(Fitter.Swing.on, Is.False);
+                window.SkipSwing();
+            }
             Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
 
             window.AttachByHand();

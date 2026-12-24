@@ -54,12 +54,14 @@ The body breathes with blend shapes. The tool measures the skin under the neckla
 
 ## How the swing works
 
-- If the pendant is an object of its own that already turns around the right point, it gets the PhysBone itself. Otherwise the tool adds an object named **Pendant Swing** and draws the pendant, or the whole necklace if it is one mesh, with a skinned copy named **(swinging)**. Its own renderer is switched off. With breathing, one copy does both. Your model and prefab files do not change.
-- The limit is a cone that leans away from the body. If there is not enough room for the chosen angle, the cone gets smaller, and the window tells you.
-- The limit is measured in the pose you fitted in. When the avatar bends far forward or lies down, the body can still come closer than that.
-- Standing upright, the pendant hangs exactly as it was fitted. Gravity only pulls once the avatar leans.
-- The swing adds one PhysBone. VRChat on mobile removes all PhysBones of an avatar that has too many.
-
+- The tool adds an object named **Cord Swing** with **Pendant Swing** inside it, and draws the cord and the pendant with skinned copies named **(swinging)**. If only one of them can move, only that one is added. Their own renderers are switched off. With breathing, one copy does both. Your model and prefab files do not change.
+- If only the pendant swings and it is an object of its own that already turns around the right point, it gets the PhysBone itself and nothing else is added.
+- Only the front of the cord moves. The movement fades out towards the shoulders. A cord that lies flat on the body stays still, and so does one that a charm hangs on, because the charm would stay behind.
+- Each limit is a cone that leans away from the body. If there is not enough room for the chosen angle, the cone gets smaller, and the window tells you.
+- The limits are measured in the pose you fitted in. When the avatar bends far forward or lies down, the body can still come closer than that.
+- Standing upright, the necklace hangs exactly as it was fitted. Gravity only pulls once the avatar leans.
+- The swing adds one PhysBone that moves both the cord and the pendant. Its curves hold the two limits, so do not flatten them. VRChat on mobile removes all PhysBones of an avatar that has too many.
+- You can change the added PhysBone, for example to give it a parameter. Setting up the swing or applying a fit writes it again. When you open a fitted necklace later, the tool asks before it replaces your changes.
 - Bones and PhysBones that came with the necklace move along with the fit. **Replace them** removes the PhysBones that move the cord or the pendant and remembers them. PhysBones on other details, such as charms, always stay.
 
 **Restore Original** takes all of it away again and brings back what the necklace came with.

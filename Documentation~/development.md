@@ -12,7 +12,7 @@ The package is Editor-only and targets Unity 6000.0. All code is in `Editor`, an
 
 `NecklaceFitter.Bones.cs` moves the bones inside the necklace along with the part they belong to. The fitted mesh gets new bind poses for that, so the original mesh is always posed with those of the mesh in use, see `CordSkin.Binds`.
 
-`NecklaceFitter.OwnSwing.cs` checks the PhysBones that the necklace came with. `NecklaceFitter.Swing.cs` adds movement to a fit that was applied. `RoomToSwing` finds a cone in which the pendant stays off the body, and `HangFromBone` gives the mesh one more bone where the necklace has none in the right place. The result is saved with the fit version, so switching between fits brings it back. The package does not reference the VRChat SDK: the PhysBone type is found by name and filled in through `SerializedObject`.
+`NecklaceFitter.OwnSwing.cs` checks the PhysBones that the necklace came with. `NecklaceFitter.Swing.cs` adds movement to a fit that was applied. `PlanSwing` uses `NecklaceFitter.SwingSpace.cs` to find the cones in which the cord and the pendant stay off the body. `SwingMeasure` keeps what does not depend on the sliders, so that they move smoothly. `SwingMesh` makes a copy of the mesh that hangs from the added bones. The result is saved with the fit version, so switching between fits brings it back. The package does not reference the VRChat SDK: the PhysBone type is found by name and filled in through `SerializedObject`.
 
 Applying a fit first moves the whole necklace, in `NecklaceFitter.Place`. The cord’s mesh, the pendant and the clasp only make up for what is left.
 
