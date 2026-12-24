@@ -65,6 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             SceneManager.SetActiveScene(scene);
             folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "CordBakeTests"));
             source = CordPathTests.PlainLoop(96, 8, .00108f);
+            source.RecalculateNormals();
             source.uv = source.vertices.Select(v => new Vector2(v.x, v.z)).ToArray();
             AssetDatabase.CreateAsset(source, folder + "/Cord.asset");
             var loop = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));

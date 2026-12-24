@@ -23,6 +23,8 @@ namespace Jabulba.AvatarAccessoryFitter
             internal Matrix4x4 ToWorld, ToLocal;
             /// <summary>Maps each vertex of the mesh to its pose. Null for a cord without bones.</summary>
             internal Matrix4x4[] Skin;
+            /// <summary>How the whole necklace turned on its way to the avatar.</summary>
+            internal Quaternion Turn;
             internal Vector3[] Points;
         }
 
@@ -57,7 +59,9 @@ namespace Jabulba.AvatarAccessoryFitter
             using var candidate = new CandidatePose();
             var (position, rotation) = RootPose(fit);
             MoveRoot(candidate.Copy(necklace.transform), position, rotation);
-            return candidate.Placed(cord, mesh);
+            var placed = candidate.Placed(cord, mesh);
+            placed.Turn = rotation * Quaternion.Inverse(necklace.transform.rotation);
+            return placed;
         }
 
         /// <summary>Where the necklace itself goes, in world space.</summary>

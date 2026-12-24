@@ -82,6 +82,19 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
         }
 
+        /// <summary>The light falls on the cord as its shape says, also after the necklace turned.</summary>
+        static void AssertShaded(Renderer cord)
+        {
+            var mesh = new Mesh();
+            if (cord is SkinnedMeshRenderer skin) skin.BakeMesh(mesh, true);
+            else EditorUtility.CopySerialized(cord.GetComponent<MeshFilter>().sharedMesh, mesh);
+            var shaded = mesh.normals;
+            mesh.RecalculateNormals();
+            float worst = shaded.Zip(mesh.normals, Vector3.Angle).Max();
+            Object.DestroyImmediate(mesh);
+            Assert.That(worst, Is.LessThan(30));
+        }
+
         [TestCase("None", 0)]
         [TestCase("Inside", 0)]
         [TestCase("Inside", 120)]
@@ -100,6 +113,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Vector3.Distance(root.transform.position, fit.Front), Is.LessThan(.1f));
             Assert.That(Vector3.Angle(root.transform.forward, Quaternion.Euler(0, yaw, 0) * Vector3.forward), Is.LessThan(5));
             AssertWorn(fit, cord);
+            AssertShaded(cord);
             Assert.That(Vector3.Distance(root.transform.rotation * beside, pendant.position - charm.position), Is.LessThan(.0001f),
                 "What the tool leaves alone comes along.");
 

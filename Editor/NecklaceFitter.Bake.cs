@@ -216,6 +216,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var tangents = mesh.tangents;
             var toWorld = placed.ToWorld;
             var skin = placed.Skin;
+            // The necklace itself already made part of the turn.
+            var made = Quaternion.Inverse(placed.Turn);
             void Place(int index, Vector3 target, Quaternion turn)
             {
                 var delta = placed.ToLocal.MultiplyPoint3x4(target) - placed.Points[index];
@@ -225,7 +227,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (normals.Length != 0 || tangents.Length != 0)
                 {
                     var frame = skin == null ? toWorld : toWorld * skin[index];
-                    var rotation = Matrix4x4.Rotate(turn);
+                    var rotation = Matrix4x4.Rotate(turn * made);
                     var deformation = frame.inverse * rotation * frame;
                     if (normals.Length != 0)
                         normals[index] = deformation.inverse.transpose.MultiplyVector(normals[index]).normalized;
