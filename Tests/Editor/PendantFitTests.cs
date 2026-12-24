@@ -99,6 +99,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.Mark(CordLandmark.Front, original[0]);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             Assert.That(Vector3.Distance(fitter.PreviewAutomaticFit().Path[0], original[0]), Is.LessThan(.0001f));
+
+            // A model that faces backwards has its pendant where the back would be.
+            pendant.position = eye = original[original.Length / 2];
+            fitter.SelectNecklace(necklace);
+            Assert.That(Vector3.Distance(fitter.Landmark(CordLandmark.Front).Value, eye), Is.LessThan(.0001f));
+            Assert.That(fitter.Landmark(CordLandmark.Back).Value.z, Is.GreaterThan(eye.z));
+            Assert.That(fitter.Landmark(CordLandmark.RightShoulder).Value.x, Is.LessThan(fitter.Landmark(CordLandmark.LeftShoulder).Value.x));
         }
 
         [Test]

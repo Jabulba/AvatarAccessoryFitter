@@ -28,6 +28,8 @@ In a project you can throw away, with the Unity Test Framework installed, add th
 
 Then run the EditMode tests in **Window → General → Test Runner**.
 
+The test necklaces in `Tests/Editor/Necklaces` are made in Blender with `Source~/make_necklaces.py` and checked with `Source~/check_necklaces.py`.
+
 Some tests skip themselves unless these files are present:
 
 - **Gankyil models:** `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`.

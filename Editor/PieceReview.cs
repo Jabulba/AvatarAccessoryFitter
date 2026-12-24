@@ -271,12 +271,16 @@ namespace Jabulba.AvatarAccessoryFitter
             selectedPiece = tracedPiece;
             var tube = pieces[tracedPiece];
             if (first >= 0) tube.Role = PieceRole.Cord;
+            // Small parts on the cord are the pendant at the front and the clasp behind the neck.
+            var stand = StandingInItsFile();
+            float middle = stand.MultiplyPoint3x4(tube.Bounds.center).z;
             foreach (var piece in pieces.Where(p => p.Role == PieceRole.Unknown))
             {
                 if (piece.Renderer == cord && piece.Bounds.size.magnitude < tube.Bounds.size.magnitude / 4 &&
                     geometry.Sections.Any(piece.Bounds.Contains))
-                    piece.Role = PieceRole.Clasp;
+                    piece.Role = stand.MultiplyPoint3x4(piece.Bounds.center).z > middle ? PieceRole.Pendant : PieceRole.Clasp;
             }
+            if (!geometry.OpenTube && pieces.Any(p => p.Renderer == cord && p.Role == PieceRole.Pendant)) SuggestMarks();
             ValidateRoles();
         }
     }

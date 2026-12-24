@@ -10,7 +10,7 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 
 - **Unity 6** (6000.0) with the VRChat Avatars SDK for Unity 6.
 - **An avatar.** A humanoid rig gives the best result.
-- **A necklace with a cord that is a tube**: one closed loop, or two ends that meet at a clasp or pendant. If the pendant swings, keep it as a separate object, not merged into the cord.
+- **A necklace with a cord that is a tube**: one closed loop, or two ends that meet at a clasp or pendant.
 
 ## Install
 

@@ -100,6 +100,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Selected(), Is.EqualTo(new[] { 2 }), "One piece always stays selected.");
         }
 
+        // Blender's usual export for Unity stores the mesh lying on its back and turns the object upright.
+        [Test]
+        public void NecklacesFromBlenderHangTheRightWayRoundWithTheirPendantInFront(
+            [Values("PlainSplit", "PlainMerged", "GoodRig", "OpenCord", "PlainCord")] string model)
+        {
+            root = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(
+                $"Packages/com.jabulba.avatar-accessory-fitter/Tests/Editor/Necklaces/{model}.fbx"));
+            fitter.SelectNecklace(root);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Vector3 At(CordLandmark mark) => fitter.Landmark(mark).Value;
+            Assert.That(At(CordLandmark.Front).z, Is.GreaterThan(At(CordLandmark.Back).z + .1f));
+            Assert.That(At(CordLandmark.RightShoulder).x, Is.GreaterThan(At(CordLandmark.LeftShoulder).x + .1f));
+            var pendants = fitter.Pieces.Where(piece => piece.Role == PieceRole.Pendant);
+            Assert.That(pendants.Count(), Is.EqualTo(model == "PlainCord" ? 0 : 1));
+            Assert.That(fitter.Pieces.Count(piece => piece.Role == PieceRole.Clasp), Is.EqualTo(model == "OpenCord" ? 1 : 0));
+        }
+
         [Test]
         public void AuthoringGroupsKeepTheSwingAssemblyTogetherAndNamedIgnoredGeometryApart()
         {

@@ -77,9 +77,8 @@ namespace Jabulba.AvatarAccessoryFitter
             return undo;
         }
 
-        // A threaded section can be off center. Keep the existing shoulder
-        // and back marks, and let an explicit Front mark supersede this hint.
-        Vector3 SuggestAttachment(Vector3[] sections)
+        // The section that threads the pendant can be off center. Look for the one nearest to the front.
+        int FindAttachment(Vector3[] sections, int front)
         {
             var assembly = pieces.Where(p => p.Role == PieceRole.Pendant).ToArray();
             var toWorld = UndoBakedPendant().inverse * cord.transform.localToWorldMatrix;
@@ -87,17 +86,17 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var local = piece.Renderer.transform.worldToLocalMatrix * toWorld;
                 var bounds = piece.Bounds;
-                for (int distance = 0; distance < sections.Length / 4; distance++)
+                for (int distance = 0; distance <= sections.Length / 2; distance++)
                 for (int side = 1; side >= -1; side -= 2)
                 {
-                    int i = (sections.Length + side * distance) % sections.Length;
+                    int i = (front + sections.Length + side * distance) % sections.Length;
                     var center = local.MultiplyPoint3x4(sections[i]);
                     if (!bounds.Contains(center)) continue;
                     var tangent = local.MultiplyVector(CordSections.Tangent(sections, i, false)).normalized;
-                    if (piece.ThreadsLoop(center, tangent, assembly)) return sections[i];
+                    if (piece.ThreadsLoop(center, tangent, assembly)) return i;
                 }
             }
-            return sections[0];
+            return -1;
         }
 
         Transform FindSwingPivot() => FindSwing().pivot;

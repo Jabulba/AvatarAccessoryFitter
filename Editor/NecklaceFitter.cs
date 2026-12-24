@@ -78,17 +78,32 @@ namespace Jabulba.AvatarAccessoryFitter
             var sections = geometry.Sections;
             if (sections.Length == 0) return;
             manual = false;
-            int front = geometry.OpenTube
-                ? System.Array.IndexOf(sections, sections.OrderByDescending(p => p.z).First()) : 0;
-            int direction = geometry.OpenTube &&
-                sections[(front + 1) % sections.Length].x < sections[(front + sections.Length - 1) % sections.Length].x ? -1 : 1;
+            var stand = StandingInItsFile();
+            var standing = sections.Select(stand.MultiplyPoint3x4).ToArray();
+            int front = System.Array.IndexOf(standing, standing.OrderByDescending(p => p.z).First());
+            int attachment = geometry.OpenTube ? -1 : FindAttachment(sections, front);
+            // The pendant hangs at the front, even on a model that faces backwards.
+            bool backwards = attachment >= 0 && standing[attachment].z < (standing.Min(p => p.z) + standing[front].z) / 2;
+            if (backwards) front = attachment;
+            bool rightIsNext = standing[(front + 1) % sections.Length].x >= standing[(front + sections.Length - 1) % sections.Length].x;
+            int direction = rightIsNext != backwards ? 1 : -1;
             for (int i = 0; i < landmarks.Length; i++)
             {
                 landmarks[i] = sections[(front + sections.Length + direction * i * sections.Length / landmarks.Length) % sections.Length];
                 marked[i] = true;
             }
-            if (!geometry.OpenTube) landmarks[(int)CordLandmark.Front] = SuggestAttachment(sections);
+            if (attachment >= 0) landmarks[(int)CordLandmark.Front] = sections[attachment];
             UpdatePath();
+        }
+
+        // A modeling program can store a mesh lying on its back and turn the object upright.
+        // The file as a whole then faces forward, but the mesh's own axes do not.
+        Matrix4x4 StandingInItsFile()
+        {
+            var mesh = SourceMesh(cord);
+            var model = AssetDatabase.LoadMainAssetAtPath(AssetDatabase.GetAssetPath(mesh)) as GameObject;
+            var original = model ? model.GetComponentsInChildren<Renderer>(true).FirstOrDefault(part => SharedMesh(part) == mesh) : null;
+            return original ? original.transform.localToWorldMatrix : Matrix4x4.identity;
         }
 
         public bool ConfirmPath()
