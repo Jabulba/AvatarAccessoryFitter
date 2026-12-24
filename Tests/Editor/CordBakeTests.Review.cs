@@ -53,7 +53,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void SavedBoundsAndWarningsMeasureTheSkinnedCordAfterPendantPlacement()
+        public void ACordThatFollowsItsPendantKeepsItsShapeAndBounds()
         {
             var cord = new GameObject("Cord").AddComponent<SkinnedMeshRenderer>();
             var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube).transform;
@@ -74,14 +74,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.AddFittingSurface(support);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Fitter.SetFrontDrop(8);
-            Assert.That(Bake(), Is.Null);
-            var version = window.BakeAnyway(review => review.Failures.Any(f => f.Contains("Cord placement")));
+            var version = Bake();
             Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
-            generatedIds.Add(version.MeshGuid);
             var pose = WorldPose(cord);
             Assert.That(version.MeasuredClearanceMm, Is.EqualTo((pose.Min(v => v.y) + .5) * 1000).Within(.0001));
-            Assert.That(version.FailedChecks.Single(c => c.Part == "Cord" && c.Check == "placement").MeasuredMm,
-                Is.EqualTo(8).Within(.0001));
             Assert.That(pose.All(p => version.Setup.LocalBounds.Contains(p)), Is.True);
             Assert.That(cord.localBounds, Is.EqualTo(version.Setup.LocalBounds));
         }

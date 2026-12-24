@@ -21,6 +21,57 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         static Quaternion LimitTurn(float x, float y, float z) =>
             Quaternion.AngleAxis(z, Vector3.forward) * Quaternion.AngleAxis(y, Vector3.up) * Quaternion.AngleAxis(x, Vector3.right);
 
+        /// <summary>One of the test necklaces from Blender, fitted to an avatar.</summary>
+        GameObject Wear(string model, System.Func<GameObject, GameObject> prepare = null)
+        {
+            var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, new List<Object>());
+            var necklace = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
+                $"Packages/com.jabulba.avatar-accessory-fitter/Tests/Editor/Necklaces/{model}.fbx"));
+            if (prepare != null) necklace = prepare(necklace);
+            window.ChooseNecklace(necklace);
+            window.ChooseAvatar(avatar);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.StartFitting();
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            return necklace;
+        }
+
+        [Test]
+        public void BonesInTheNecklaceFollowTheFit([Values("GoodRig", "OneBone", "PendantBoneOnly")] string model)
+        {
+            var loose = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
+                $"Packages/com.jabulba.avatar-accessory-fitter/Tests/Editor/Necklaces/{model}.fbx"));
+            var original = Drawn(loose);
+            var necklace = Wear(model);
+            var bones = necklace.GetComponentsInChildren<SkinnedMeshRenderer>().SelectMany(skin => skin.bones).Distinct().ToArray();
+            Transform Before(Transform bone) => loose.GetComponentsInChildren<Transform>().Single(node => node.name == bone.name);
+            void AssertFollowed(string when)
+            {
+                var worn = Drawn(necklace);
+                foreach (var bone in bones)
+                {
+                    float Away(Vector3 point, Vector3[] shape) => shape.Min(vertex => Vector3.Distance(vertex, point));
+                    Assert.That(Away(bone.position, worn), Is.EqualTo(Away(Before(bone).position, original)).Within(.002f), bone.name + " " + when);
+                }
+            }
+            AssertFollowed("after the first fit");
+            var first = Drawn(necklace);
+            var fit = Fitter.FitVersions[^1];
+
+            window.ChangeFit();
+            Fitter.SetFrontDrop(15);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            AssertFollowed("after another fit");
+            Assert.That(window.SwitchToFit(fit), Is.True, Fitter.HistoryProblem);
+            Assert.That(Apart(Drawn(necklace), first), Is.LessThan(.00002f));
+            AssertFollowed("back in the first fit");
+            var front = Fitter.PreviewEditedFit().Front;
+            Assert.That(first.Min(point => Vector3.Distance(point, front)), Is.LessThan(.003f), "Fitting again gives another result.");
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            Assert.That(Apart(Drawn(necklace), original), Is.LessThan(.00002f));
+            foreach (var bone in bones) Assert.That(bone.localPosition, Is.EqualTo(Before(bone).localPosition), bone.name);
+        }
+
         [Test]
         public void AnyPendantSwingsAroundTheCordWithoutGoingIntoTheBody(
             [Values("PlainSplit", "BadWeights", "OpenCord")] string model)

@@ -51,19 +51,23 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // The cord is traced on its original mesh even when a version is
         // assigned. Map that version's pendant back to its original pose.
-        Matrix4x4 UndoBakedPendant()
+        Matrix4x4 UndoBakedPendant() => pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer is Renderer renderer && renderer
+            ? UndoBaked(renderer, PieceRole.Pendant) : Matrix4x4.identity;
+
+        Matrix4x4 UndoBaked(Renderer renderer, PieceRole role)
         {
             var undo = Matrix4x4.identity;
             if (!Histories.TryGetValue(cord, out var saved) || !saved) return undo;
             var assigned = SharedMesh(cord);
             var setup = saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
-            var renderer = pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer;
-            if (setup == null || !renderer || renderer == cord) return undo;
+            if (setup == null || renderer == cord) return undo;
+            var carrier = CarrierOf(renderer, role);
+            // From the inside out: the part itself first, then the bones it hangs from.
             foreach (var (_, fitted) in saved.RigidParts(setup))
             {
                 var root = fitted.Transform;
                 var original = saved.original.PlacementFor(fitted.TransformId);
-                if (original == null || !root || !root.parent || !renderer.transform.IsChildOf(root)) continue;
+                if (original == null || !root || !root.parent || !carrier.IsChildOf(root)) continue;
                 if (original.LocalRotation == fitted.LocalRotation)
                 {
                     // Matrix products would round a pure move and leave stray overrides behind.
@@ -114,7 +118,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 using var driver = new SerializedObject(component);
                 var root = driver.FindProperty("rootTransform")?.objectReferenceValue as Transform;
                 if (!root) root = component.transform;
-                if (!renderer.transform.IsChildOf(root) || cord.transform.IsChildOf(root)) continue;
+                if (!Carries(root, renderer, PieceRole.Pendant) || cord.transform.IsChildOf(root) ||
+                    BonesOf(cord, PieceRole.Cord).Any(bone => bone.IsChildOf(root))) continue;
                 float angle = driver.FindProperty("maxAngleX")?.floatValue ?? 0;
                 var turn = driver.FindProperty("limitRotation")?.vector3Value ?? Vector3.zero;
                 return (root, angle, Quaternion.Euler(turn) * Vector3.forward);

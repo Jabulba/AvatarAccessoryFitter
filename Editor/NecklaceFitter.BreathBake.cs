@@ -143,6 +143,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var root = PendantRoot(fit);
             var parts = root ? RenderersOf(root.gameObject) : Enumerable.Empty<Renderer>();
+            // Bones can move the pendant instead of its own object.
+            parts = parts.Concat(pieces.Where(piece => piece.Role == PieceRole.Pendant).Select(piece => piece.Renderer));
             if (cord is not SkinnedMeshRenderer) parts = parts.Append(cord);
             return parts.Where(part => part is SkinnedMeshRenderer or MeshRenderer && Draws(part) && !(part == cord && part is SkinnedMeshRenderer))
                 .Distinct().ToArray();

@@ -106,6 +106,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void ValidateRoles()
         {
+            bonesByPart.Clear();
             rolesChecked = true;
             validatedPivot = FindSwingPivot();
             foreach (var group in pieces.GroupBy(p => p.Role))
@@ -216,7 +217,11 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 if (group.Key is not SkinnedMeshRenderer skinned) continue;
                 var positions = NecklacePiece.CapturePose(skinned, SourceMesh(skinned));
-                foreach (var piece in group) piece.ApplyPose(positions);
+                foreach (var piece in group)
+                {
+                    piece.ApplyPose(positions);
+                    samples.Remove(piece);
+                }
             }
             if (tracedPiece < 0) return;
             var previous = geometry;
@@ -248,6 +253,7 @@ namespace Jabulba.AvatarAccessoryFitter
             rightShoulderSpan = leftShoulderSpan = LiftSpan.Local;
             ResetFur();
             pieces.Clear();
+            bonesByPart.Clear();
             tracedPiece = selectedPiece = -1;
             otherSelected.Clear();
             cord = null;

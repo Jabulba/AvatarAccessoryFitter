@@ -302,7 +302,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (preview.Pendant == null || preview.Pendant.Renderer == cord) return null;
             var pivot = preview.SwingPivot;
-            if (!pivot) return preview.Pendant.Renderer.transform;
+            // Bones move a skinned pendant. Its own object does nothing.
+            if (!pivot) return BonesToFit().Contains(CarrierOf(preview.Pendant.Renderer, PieceRole.Pendant)) ? null : preview.Pendant.Renderer.transform;
             // Move the scale control only if it belongs solely to the
             // pendant. A sibling marked Ignore must keep its world pose.
             return NecklacePiece.AuthoredSwing(pivot) && pivot.parent != necklace.transform &&
@@ -311,7 +312,8 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         Transform ClaspRoot(CordFitPreview preview) =>
-            preview.Clasp != null && preview.Clasp.Renderer != cord ? preview.Clasp.Renderer.transform : null;
+            preview.Clasp != null && preview.Clasp.Renderer != cord && !BonesToFit().Contains(CarrierOf(preview.Clasp.Renderer, PieceRole.Clasp))
+                ? preview.Clasp.Renderer.transform : null;
 
         // Extract the turn in parent coordinates, removing the clasp's own
         // scale first. A rotated nonuniform parent can demand shear, which a
@@ -356,6 +358,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 TakeOffBreath("Apply necklace fit");
                 Undo.RecordObject(owner, "Apply necklace fit");
                 PlaceParts(preview);
+                Rebind(mesh, placed);
+                AssetDatabase.SaveAssetIfDirty(mesh);
                 Vector3[] pose;
                 if (owner is SkinnedMeshRenderer renderer)
                 {

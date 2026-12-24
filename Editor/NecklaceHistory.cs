@@ -71,6 +71,8 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeReference] Placement pendant, pivot, clasp, pendantRenderer;
         [SerializeField] Placement[] candidates;
+        // The bones inside the necklace that the fit moves, the innermost first.
+        [SerializeField] Placement[] bones;
         [SerializeField] Mesh mesh;
         [SerializeField] Bounds localBounds;
         [SerializeField] SetupOverride[] overrides;
@@ -132,7 +134,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (pivot != null) yield return ("Swing pivot", pivot);
             if (clasp != null) yield return ("Clasp", clasp);
             if (pendantRenderer != null) yield return ("Pendant renderer", pendantRenderer);
+            foreach (var bone in bones ?? Array.Empty<Placement>()) yield return ("Bone", bone);
         }
+
+        internal bool IsBone(Placement part) => bones != null && Array.IndexOf(bones, part) >= 0;
+
+        internal PieceRole RoleOf(Placement part) => part == clasp ? PieceRole.Clasp : IsBone(part) ? PieceRole.Cord : PieceRole.Pendant;
 
         internal Placement PlacementFor(string id) =>
             ActiveParts().Select(pair => pair.part).FirstOrDefault(p => NecklaceHistory.Same(p.TransformId, id)) ??
@@ -171,6 +178,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Include(ref copy.pivot, before.pivot);
             Include(ref copy.clasp, before.clasp);
             Include(ref copy.pendantRenderer, before.pendantRenderer);
+            extra.AddRange(missing.Where(before.IsBone));
             copy.candidates = extra.ToArray();
             copy.overrides = overrides.Concat(before.overrides.Where(change =>
                 missing.Any(p => p.TransformId == change.targetId))).ToArray();
@@ -179,7 +187,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal CordSetup(GameObject root, Renderer cord, Component owner, Transform pendantRoot = null,
             Transform swingPivot = null, Transform claspRoot = null, IEnumerable<Transform> external = null,
-            Transform ornament = null, int? sliders = null)
+            Transform ornament = null, int? sliders = null, IEnumerable<Transform> bones = null)
         {
             mesh = NecklaceFitter.SharedMesh(cord);
             localBounds = cord.localBounds;
@@ -202,6 +210,7 @@ namespace Jabulba.AvatarAccessoryFitter
             clasp = Capture(claspRoot);
             if (ornament && ornament != pendantRoot && ornament != swingPivot && ornament != cord.transform)
                 pendantRenderer = Capture(ornament);
+            this.bones = bones?.Where(bone => !targets.Contains(bone)).Select(Capture).ToArray();
             // A creator can assign a role to a previously ignored renderer.
             // Remember the candidate poses now, but restore only used ones.
             candidates = external?.Distinct().Where(t => !targets.Contains(t)).Select(Capture).ToArray();
@@ -305,8 +314,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (destination != null)
                 foreach (var (label, part) in destination.Setup.ActiveParts())
                 {
-                    var role = part == destination.Setup.Clasp ? PieceRole.Clasp : PieceRole.Pendant;
-                    if (destination.Roles.Contains(role) && seen.Add(Key(part.TransformId)))
+                    if (destination.Roles.Contains(destination.Setup.RoleOf(part)) && seen.Add(Key(part.TransformId)))
                         yield return (label, part);
                 }
             foreach (var (label, part) in versions.SelectMany(v => v.Setup.ActiveParts()))
@@ -380,7 +388,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // A breath is added after the necklace's own sliders and is not one of them.
         CordSetup CaptureSetup(Component owner, CordFitPreview preview, int? sliders = null) => new(necklace, cord, owner,
             PendantRoot(preview), preview.SwingPivot, ClaspRoot(preview), PlacementCandidates(),
-            preview.Pendant?.Renderer.transform, sliders ?? SourceMesh(cord).blendShapeCount);
+            preview.Pendant?.Renderer.transform, sliders ?? SourceMesh(cord).blendShapeCount, BonesToFit().Reverse());
 
         FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview, int sliders)
         {

@@ -23,6 +23,10 @@ namespace Jabulba.AvatarAccessoryFitter
             internal Matrix4x4 ToWorld, ToLocal;
             /// <summary>Maps each vertex of the mesh to its pose. Null for a cord without bones.</summary>
             internal Matrix4x4[] Skin;
+            /// <summary>What each bone does to the mesh. This stays the same when a fit moves the bone.</summary>
+            internal Matrix4x4[] Joints;
+            /// <summary>From the cord to its root bone, where that was before any fit.</summary>
+            internal Matrix4x4 ToRootBone;
             /// <summary>How the whole necklace turned on its way to the avatar.</summary>
             internal Quaternion Turn;
             internal Vector3[] Points;
@@ -36,10 +40,22 @@ namespace Jabulba.AvatarAccessoryFitter
                 var result = new PlacedCord { ToWorld = node.localToWorldMatrix, ToLocal = node.worldToLocalMatrix };
                 if (cord is SkinnedMeshRenderer skin)
                 {
-                    var copy = CopySkin(skin, mesh);
-                    copy.enabled = false;
-                    result.Skin = CordSkin.Matrices(copy, mesh);
-                    result.Points = NecklacePiece.CapturePose(copy);
+                    var original = Instantiate(mesh);
+                    try
+                    {
+                        var binds = CordSkin.Binds(skin, mesh);
+                        if (binds.Length > 0) original.bindposes = binds;
+                        var copy = CopySkin(skin, original);
+                        copy.enabled = false;
+                        result.Skin = CordSkin.Matrices(copy, original);
+                        result.Points = NecklacePiece.CapturePose(copy);
+                        result.Joints = binds.Length > 0 ? CordSkin.Joints(copy, original) : null;
+                        int root = skin.rootBone ? Array.IndexOf(skin.bones, skin.rootBone, 0, Mathf.Min(binds.Length, skin.bones.Length)) : -1;
+                        result.ToRootBone = root >= 0 ? mesh.bindposes[root] * result.Joints[root].inverse
+                            : (skin.rootBone ? Copy(skin.rootBone) : node).worldToLocalMatrix * node.localToWorldMatrix;
+                        DestroyImmediate(copy);
+                    }
+                    finally { DestroyImmediate(original); }
                 }
                 else result.Points = mesh.vertices;
                 return result;
@@ -115,14 +131,23 @@ namespace Jabulba.AvatarAccessoryFitter
             // Read where everything goes before anything moves.
             var (position, rotation) = RootPose(fit);
             bool turns = rotation != root.rotation;
+            var bones = BonePoses(fit);
+            // The pendant can hang from a bone.
+            bool carried = pendant && bones.Any(item => item.rotation != item.bone.rotation && pendant.IsChildOf(item.bone));
             var hang = fit.Pendant?.Displacement ?? Matrix4x4.identity;
             var hangAt = pendant ? hang.MultiplyPoint3x4(pendant.position) : default;
             var hangTurn = pendant ? hang.rotation * pendant.rotation : default;
 
             if (turns || position != root.position) Change(root, node => MoveRoot(node, position, rotation));
+            foreach (var (bone, at, turn) in bones)
+            {
+                var now = copy == null ? bone : copy(bone);
+                if ((now.position - at).sqrMagnitude > still || Quaternion.Angle(now.rotation, turn) > .001f)
+                    Change(bone, node => node.SetPositionAndRotation(at, turn));
+            }
             if (pendant)
             {
-                bool swings = turns || hang.rotation != Quaternion.identity;
+                bool swings = turns || carried || hang.rotation != Quaternion.identity;
                 if (swings || ((copy == null ? pendant : copy(pendant)).position - hangAt).sqrMagnitude > still) Change(pendant, node =>
                 {
                     if (swings) node.rotation = hangTurn;
@@ -155,16 +180,16 @@ namespace Jabulba.AvatarAccessoryFitter
             // Skinned culling uses root bone coordinates.
             var root = renderer.rootBone ? renderer.rootBone : renderer.transform;
             var toRoot = root.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
-            Bounds Around(Vector3[] points)
+            static Bounds Around(Vector3[] points, Matrix4x4 toRoot)
             {
                 var bounds = new Bounds(toRoot.MultiplyPoint3x4(points[0]), Vector3.zero);
                 foreach (var point in points) bounds.Encapsulate(toRoot.MultiplyPoint3x4(point));
                 return bounds;
             }
-            var source = Around(placed.Points);
+            var source = Around(placed.Points, placed.ToRootBone);
             float most = Mathf.Max(source.size.x, source.size.y, source.size.z);
             Vector3 Room(Vector3 room) => Vector3.Min(Vector3.Max(room, Vector3.zero), Vector3.one * most);
-            var fitted = Around(pose);
+            var fitted = Around(pose, toRoot);
             fitted.SetMinMax(fitted.min - Room(source.min - original.min), fitted.max + Room(original.max - source.max));
             fitted.Expand(.00002f);
             return fitted;
