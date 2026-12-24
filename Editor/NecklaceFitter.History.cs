@@ -191,10 +191,15 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (overrideDefaults) PrefabUtility.RecordPrefabInstancePropertyModifications(owner);
                 }
                 foreach (var target in targets) KeepOverride(target);
-                if (operation == SetupAction.Switch) WearBreath(version.breath);
 
                 DiscoverPieces();
                 if (version != null) LoadChoices(version, operation == SetupAction.Refit ? setup.Mesh : null);
+                else swing = new SwingSettings();
+                if (operation == SetupAction.Switch)
+                {
+                    WearBreath(version.breath);
+                    WearSwing(version.swing);
+                }
                 Undo.FlushUndoRecordObjects();
                 if (operation == SetupAction.Refit)
                     refitBaseline = new CordSetup(necklace, renderer, owner, external: parts.Select(part => part.Transform));
@@ -280,6 +285,7 @@ namespace Jabulba.AvatarAccessoryFitter
             leftShoulderLiftMm = version.leftShoulderLiftMm;
             breathing = version.breath?.clip;
             breathingChosen = version.breathingChosen;
+            swing = version.swing?.settings.Copy() ?? new SwingSettings();
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 
             if (refitSource && !SameTopology(refitSource, version)) return;

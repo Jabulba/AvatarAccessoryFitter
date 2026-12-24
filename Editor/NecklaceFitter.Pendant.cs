@@ -109,7 +109,8 @@ namespace Jabulba.AvatarAccessoryFitter
             // static child mesh can be offset from its driven pivot.
             foreach (var component in necklace.GetComponentsInChildren<MonoBehaviour>(true))
             {
-                if (!component || component.GetType().Name != "VRCPhysBone") continue;
+                // A swing that this tool added is worked out from the fit, so it must not change the fit.
+                if (!component || component.GetType().Name != "VRCPhysBone" || AddedByUs(component.transform)) continue;
                 using var driver = new SerializedObject(component);
                 var root = driver.FindProperty("rootTransform")?.objectReferenceValue as Transform;
                 if (!root) root = component.transform;

@@ -52,6 +52,16 @@ The body breathes with blend shapes. The tool measures the skin under the neckla
 
 **Restore Original** removes the shapes, the copy and the link again.
 
+## How the swing works
+
+- If the pendant is an object of its own that already turns around the right point, it gets the PhysBone itself. Otherwise the tool adds an object named **Pendant Swing** and draws the pendant, or the whole necklace if it is one mesh, with a skinned copy named **(swinging)**. Its own renderer is switched off. With breathing, one copy does both. Your model and prefab files do not change.
+- The limit is a cone that leans away from the body. If there is not enough room for the chosen angle, the cone gets smaller, and the window tells you.
+- The limit is measured in the pose you fitted in. When the avatar bends far forward or lies down, the body can still come closer than that.
+- Standing upright, the pendant hangs exactly as it was fitted. Gravity only pulls once the avatar leans.
+- The swing adds one PhysBone. VRChat on mobile removes all PhysBones of an avatar that has too many.
+
+**Restore Original** and **Remove the swing** take all of it away again.
+
 ## Measurements
 
 **Advanced options → Measurements** shows how close each part is to the body.

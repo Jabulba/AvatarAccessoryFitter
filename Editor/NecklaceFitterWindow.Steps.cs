@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Jabulba.AvatarAccessoryFitter
 {
     /// <summary>What the window asks for. Done is what remains when nothing is left to do.</summary>
-    public enum FitStep { Choose, Adjust, Apply, Attach, Done }
+    public enum FitStep { Choose, Adjust, Apply, Swing, Attach, Done }
 
     // One step is open at a time. The ones before it fold to a line that says what was chosen.
     public sealed partial class NecklaceFitterWindow
@@ -34,18 +34,20 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (!fitter.Necklace || pathProblem != null || step == FitStep.Choose) return FitStep.Choose;
             var finish = NeedsAttaching ? FitStep.Attach : FitStep.Done;
+            if (step == FitStep.Swing && !canSwing) step = FitStep.Done;
             if (AlreadyFitted) return step == FitStep.Attach ? step : finish;
             if (!fitter.HasFittingSurface) return FitStep.Choose;
             if (step == FitStep.Adjust || displayedFit == null) return FitStep.Adjust;
             // The fit, the avatar or the necklace changed after it was applied.
             if (!ShowsBakedResult) return FitStep.Apply;
-            return step == FitStep.Attach ? step : finish;
+            return step is FitStep.Swing or FitStep.Attach ? step : finish;
         }
 
         void Open(FitStep next)
         {
             StopClipping();
             if (next != FitStep.Adjust) StopBreath();
+            StopSwing();
             step = next;
             Refresh();
         }
@@ -83,6 +85,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (Header(FitStep.Choose, "Choose", ChoiceSummary(), true)) DrawChoose();
             if (Header(FitStep.Adjust, "Adjust", shown > FitStep.Adjust ? "Looks good" : null, CanFit || AlreadyFitted)) DrawAdjust();
             if (Header(FitStep.Apply, "Apply", Applied ? "Saved" : null, displayedFit != null && !Applied)) DrawApply();
+            if (NecklaceFitter.HasPhysBones && Header(FitStep.Swing, "Swing", SwingSummary(), Applied && canSwing)) DrawSwing();
             if (Header(FitStep.Attach, "Attach", AttachSummary(), Applied && wearer)) DrawAttach();
             if (shown == FitStep.Done) DrawDone();
             DrawAdvanced();
@@ -106,7 +109,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (open) Edge(rect, ChosenEdge);
                 var name = Letters(EditorStyles.label, text, 13, true, TextAnchor.MiddleLeft);
                 name.wordWrap = false;
-                name.Draw(new Rect(rect.x + 10, rect.y, rect.width - 20, rect.height), $"{(int)item + 1}   {title}", false, false, false, false);
+                name.Draw(new Rect(rect.x + 10, rect.y, rect.width - 20, rect.height), $"{(int)item + (item > FitStep.Swing && !NecklaceFitter.HasPhysBones ? 0 : 1)}   {title}", false, false, false, false);
                 if (done)
                 {
                     var right = Letters(EditorStyles.label, MutedColor, 11, false, TextAnchor.MiddleRight);
@@ -120,6 +123,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (clickable && GUI.Button(rect, GUIContent.none, GUIStyle.none))
             {
                 if (item == FitStep.Adjust) Later(ChangeFit);
+                else if (item == FitStep.Swing) Later(OpenSwing);
                 else Open(item);
             }
             Gap(open ? 8 : 4);

@@ -413,6 +413,20 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (!AssetDatabase.Contains(record) || EditorUtility.IsDirty(record))
                     throw new InvalidOperationException("Check the version history folder is writable.");
                 Histories[cord] = record;
+                SwingError = null;
+                if (swing.on && preview.Pendant != null && SwingProblem == null)
+                {
+                    try { version.swing = WorkOutSwing(preview, null); }
+                    catch (Exception error)
+                    {
+                        // The fit itself is fine.
+                        SwingError = "The necklace does not swing in this fit. " + error.Message;
+                        version.advisories = version.advisories.Append(SwingError).ToArray();
+                        swing.on = false;
+                    }
+                    WearSwing(version.swing);
+                    SaveSwing();
+                }
                 reviewedFit = null;
                 Undo.CollapseUndoOperations(group);
                 return version;
@@ -426,6 +440,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     record.versions.Remove(version);
                     record.original = original;
                     for (int i = 0; i < prior.Length; i++) record.versions[i].setup = prior[i];
+                    EditorUtility.SetDirty(record);
+                    AssetDatabase.SaveAssetIfDirty(record);
                 }
                 else if (AssetDatabase.Contains(record)) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(record));
                 else DestroyImmediate(record);
@@ -473,7 +489,9 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 expectBaked = true;
                 showOriginal = false;
-                step = FitStep.Done;
+                // A swing from before was worked out again for this fit.
+                step = fitter.Swings ? FitStep.Done : FitStep.Swing;
+                swingDraft = fitter.Swing;
             }
             Refresh();
             return result;

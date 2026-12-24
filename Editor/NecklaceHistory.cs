@@ -262,6 +262,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal PieceAssignment[] pieces;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
         [SerializeField] internal SavedBreath breath;
+        [SerializeField] internal SavedSwing swing;
         [SerializeField] internal bool breathingChosen;
 
         public Mesh Mesh => setup.Mesh;

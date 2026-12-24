@@ -57,6 +57,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void RestoreScene()
         {
             StopBreath();
+            StopSwing();
             StopClipping();
             UpdateCovering(false);
             UpdateTrimmed(false);

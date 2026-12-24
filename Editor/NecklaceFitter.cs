@@ -68,6 +68,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 surfaceChoices.Clear();
                 avatar = null;
+                swing = new SwingSettings();
             }
             necklace = root;
             DiscoverPieces();

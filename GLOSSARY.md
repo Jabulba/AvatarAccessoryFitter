@@ -40,6 +40,10 @@ The place where the **cord** passes through or connects to the **pendant**. The 
 
 The point around which the **pendant** swings. It can coincide with the **attachment point** or sit at an offset from it.
 
+**Swing**
+
+The movement that a PhysBone gives the **pendant** around its **swing pivot**. It ends at a limit that keeps the **pendant** out of the **fitting surface**.
+
 **Resting orientation**
 
 The way the **pendant** faces and tilts relative to the avatar in the **fit pose** before any swing.
