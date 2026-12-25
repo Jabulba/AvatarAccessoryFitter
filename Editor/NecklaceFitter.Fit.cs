@@ -309,8 +309,8 @@ namespace Jabulba.AvatarAccessoryFitter
             AppendFur(ref signature, surface);
             AppendClaspSignature(ref signature);
             AppendCharmSignature(ref signature);
-            var (pivot, angle, axis) = FindSwing();
-            AppendPendantSignature(ref signature, pivot, angle, axis);
+            var (pivot, angle, axes) = FindSwing();
+            AppendPendantSignature(ref signature, pivot, angle, axes);
             signature.Append(path);
             signature.Append(landmarks);
             signature.Append(geometry.Surface);

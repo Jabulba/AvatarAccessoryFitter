@@ -101,6 +101,34 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void APendantThatTurnsAtTheCordStaysOnItHoweverWideItSwings()
+        {
+            if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
+            // Its PhysBone allows 45 degrees. The fit is not applied when there is a warning.
+            Wear("OpenCord", loose => WithOwnBones(loose, "Pendant"));
+            Assert.That(Fitter.PreviewEditedFit().SwingPivot, Is.Not.Null);
+        }
+
+        [Test]
+        public void APendantThatTurnsBehindTheCordIsReported()
+        {
+            if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var pendant = HangPendant().transform;
+            var hinge = new GameObject("Hinge").transform;
+            hinge.SetParent(first.transform, false);
+            hinge.position = pendant.position;
+            pendant.SetParent(hinge, true);
+            WithOwnBones(first, "Hinge");
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Fitter.ReviewBake().Failures, Has.None.Contains("swing pivot"));
+            // It looks the same, but a swing to the side now lifts it off the cord.
+            hinge.position += Vector3.back * .02f;
+            pendant.position -= Vector3.back * .02f;
+            Assert.That(Fitter.ReviewBake().Failures, Has.Some.Contains("swing pivot"));
+        }
+
+        [Test]
         public void OnlyTheLimitsOfAPhysBoneChangeAndComeBack()
         {
             if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");

@@ -188,10 +188,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 anchor = Vector3.Lerp(path.Path[a], path.Path[b], t);
                 axis = (path.Path[b] - path.Path[a]).normalized;
             }
+            // The loop swings with its part, so the way through it stays the same. Only the place of the cord inside it changes.
+            var direction = placement.inverse.MultiplyVector(axis).normalized;
             bool Connected(Matrix4x4 undoSwing)
             {
                 var local = placement.inverse * undoSwing;
-                var direction = local.MultiplyVector(axis).normalized;
                 bool Seated(Vector3 point)
                 {
                     var center = local.MultiplyPoint3x4(point);
@@ -223,13 +224,13 @@ namespace Jabulba.AvatarAccessoryFitter
             if (pivot is not Matrix4x4 swing) return;
             var position = swing.MultiplyPoint3x4(Vector3.zero);
             var intended = path.SwingPivotToWorld.Value;
-            var (_, angle, swingAxis) = FindSwing();
-            bool SeatedAt(float degrees) => Connected(swing *
-                Matrix4x4.Rotate(Quaternion.AngleAxis(-degrees, swingAxis)) * swing.inverse);
+            var (_, angle, axes) = FindSwing();
+            bool SeatedAt(float degrees, Vector3 around) => Connected(swing *
+                Matrix4x4.Rotate(Quaternion.AngleAxis(-degrees, around)) * swing.inverse);
             if (!attached || Vector3.Distance(position, intended.MultiplyPoint3x4(Vector3.zero)) > .0001f ||
                 // A hundredth of a degree. Vector3.Angle cannot measure that, it gives twice as much for a rounding error.
-                Vector3.Distance(swing.MultiplyVector(swingAxis).normalized, intended.MultiplyVector(swingAxis).normalized) > .00017f ||
-                angle > 0 && (!SeatedAt(angle) || !SeatedAt(-angle)))
+                axes.Any(around => Vector3.Distance(swing.MultiplyVector(around).normalized, intended.MultiplyVector(around).normalized) > .00017f) ||
+                angle > 0 && axes.Any(around => !SeatedAt(angle, around) || !SeatedAt(-angle, around)))
                 review.Fail(name, "swing", $"{location} · swing pivot at {Where(position)}. Swing may separate from the cord or rotate off axis. Check the pivot offset, parent scale and hanging loop.");
         }
 
