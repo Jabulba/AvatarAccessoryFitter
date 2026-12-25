@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
@@ -82,11 +83,29 @@ namespace Jabulba.AvatarAccessoryFitter
                 const float reach = .05f;
                 var all = fit.fittingSurface.Triangles;
                 var near = new bool[all.Count];
-                System.Threading.Tasks.Parallel.For(0, near.Length, i =>
+                // Points that follow each other are close together, so most faces are too far away from a whole group of them.
+                const int group = 16;
+                var groups = new (Vector3 Min, Vector3 Max)[(necklace.Length + group - 1) / group];
+                for (int i = 0; i < groups.Length; i++)
                 {
-                    var face = Around(all[i].A, all[i].B, all[i].C);
-                    foreach (var point in necklace)
-                        if (face.SqrDistance(point) < reach * reach) { near[i] = true; break; }
+                    Vector3 min = necklace[group * i], max = min;
+                    for (int j = group * i; j < Mathf.Min(necklace.Length, group * (i + 1)); j++) (min, max) = (Vector3.Min(min, necklace[j]), Vector3.Max(max, necklace[j]));
+                    groups[i] = (min, max);
+                }
+                Parallel.For(0, near.Length, i =>
+                {
+                    var triangle = all[i];
+                    Vector3 min = Vector3.Min(triangle.A, Vector3.Min(triangle.B, triangle.C)), max = Vector3.Max(triangle.A, Vector3.Max(triangle.B, triangle.C));
+                    for (int k = 0; k < groups.Length; k++)
+                    {
+                        var (low, high) = groups[k];
+                        // A bit more than the reach, so rounding never leaves out a face.
+                        const float far = reach + .001f;
+                        if (min.x - high.x > far || low.x - max.x > far || min.y - high.y > far || low.y - max.y > far || min.z - high.z > far || low.z - max.z > far) continue;
+                        var face = Around(triangle.A, triangle.B, triangle.C);
+                        for (int j = group * k; j < Mathf.Min(necklace.Length, group * (k + 1)); j++)
+                            if (face.SqrDistance(necklace[j]) < reach * reach) { near[i] = true; return; }
+                    }
                 });
                 faces = all.Where((_, i) => near[i]).ToArray();
                 if (faces.Length == 0) return;
@@ -94,13 +113,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 path = skin.Closest(fit.Path);
                 if (pendant.Length > 0) hanging = skin.Closest(pendant);
                 Edges = NecklaceFitter.CordEdges(fit.sections, fit.Triangles, fit.Path.ToArray());
-                var still = After(null);
+                var still = Layer(faces);
                 CordMm = Mathf.Min(fit.RequestedClearanceMm, Gap(still, CordPoints(fit.Vertices)));
                 ClaspMm = fit.Clasp == null ? 0 : Mathf.Min(fit.Clasp.RequestedMm, Gap(still, fit.Clasp.Vertices));
                 PendantMm = fit.Pendant == null ? 0 : Mathf.Min(fit.Pendant.RequestedMm, (float)Measure(still, fit.Pendant.Vertices, fit.Pendant).MeasuredMm);
                 CharmMm = fit.Charms.Select(charm => Mathf.Min(charm.Parts[0].RequestedMm, Gap(still, PointsOf(charm)))).ToArray();
                 ExactCordMm = Mathf.Min(fit.RequestedClearanceMm,
-                    (float)still.ClearanceIndex.Measure(fit.Vertices, fit.Triangles, fit.RequestedClearanceMm, out _).MeasuredMm);
+                    (float)still.ClearanceIndex.Measure(fit.Vertices, fit.Triangles, fit.RequestedClearanceMm).Least.MeasuredMm);
             }
 
             readonly float ExactCordMm;
@@ -110,7 +129,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             /// <summary>The exact gap of the pendant. Its faces are large, so skin can poke through between its corners.</summary>
             internal static ClearanceReading Measure(FittingSurfacePreview body, IReadOnlyList<Vector3> vertices, RigidFitPreview part) =>
-                body.ClearanceIndex.Measure(vertices, part.Triangles, part.RequestedMm, out _);
+                body.ClearanceIndex.Measure(vertices, part.Triangles, part.RequestedMm).Least;
 
             internal static Bounds Around(Vector3 a, Vector3 b, Vector3 c)
             {
@@ -135,25 +154,31 @@ namespace Jabulba.AvatarAccessoryFitter
             internal float Shortfall(FittingSurfacePreview body, Vector3[] cord, Vector3 pendant)
             {
                 float worst = ExactCordMm - (float)body.ClearanceIndex.Measure(cord.Select((move, i) => fit.Vertices[i] + move).ToArray(),
-                    fit.Triangles, fit.RequestedClearanceMm, out _).MeasuredMm;
+                    fit.Triangles, fit.RequestedClearanceMm).Least.MeasuredMm;
                 return fit.Pendant == null ? worst : Mathf.Max(worst,
                     PendantMm - (float)Measure(body, fit.Pendant.Vertices.Select(point => point + pendant).ToArray(), fit.Pendant).MeasuredMm);
             }
 
-            internal FittingSurfacePreview After(Vector3[] motion)
+            /// <summary>The skin after each of these movements, ready to measure.</summary>
+            internal FittingSurfacePreview[] After(Vector3[][] motions)
             {
-                if (motion == null) return FittingSurfacePreview.Layer(faces, fit.fittingSurface.Selections[0].Source);
-                var moved = new FittingSurfaceTriangle[faces.Length];
-                System.Threading.Tasks.Parallel.For(0, moved.Length, i =>
+                var moved = Array.ConvertAll(motions, _ => new FittingSurfaceTriangle[faces.Length]);
+                Parallel.For(0, motions.Length * faces.Length, at =>
                 {
+                    var motion = motions[at / faces.Length];
+                    int i = at % faces.Length;
                     var a = faces[i].A + SkinMotion.At(corners[3 * i], motion);
                     var b = faces[i].B + SkinMotion.At(corners[3 * i + 1], motion);
                     var c = faces[i].C + SkinMotion.At(corners[3 * i + 2], motion);
                     var normal = Vector3.Cross(b - a, c - a).normalized;
-                    moved[i] = new FittingSurfaceTriangle(a, b, c, normal == Vector3.zero ? faces[i].Normal : normal);
+                    moved[at / faces.Length][i] = new FittingSurfaceTriangle(a, b, c, normal == Vector3.zero ? faces[i].Normal : normal);
                 });
-                return FittingSurfacePreview.Layer(moved, fit.fittingSurface.Selections[0].Source);
+                var bodies = new FittingSurfacePreview[moved.Length];
+                Parallel.For(0, bodies.Length, i => _ = (bodies[i] = Layer(moved[i])).ClearanceIndex);
+                return bodies;
             }
+
+            FittingSurfacePreview Layer(FittingSurfaceTriangle[] triangles) => FittingSurfacePreview.Layer(triangles, fit.fittingSurface.Selections[0]);
 
             /// <summary>The skin's movement where the pendant rests on it.</summary>
             internal Vector3 UnderPendant(Vector3[] motion)
@@ -204,11 +229,10 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>Move this fit with the skin under it, then push it out wherever it comes closer to the body than it is at rest.</summary>
-        internal CordFitPreview Follow(NecklaceFitter fitter, MovedSurface surface, Vector3[] motion, bool holdClasp)
+        internal CordFitPreview Follow(NecklaceFitter fitter, MovedSurface surface, FittingSurfacePreview body, Vector3[] motion, bool holdClasp)
         {
             const float front = .06f, back = .05f, ease = .03f, margin = .02f;
             const int passes = 8;
-            var body = surface.After(motion);
             var moves = surface.UnderCord(motion);
             var travel = surface.UnderPendant(motion);
             var arc = LoopCurve.Along(Path.ToArray());
@@ -291,12 +315,15 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitter
     {
+        // How many poses of the body to measure side by side. Each can take more than 20 megabytes until it is done.
+        const int AtOnce = 16;
+
         /// <summary>Work out how this fit moves with an animation of the body. Null when the body under it stays still.</summary>
         internal BreathFit Breathe(CordFitPreview rest, BreathClip clip)
         {
             var parts = CaptureFittingSurface().Selections.Where(choice => choice.Problem == null)
                 .Select(choice => (skin: choice.Source.GetComponent<Renderer>(), faces: choice.Pieces.Where(piece => piece.Included)
-                    .SelectMany(piece => piece.SourceFaces).ToArray())).ToArray();
+                    .Select(piece => piece.SourceFaces).ToArray())).ToArray();
             using var pose = new CandidatePose();
             var copies = parts.Select(part => part.skin is SkinnedMeshRenderer skin && clip.Shapes.Any(shape => shape.Skins.Contains(skin))
                 ? pose.Still(skin) : null).ToArray();
@@ -312,7 +339,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (movingOnly && !copies[i]) return null;
                 var local = copies[i] ? NecklacePiece.CapturePose(copies[i]) : PosedVertices(part.skin);
                 var world = part.skin.transform.localToWorldMatrix;
-                return Array.ConvertAll(local, point => world.MultiplyPoint3x4(point));
+                Parallel.For(0, local.Length, k => local[k] = world.MultiplyPoint3x4(local[k]));
+                return local;
             }).ToArray();
 
             // Only the skin around the necklace matters.
@@ -322,9 +350,24 @@ namespace Jabulba.AvatarAccessoryFitter
             var still = Pose(false);
             var corners = new List<(int part, int vertex)>();
             for (int i = 0; i < parts.Length; i++)
-                foreach (var (a, b, c) in parts[i].faces)
-                    if (reach.Intersects(CordFitPreview.MovedSurface.Around(still[i][a], still[i][b], still[i][c])))
-                        corners.AddRange(new[] { (i, a), (i, b), (i, c) });
+                foreach (var faces in parts[i].faces)
+                {
+                    var (part, points) = (i, still[i]);
+                    var near = new bool[faces.Count];
+                    Parallel.For(0, near.Length, k =>
+                    {
+                        var (a, b, c) = faces[k];
+                        near[k] = reach.Intersects(CordFitPreview.MovedSurface.Around(points[a], points[b], points[c]));
+                    });
+                    for (int k = 0; k < near.Length; k++)
+                    {
+                        if (!near[k]) continue;
+                        var (a, b, c) = faces[k];
+                        corners.Add((part, a));
+                        corners.Add((part, b));
+                        corners.Add((part, c));
+                    }
+                }
             var skinMotion = new SkinMotion(corners.Select(corner => still[corner.part][corner.vertex]).ToArray(), reach);
             var surface = new CordFitPreview.MovedSurface(rest, skinMotion);
             // Nothing under the necklace means nothing to follow.
@@ -332,14 +375,21 @@ namespace Jabulba.AvatarAccessoryFitter
             Vector3[] Motion()
             {
                 var moved = Pose(true);
-                return corners.Select(corner => moved[corner.part] == null ? Vector3.zero
-                    : moved[corner.part][corner.vertex] - still[corner.part][corner.vertex]).ToArray();
+                var motion = new Vector3[corners.Count];
+                Parallel.For(0, motion.Length, i =>
+                {
+                    var (part, vertex) = corners[i];
+                    if (moved[part] != null) motion[i] = moved[part][vertex] - still[part][vertex];
+                });
+                return motion;
             }
 
             var result = new BreathFit { Clip = clip, Rest = rest, Original = SourceMesh(cord) };
             bool holdClasp = ClaspRoot(rest);
+            int followed = 0;
             foreach (var shape in clip.Shapes)
             {
+                Progress.Report(.1f + .5f * followed++ / clip.Shapes.Count);
                 Set(shape, shape.Weights[^1]);
                 var full = Motion();
                 float under = Mathf.Max(surface.UnderPendant(full).magnitude, surface.UnderCord(full).Max(move => move.magnitude));
@@ -347,10 +397,17 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (under >= .00025f)
                 {
                     var channel = new BreathFit.Channel { Shape = shape, Steps = new CordFitPreview[shape.Weights.Count] };
-                    for (int i = 0; i < channel.Steps.Length; i++)
+                    for (int from = 0; from < channel.Steps.Length; from += AtOnce)
                     {
-                        Set(shape, shape.Weights[i]);
-                        channel.Steps[i] = rest.Follow(this, surface, Motion(), holdClasp);
+                        Progress.Report(.1f + .5f * (followed - 1 + (float)from / channel.Steps.Length) / clip.Shapes.Count);
+                        var motions = new Vector3[Mathf.Min(AtOnce, channel.Steps.Length - from)][];
+                        for (int i = 0; i < motions.Length; i++)
+                        {
+                            Set(shape, shape.Weights[from + i]);
+                            motions[i] = Motion();
+                        }
+                        var bodies = surface.After(motions);
+                        for (int i = 0; i < motions.Length; i++) channel.Steps[from + i] = rest.Follow(this, surface, bodies[i], motions[i], holdClasp);
                     }
                     result.Channels.Add(channel);
                 }
@@ -360,16 +417,30 @@ namespace Jabulba.AvatarAccessoryFitter
 
             // Several shapes can overlap, and the necklace moves in straight lines between two keys. Check the real mix.
             var times = clip.KeyTimes.ToArray();
+            int looked = 0;
             var seen = new HashSet<string>();
+            var moments = new List<(Vector3[] motion, Vector3[] cord, Vector3 pendant)>();
+            // Unity only poses the skin here, but several moments can be checked at the same time.
+            void Check()
+            {
+                var bodies = surface.After(moments.Select(moment => moment.motion).ToArray());
+                var shortfalls = new float[bodies.Length];
+                Parallel.For(0, bodies.Length, i => shortfalls[i] = surface.Shortfall(bodies[i], moments[i].cord, moments[i].pendant));
+                foreach (float shortfall in shortfalls) result.ShortfallMm = Mathf.Max(result.ShortfallMm, shortfall);
+                moments.Clear();
+            }
             foreach (float time in times.Concat(times.Zip(times.Skip(1), (a, b) => (a + b) * .5f)))
             {
+                Progress.Report(.6f + .4f * looked++ / (2 * times.Length));
                 // A long clip repeats the same breath. One look at each stage of it is enough.
                 if (!seen.Add(string.Join(" ", clip.Shapes.Select(shape => Mathf.RoundToInt(shape.Curve.Evaluate(time) / shape.Weights[^1] * 12))))) continue;
                 foreach (var shape in clip.Shapes) Set(shape, shape.Curve.Evaluate(time));
                 var (cord, pendant) = result.At(time);
                 result.TravelMm = Mathf.Max(result.TravelMm, cord.Max(move => move.magnitude) * 1000, pendant.magnitude * 1000);
-                result.ShortfallMm = Mathf.Max(result.ShortfallMm, surface.Shortfall(surface.After(Motion()), cord, pendant));
+                moments.Add((Motion(), cord, pendant));
+                if (moments.Count == AtOnce) Check();
             }
+            Check();
             return result;
         }
     }

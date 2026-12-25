@@ -12,6 +12,8 @@ namespace Jabulba.AvatarAccessoryFitter
         FittingSurfacePreview displayedSurface;
         IReadOnlyList<FittingSurfaceSelection> SurfaceChoices =>
             displayedSurface?.Selections ?? System.Array.Empty<FittingSurfaceSelection>();
+        // While the window still works on a change, what it shows is a step behind.
+        FittingSurfacePreview SurfaceNow => stale || displayedSurface == null ? fitter.CaptureFittingSurface() : displayedSurface;
         FittingSurfacePreview wiredSurface;
         Mesh surfaceWire;
         // The mesh under the mouse in this window is tinted in the Scene view.
@@ -94,6 +96,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var choice = SurfaceChoices[index];
             if (choice.Problem == null && choice.Unresolved.Count == 0) return;
             using var box = new Box(Mood.Problem);
+            // The numbers of the meshes can be different after the change that the window still works on.
+            using var wait = new EditorGUI.DisabledScope(waiting);
             if (choice.Problem != null)
             {
                 Tell($"{Plain(choice.Label)}: {choice.Problem}", Mood.Problem);

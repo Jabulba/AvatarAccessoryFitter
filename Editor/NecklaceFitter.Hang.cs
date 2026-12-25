@@ -17,99 +17,9 @@ namespace Jabulba.AvatarAccessoryFitter
     // without a neck in the chosen surface, the fitter falls back to CordDrape, which starts from the necklace's position.
     public sealed partial class NecklaceFitter
     {
-        sealed class BodyCache
-        {
-            /// <summary>The meshes this was made from, and with the chosen amounts of fur.</summary>
-            internal Hash128 Meshes, Signature;
-            internal BodyVolume Bare;
-            internal IReadOnlyList<FittingSurfaceTriangle> Skin;
-            internal BodyVolume.Fur Fur;
-            internal readonly Dictionary<GameObject, BodyVolume.Fur> Sunk = new();
-            internal GameObject Source;
-            /// <summary>The tallest mesh, which is the body itself.</summary>
-            internal GameObject Body;
-            /// <summary>What holds the cord and the pendant. This is one and the same unless they are set to different amounts of fur.</summary>
-            internal BodyVolume Volume, PendantVolume;
-            internal FittingSurfacePreview Support, PendantSupport;
-        }
-
-        BodyCache lastBody;
-
-        AvatarNeck? lastNeck;
-
-        AvatarNeck? NeckFor(FittingSurfacePreview surface)
-        {
-            var neck = AvatarNeck.Find(surface.Selections.Select(s => s.Source).Append(necklace));
-            return neck is AvatarNeck now && lastNeck is AvatarNeck last && now.SamePlace(last) ? last : lastNeck = neck;
-        }
-
-        /// <summary>The body around the avatar's neck, or null when the surface does not include one.</summary>
-        BodyCache BodyFor(FittingSurfacePreview surface)
-        {
-            if (NeckFor(surface) is not AvatarNeck neck)
-            {
-                lastBody = null;
-                return null;
-            }
-            var meshes = surface.Signature;
-            neck.Append(ref meshes);
-            foreach (var selection in surface.Selections) meshes.Append(FurOn(selection.Source) < 1 ? 1 : 0);
-            var signature = meshes;
-            AppendFur(ref signature, surface);
-            var cached = lastBody;
-            if (cached == null || cached.Meshes != meshes)
-            {
-                lastBody = cached = new BodyCache { Meshes = meshes, Source = surface.Selections.Where(s => s.Problem == null).Select(s => s.Source).FirstOrDefault() };
-                var (main, skin, clothes, sunk) = Layers(surface);
-                (cached.Body, cached.Skin) = (main, skin);
-                var volume = new BodyVolume(neck, sunk.Count == 0 ? surface.Triangles : skin.Concat(clothes).ToList(), clothes, surface.Triangles);
-                if (new NecklaceDrape(volume, false).HasNeck) cached.Bare = volume;
-                if (cached.Bare != null)
-                    foreach (var (source, faces) in sunk) cached.Sunk.Add(source, volume.Measure(faces));
-            }
-            if (cached.Bare == null) return null;
-            if (cached.Volume == null || cached.Signature != signature)
-            {
-                cached.Signature = signature;
-                (cached.Volume, cached.PendantVolume) = Furry(cached);
-                cached.Support = FittingSurfacePreview.Layer(cached.Volume.Skin, cached.Source);
-                cached.PendantSupport = cached.PendantVolume == cached.Volume ? cached.Support
-                    : FittingSurfacePreview.Layer(cached.PendantVolume.Skin, cached.Source);
-            }
-            return cached.Support.Triangles.Count == 0 ? null : cached;
-        }
-
-        (BodyVolume cord, BodyVolume pendant) Furry(BodyCache cache)
-        {
-            float width = cache.Bare.Frame.Shoulders;
-            var sunk = cache.Sunk.Select(item => (item.Value, FurOn(item.Key))).ToList();
-            BodyVolume On(float amount) => cache.Bare.With(amount > 0 ? cache.Fur ??= cache.Bare.Measure(cache.Skin) : null,
-                FurRise(amount) * width, FurAtBack, sunk);
-            var cord = On(Fur);
-            return (cord, PendantFur == Fur ? cord : On(PendantFur));
-        }
-
-        /// <summary>Split what was chosen into the body itself, which is the tallest mesh, clothing, and fur the necklace may sink into.
-        /// Clothing is there on purpose, so it is never treated as fur.</summary>
-        (GameObject main, List<FittingSurfaceTriangle> skin, List<FittingSurfaceTriangle> clothes, List<(GameObject, List<FittingSurfaceTriangle>)> sunk) Layers(FittingSurfacePreview surface)
-        {
-            static List<FittingSurfaceTriangle> Faces(IEnumerable<FittingSurfacePiece> pieces) => pieces.SelectMany(piece => piece.Faces).ToList();
-            var meshes = surface.Selections.Select(selection => (selection.Source, Pieces: selection.Pieces.Where(piece => piece.Included && piece.Usable).ToList()))
-                .Where(mesh => mesh.Pieces.Count > 0)
-                .OrderByDescending(mesh => mesh.Pieces.Max(piece => piece.Bounds.max.y) - mesh.Pieces.Min(piece => piece.Bounds.min.y)).ToList();
-            var worn = meshes.Skip(1).ToList();
-            return (meshes.Select(mesh => mesh.Source).FirstOrDefault(), Faces(meshes.Take(1).SelectMany(mesh => mesh.Pieces)),
-                Faces(worn.Where(mesh => FurOn(mesh.Source) >= 1).SelectMany(mesh => mesh.Pieces)),
-                worn.Where(mesh => FurOn(mesh.Source) < 1).Select(mesh => (mesh.Source, Faces(mesh.Pieces))).ToList());
-        }
-
-        /// <summary>The surfaces that carry the cord and the pendant. On an avatar they leave out fur the necklace sinks into.</summary>
-        (FittingSurfacePreview cord, FittingSurfacePreview pendant) SupportFor(FittingSurfacePreview surface) =>
-            BodyFor(surface) is BodyCache body ? (body.Support, body.PendantSupport) : (surface, surface);
-
         CordFitPreview Hang(BodyVolume body, BodyVolume under, CordSections sections, FittingSurfacePreview support,
             IReadOnlyList<int> indices, IReadOnlyList<int> triangles, Vector3[] marks, PendantPlacement pendant,
-            float dropMm, float shiftMm, Vector3[] points = null, bool rough = false, float nudge = 0, bool newFur = false, IReadOnlyList<Charm> charms = null)
+            float dropMm, float shiftMm, PendantOutline outline = null, bool rough = false, float nudge = 0, bool newFur = false, IReadOnlyList<Charm> charms = null)
         {
             var frame = body.Frame;
             var source = sections.SourcePath;
@@ -119,14 +29,12 @@ namespace Jabulba.AvatarAccessoryFitter
             float radius = sections.Radii.Max() + RequestedClearanceMm * .001f;
 
             // Hang the pendant by its attachment, whatever pose the necklace was left in.
-            points ??= pendant?.OriginalPoints(Samples);
+            outline ??= pendant == null ? null : new PendantOutline(pendant.OriginalPoints(Samples));
             charms ??= SourceCharms(source);
             var up = Vector3.up;
-            if (points != null)
+            if (outline != null)
             {
-                var bounds = new Bounds(points[0], Vector3.zero);
-                foreach (var p in points) bounds.Encapsulate(p);
-                if ((origin - bounds.center).sqrMagnitude > 1e-8f) up = (origin - bounds.center).normalized;
+                if ((origin - outline.Middle).sqrMagnitude > 1e-8f) up = (origin - outline.Middle).normalized;
             }
             else
             {
@@ -145,7 +53,7 @@ namespace Jabulba.AvatarAccessoryFitter
             height = Mathf.Max(height, Mathf.Lerp(frame.Neck.y, frame.Hips.y, .8f));
             var attachment = drape.Attachment(height, shiftMm * .001f, radius);
             var turn = facing;
-            if (pendant != null) attachment = Lean(under, pendant, points, attachment, facing, rough, ref nudge, out turn);
+            if (pendant != null) attachment = Lean(under, pendant, outline, attachment, facing, rough, ref nudge, out turn);
 
             var barrel = ClaspPiece();
             var place = barrel == null ? default : ClaspSource(barrel);
@@ -256,7 +164,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 CharmRoom = new float[charms.Count],
                 UnderSurface = pendant?.Surface ?? lastBody?.PendantSupport ?? support,
                 Drag = (drop, shift, fur) => Hang(fur?.cord ?? body, fur?.pendant ?? under, sections, support, indices, triangles, marks,
-                    PendantAt(marks[(int)CordLandmark.Front], pendant?.Surface ?? support, FindSwingPivot()), drop, shift, points, true,
+                    PendantAt(marks[(int)CordLandmark.Front], pendant?.Surface ?? support, FindSwingPivot()), drop, shift, outline, true,
                     fur == null ? nudge : 0, fur != null, charms)
             };
 
@@ -266,7 +174,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var index = newFur ? null : support.ClearanceIndex;
             var known = new KnownGaps();
             var knownCharms = charms.Select(_ => new KnownGaps()).ToArray();
-            (Vector3[] vertices, ClearanceReading least, ClearanceReading[] faces)? measured = null;
+            (Vector3[] vertices, ClearanceSurface.Measurement gaps)? measured = null;
             var edges = CordEdges(sections, triangles, fitted);
             var claspPoints = barrel == null ? null : Samples(barrel, place);
             for (int pass = 0; pass < (rough ? 1 : 14); pass++)
@@ -324,9 +232,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     if (rough) break;
                     // A sharp ridge can still reach the middle of a face. Only the exact measurement sees that.
-                    var least = index.Measure(vertices, triangles, RequestedClearanceMm, out var faces);
-                    measured = (vertices, least, faces);
-                    if (least.Passes) break;
+                    var exact = index.Measure(vertices, triangles, RequestedClearanceMm);
+                    measured = (vertices, exact);
+                    if (exact.Least.Passes) break;
+                    var faces = exact.Faces;
                     for (int i = 0; i < faces.Length; i++)
                         for (int corner = 0; !faces[i].Passes && corner < 3; corner++)
                             Miss(triangles[3 * i + corner], (float)faces[i].ShortfallMm + Margin * .5f);
@@ -373,7 +282,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             var fit = new CordFitPreview(this, fitted, sections, landmarks, support, indices, triangles, pendant, layout);
             // Measuring takes long, and this shape was just measured.
-            if (measured is { } last && last.vertices.AsSpan().SequenceEqual(fit.Vertices.ToArray())) fit.Measured(last.least, last.faces);
+            if (measured is { } last && last.vertices.AsSpan().SequenceEqual(fit.Vertices.ToArray())) fit.Measured = last.gaps;
             return fit;
         }
 
@@ -499,17 +408,41 @@ namespace Jabulba.AvatarAccessoryFitter
             return Mathf.Min(drape.NeckRadius * Mathf.Clamp(proportion, .8f, 2f), drape.Shoulders * .42f);
         }
 
+        /// <summary>Points on the pendant as it was modelled. Dragging needs the same ones for every frame.</summary>
+        sealed class PendantOutline
+        {
+            readonly Vector3[] points;
+            internal readonly Vector3 Middle;
+            (Vector3 source, Quaternion facing, Vector3[] all, Vector3[] few) last;
+
+            internal PendantOutline(Vector3[] points)
+            {
+                this.points = points;
+                var bounds = new Bounds(points[0], Vector3.zero);
+                foreach (var p in points) bounds.Encapsulate(p);
+                Middle = bounds.center;
+            }
+
+            /// <summary>All points around the place where the pendant is attached, and a few that show its shape.</summary>
+            internal (Vector3[] all, Vector3[] few) Around(Vector3 source, Quaternion facing)
+            {
+                if (last.all != null && last.source.Equals(source) && last.facing.Equals(facing)) return (last.all, last.few);
+                var all = Array.ConvertAll(points, p => facing * (p - source));
+                var seen = new HashSet<Vector3Int>();
+                last = (source, facing, all, Array.FindAll(all, p => seen.Add(Vector3Int.RoundToInt(p / .004f))));
+                return (last.all, last.few);
+            }
+        }
+
         // Rest the pendant against the chest. It hangs straight down where there is
         // room and leans on the body where the chest slopes out below the attachment.
-        static Vector3 Lean(BodyVolume body, PendantPlacement pendant, Vector3[] points, Vector3 attachment, Quaternion facing,
+        static Vector3 Lean(BodyVolume body, PendantPlacement pendant, PendantOutline outline, Vector3 attachment, Quaternion facing,
             bool rough, ref float nudge, out Quaternion turn)
         {
             var frame = body.Frame;
             float clearance = pendant.RequestMm * .001f;
-            var offsets = points.Select(p => facing * (p - pendant.Source)).ToArray();
             // Leaning only needs the outline. The exact check below uses every point.
-            var seen = new HashSet<Vector3Int>();
-            var local = offsets.Where(p => seen.Add(Vector3Int.RoundToInt(p / .004f))).ToArray();
+            var (offsets, local) = outline.Around(pendant.Source, facing);
 
             float Room(float degrees, float ahead)
             {

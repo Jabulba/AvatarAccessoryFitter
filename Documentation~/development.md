@@ -35,7 +35,24 @@ Without a humanoid rig, `CordDrape` fits the marked path to the surface instead.
 
 ## When the window works
 
-Fitting and measuring take from tens to hundreds of milliseconds, so the window does it only after a change. `Sync` works everything out once, and `LookForChanges` asks twice a second whether the avatar or the necklace moved. This also holds when there is no fit or the fit has a problem. Drawing only shows what `Sync` left: marks made of many triangles are kept as one mesh. `FitChecks` counts the runs of `Sync`, and a test uses it to make sure that nothing repeats.
+Fitting and measuring take up to a few hundred milliseconds, so the window does it only after a change. `Sync` works everything out once, and `LookForChanges` asks twice a second whether the avatar or the necklace moved. This also holds when there is no fit or the fit has a problem. Drawing only shows what `Sync` left: marks made of many triangles are kept as one mesh. `FitChecks` counts the runs of `Sync`, and a test uses it to make sure that nothing repeats.
+
+Unity stands still while a window redraws, so drawing calls `CatchUp` instead of `Sync` (`NecklaceFitterWindow.Work.cs`). When the body has to be measured first, that happens in the background and `Sync` follows by itself:
+
+1. The window shows what was clicked right away. A strip at the bottom appears if the rest takes longer than half a second.
+2. `NecklaceFitter.IsPreparing` reads new meshes a few milliseconds at a time, because only the main thread can (`SurfaceTopology.Reading`).
+3. Another thread works out the body (`NecklaceFitter.Body.cs`). It gets everything it needs from Unity before it starts.
+4. `BodyFor` uses the result only if its signature still matches. If the avatar, the necklace or a slider changed in the meantime, the result is thrown away and the work starts again. At the third start the window stops waiting and works out the fit at once, so an avatar that never stops moving cannot hold it up.
+
+Work that has to stop the editor runs in a `Progress` scope and calls `Progress.Report`. That opens Unity’s progress window only when it takes longer than half a second, or clearly will. The window’s buttons use `Later` or `WhenReady`, which open the scope: Unity must not show a progress window or a dialog in the middle of a click or a redraw. Only following the breath can be cancelled, because nothing has changed yet at that point.
+
+## Keep the results the same
+
+Every calculation gives exactly the same result whatever the number of threads, so a saved fit does not change with the computer. When you make one faster, compare the fitted vertices before and after, bit by bit. Avatars alone do not show every difference. Also measure thousands of random triangles with round coordinates, where many distances are equal:
+
+- Unity keeps `float` calculations in double precision and only rounds when a value is stored in a field, an array or a vector, is returned, or is cast. Code that does without vectors needs `(float)` in the same places.
+- `Hash128` signatures of mesh pieces are saved with each fit. They must not change either.
+- Large temporary arrays come from `Scratch`, because every garbage collection stops Unity for about a tenth of a second.
 
 ## Run the tests
 

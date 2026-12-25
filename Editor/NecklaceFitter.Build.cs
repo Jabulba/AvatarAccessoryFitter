@@ -31,10 +31,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 try
                 {
                     if (LeftOut(waiting[i].transform)) continue;
-                    EditorUtility.DisplayProgressBar("Necklace Fitter", $"Fitting “{name}” to the avatar…", (i + .5f) / waiting.Length);
-                    var (stop, warning) = Fit(waiting[i], out var fur);
+                    string stop, warning;
+                    PressedFur fur;
+                    using (Progress.Begin($"Fitting “{name}” to the avatar…")) (stop, warning) = Fit(waiting[i], out fur);
                     if (fur != null) pressed.Add((waiting[i].gameObject, fur));
-                    EditorUtility.ClearProgressBar();
                     if (stop != null)
                     {
                         string message = $"“{name}” could not be fitted. {stop}\n\nOpen Tools > Avatar Accessory Fitter > Necklace to fix it.";
@@ -53,7 +53,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 finally
                 {
-                    EditorUtility.ClearProgressBar();
                     if (waiting[i]) DestroyImmediate(waiting[i]);
                 }
             }
@@ -98,7 +97,9 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 fitter.SelectNecklace(waiting.gameObject);
+                Progress.Report(.1f);
                 var review = fitter.ReviewBake();
+                Progress.Report(.4f);
                 if (review.HardStop != null) return (review.HardStop, null);
                 var accepted = new BakeReview();
                 foreach (var failure in plan.choices.FailedChecks) accepted.Fail(failure);

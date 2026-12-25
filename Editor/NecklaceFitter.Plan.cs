@@ -51,7 +51,9 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             HistoryConflicts = Array.Empty<string>();
             var fit = PathConfirmed ? PreviewEditedFit() : null;
+            Progress.Report(.3f);
             var review = ReviewBake(fit, true);
+            Progress.Report(.5f);
             LastBakeError = review.Problem;
             if (review.HardStop != null || review.Failures.Count > 0 && confirm?.Invoke(review) != true) return false;
             LastBakeError = null;
@@ -82,6 +84,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     next.choices.swing = new SavedSwing { settings = swing.Copy() };
                 });
                 var (position, rotation) = RootPose(fit);
+                Progress.Report(.7f);
                 Undo.RecordObject(root, "Apply necklace fit");
                 MoveRoot(root, position, rotation);
                 KeepOverride(root);
@@ -175,10 +178,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (settings.on)
             {
                 var fit = PathConfirmed ? PreviewEditedFit() : null;
+                Progress.Report(.3f);
                 if (fit == null || !Wears(fit)) SwingError = "Apply the fit again first. The necklace or the avatar changed.";
                 else
                     try { PlanUsableSwing(fit, settings, AdviseSwing(fit)); }
                     catch (InvalidOperationException error) { SwingError = "Cannot set up the swing. " + error.Message; }
+                Progress.Report(.7f);
                 if (SwingError != null) return false;
             }
             return AsOneStep("Set up swing", () =>

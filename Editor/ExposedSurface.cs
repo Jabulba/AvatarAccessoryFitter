@@ -6,9 +6,9 @@ namespace Jabulba.AvatarAccessoryFitter
 {
     internal sealed partial class ClearanceSurface
     {
-        sealed partial class Layer
+        internal sealed partial class Layer
         {
-            bool Closed => rim.Count == 0 || solids != null;
+            bool Closed => !hasRim || solids != null;
             Layer[] solids;
 
             internal static Layer Exposed(FittingSurfacePreview surface)
@@ -19,31 +19,39 @@ namespace Jabulba.AvatarAccessoryFitter
                 Layer single = null;
                 foreach (var selection in surface.Selections)
                 {
-                    var selected = new List<Triangle>();
                     var starts = new List<int>();
+                    int count = 0;
+                    foreach (var piece in selection.Pieces) if (piece.Included && piece.Usable) count += piece.Faces.Count;
+                    if (count == 0) continue;
+                    var selected = Scratch<Triangle>.Rent(count);
+                    count = 0;
                     foreach (var piece in selection.Pieces)
                     {
                         if (!piece.Included || !piece.Usable) continue;
-                        starts.Add(selected.Count);
-                        pieceIndex++;
-                        foreach (var f in piece.Faces) selected.Add(new Triangle(f.A, f.B, f.C, pieceIndex));
+                        starts.Add(count);
+                        var (from, group, faces) = (count, ++pieceIndex, piece.Faces);
+                        System.Threading.Tasks.Parallel.For(0, faces.Count, i => selected[from + i] = new Triangle(faces[i].A, faces[i].B, faces[i].C, group));
+                        count += faces.Count;
                     }
-                    if (selected.Count == 0) continue;
-                    var layer = new Layer(selected);
+                    var layer = new Layer(selected, count);
                     if (!layer.Closed)
                     {
-                        if (surface.Selections.Count == 1 && starts.Count == 1) return layer;
                         if (surface.Selections.Count == 1) single = layer;
-                        patches.AddRange(selected);
+                        if (surface.Selections.Count == 1 && starts.Count == 1)
+                        {
+                            Scratch<Triangle>.Return(selected);
+                            return layer;
+                        }
+                        patches.AddRange(new ArraySegment<Triangle>(selected, 0, count));
                     }
                     else if (starts.Count == 1) layers.Add(layer);
                     else
                     {
-                        starts.Add(selected.Count);
+                        starts.Add(count);
                         int before = layers.Count;
                         for (int i = 1; i < starts.Count; i++)
                         {
-                            var shell = new Layer(selected.GetRange(starts[i - 1], starts[i] - starts[i - 1]));
+                            var shell = new Layer(selected.AsSpan(starts[i - 1], starts[i] - starts[i - 1]).ToArray(), starts[i] - starts[i - 1]);
                             if (!shell.Closed)
                             {
                                 // A shared seam may close only after welding.
@@ -54,6 +62,7 @@ namespace Jabulba.AvatarAccessoryFitter
                             layers.Add(shell);
                         }
                     }
+                    Scratch<Triangle>.Return(selected);
                 }
                 if (layers.Count == 0)
                 {
@@ -98,7 +107,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     var part = new Triangle(vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]);
                     double limit = double.PositiveInfinity;
-                    Collect(root, part, part.Min, part.Max, ref limit);
+                    Collect(0, part, part.Min, part.Max, ref limit);
                 }
                 if (prepared == null || previous != visible.Count)
                     prepared = visible.Count == 0 ? this : new Layer(visible);
@@ -109,13 +118,13 @@ namespace Jabulba.AvatarAccessoryFitter
             // the arrangement. Distance to any one exposed triangle is
             // convex on the part face. Its maximum at the corners bounds
             // the distance to the closest surface everywhere on that face.
-            void Collect(Node node, in Triangle part, Point min, Point max, ref double limit)
+            void Collect(int at, in Triangle part, Point min, Point max, ref double limit)
             {
-                if (node.Left != null)
+                ref readonly var node = ref nodes[at];
+                if (node.Right != 0)
                 {
-                    var first = node.Left;
-                    var second = node.Right;
-                    double a = first.Distance(min, max), b = second.Distance(min, max);
+                    int first = at + 1, second = node.Right;
+                    double a = nodes[first].Distance(min, max), b = nodes[second].Distance(min, max);
                     if (a > b)
                     {
                         (a, b) = (b, a);
@@ -151,7 +160,7 @@ namespace Jabulba.AvatarAccessoryFitter
             internal void Expose(in Triangle source, List<Triangle> outside)
             {
                 candidates.Clear();
-                Gather(root, source, source.Min, source.Max);
+                Gather(0, source, source.Min, source.Max);
                 if (candidates.Count == 0)
                 {
                     outside.Add(source);
@@ -214,7 +223,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 return false;
             }
 
-            static bool Reaches(Node node, Point min, Point max, Point direction)
+            static bool Reaches(in Node node, Point min, Point max, Point direction)
             {
                 double enter = 0, leave = double.PositiveInfinity;
                 for (int i = 0; i < 3; i++)
@@ -234,12 +243,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 return true;
             }
 
-            void Gather(Node node, in Triangle source, Point min, Point max)
+            void Gather(int at, in Triangle source, Point min, Point max)
             {
+                ref readonly var node = ref nodes[at];
                 if (node.Piece == source.Piece || !Reaches(node, min, max, source.Normal)) return;
-                if (node.Left != null)
+                if (node.Right != 0)
                 {
-                    Gather(node.Left, source, min, max);
+                    Gather(at + 1, source, min, max);
                     Gather(node.Right, source, min, max);
                     return;
                 }
@@ -286,14 +296,14 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var min = triangle.Min;
                 var max = triangle.Max;
-                if (root.Distance(min, max) > 0)
+                if (Root.Distance(min, max) > 0)
                 {
                     outside.Add(triangle);
                     return;
                 }
 
                 var polygons = new List<List<Point>> { new() { triangle.A, triangle.B, triangle.C } };
-                Partition(root, min, max, polygons);
+                Partition(0, min, max, polygons);
                 foreach (var polygon in polygons)
                 {
                     Point center = default;
@@ -302,17 +312,18 @@ namespace Jabulba.AvatarAccessoryFitter
                     var nearest = Closest(center);
                     bool coincident = nearest.Squared == 0;
                     if (coincident ? !keepCoincident || triangle.Normal.Dot(faces[nearest.Face].Normal) < 0 :
-                        Winding(root, center) != 0) continue;
+                        Winding(0, center) != 0) continue;
                     Append(polygon, outside, triangle.Piece);
                 }
             }
 
-            void Partition(Node node, Point min, Point max, List<List<Point>> polygons)
+            void Partition(int at, Point min, Point max, List<List<Point>> polygons)
             {
+                ref readonly var node = ref nodes[at];
                 if (node.Distance(min, max) > 0) return;
-                if (node.Left != null)
+                if (node.Right != 0)
                 {
-                    Partition(node.Left, min, max, polygons);
+                    Partition(at + 1, min, max, polygons);
                     Partition(node.Right, min, max, polygons);
                     return;
                 }

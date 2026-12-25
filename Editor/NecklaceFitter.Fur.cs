@@ -103,8 +103,8 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 // A mesh that was whole until now is still part of the clothing.
-                if (choice != null && amount < 1 && lastBody?.Sunk.ContainsKey(source) == false) BodyFor(CaptureFittingSurface());
-                return baseline.DragFront(frontDropMm, horizontalShiftMm, lastBody?.Bare == null ? null : Furry(lastBody)).WithCorrections(this, Corrections);
+                if (choice != null && amount < 1 && lastBody?.Sunk.Exists(item => item.Source == source) == false) BodyFor(CaptureFittingSurface());
+                return baseline.DragFront(frontDropMm, horizontalShiftMm, lastBody?.Bare == null ? null : Furry(lastBody, AmountsFor(lastBody))).WithCorrections(this, Corrections);
             }
             finally
             {

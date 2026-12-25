@@ -62,6 +62,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var best = new Anchor(-1, default, float.PositiveInfinity);
             void Consider(int face)
             {
+                // Nothing is closer than the skin itself.
+                if (best.Distance == 0) return;
                 var weights = Nearest(point, corners[3 * face], corners[3 * face + 1], corners[3 * face + 2]);
                 float distance = Vector3.Distance(point, Blend(corners, face, weights));
                 if (distance < best.Distance) best = new Anchor(face, weights, distance);
@@ -92,9 +94,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal Anchor[] Closest(IReadOnlyList<Vector3> points)
         {
-            var result = new Anchor[points.Count];
-            Parallel.For(0, result.Length, i => result[i] = Closest(points[i]));
-            return result;
+            // Neighboring faces share their corners, so look for each place once.
+            var (numbers, count) = PlaceTable.Number(points.Count, i => points[i]);
+            var places = new Vector3[count];
+            for (int i = 0; i < numbers.Length; i++) places[numbers[i]] = points[i];
+            var closest = new Anchor[count];
+            Parallel.For(0, count, i => closest[i] = Closest(places[i]));
+            return System.Array.ConvertAll(numbers, i => closest[i]);
         }
 
         /// <summary>How far the skin moves here. The values follow the order of the corners.</summary>

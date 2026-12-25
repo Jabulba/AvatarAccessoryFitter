@@ -154,10 +154,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (settings.on)
             {
                 fit = PathConfirmed ? PreviewEditedFit() : null;
+                Progress.Report(.2f);
                 if (fit == null || !Wears(fit)) SwingError = "Apply the fit again first. The necklace or the avatar changed.";
                 if (SwingError != null) return false;
                 // Look at the necklace's own PhysBones before they change.
                 advice = AdviseSwing(fit);
+                Progress.Report(.4f);
             }
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
@@ -168,6 +170,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 swing = settings.Copy();
                 TakeOffBreath("Set up swing");
                 var next = swing.on ? WorkOutSwing(fit, version.swing, advice) : null;
+                Progress.Report(.7f);
                 WearBreath(version.breath);
                 WearSwing(next);
                 // The saved swing knows how to bring the necklace's own PhysBones back, so Undo has to change it together with

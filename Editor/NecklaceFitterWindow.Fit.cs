@@ -9,7 +9,8 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitterWindow
     {
         bool showAutomaticFit;
-        CordFitPreview displayedFit;
+        // The automatic one is what the corrections in the other start from.
+        CordFitPreview displayedFit, automaticFit;
         int selectedSection = -1;
         bool automaticOutlineVisible = true;
         bool fitComparisonVisible;
@@ -147,8 +148,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawFitPreview()
         {
-            if (displayedSurface == null || fitter.PreviewAutomaticFit(displayedSurface) is not CordFitPreview baseline) return;
-            var edited = FrontDragPreview ?? fitter.PreviewEditedFit(baseline);
+            if (automaticFit is not CordFitPreview baseline || (Moving ?? displayedFit) is not CordFitPreview edited) return;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint)
             {

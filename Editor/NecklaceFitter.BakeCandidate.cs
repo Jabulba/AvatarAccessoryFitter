@@ -118,7 +118,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             // The result should be the preview up to rounding, on the same body. Then one measurement is enough for all of them.
             var reading = sameBody && Matches(world, preview.Vertices) ? preview.Clearance
-                : surface.Measure(world, preview.Triangles, preview.RequestedClearanceMm, out _);
+                : surface.Measure(world, preview.Triangles, preview.RequestedClearanceMm).Least;
             measuredMm = reading.MeasuredMm;
             review.CheckClearance("Cord", reading);
             var path = preview.MeasuredPath(world);
@@ -157,7 +157,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 CheckRigidShape(name, part, points, review);
                 bool pendant = part == preview.Pendant || problems != null;
                 review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? part.Clearance
-                    : (pendant ? under : surface).Measure(points, part.Triangles, part.RequestedMm, out _));
+                    : (pendant ? under : surface).Measure(points, part.Triangles, part.RequestedMm).Least);
 
                 // A charm keeps its distance to the cord by how it is placed.
                 if (problems != null) return;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
@@ -33,7 +34,8 @@ namespace Jabulba.AvatarAccessoryFitter
             this.body = body;
             this.pendant = pendant;
             frame = body.Frame;
-            var neck = Narrowest();
+            if (!body.Size.Known) (body.Size.Neck, body.Size.Known) = (Narrowest(), true);
+            var neck = body.Size.Neck;
             HasNeck = neck.HasValue;
             (center, girth) = neck ?? (frame.Neck, frame.Shoulders * .2f);
         }
@@ -141,16 +143,22 @@ namespace Jabulba.AvatarAccessoryFitter
             float slack = girth * (pendant ? 5f : 1.6f);
             var weight = Vector3.down * (spacing * spacing / slack);
             // Stiffness spreads a bend over about this length instead of creasing.
-            float spread = girth * .12f, stiff = spread * spread / (spacing * spacing);
+            float spread = girth * .12f, stiff = (float)(spread * spread / (spacing * spacing)), firm = (float)(2 + 6 * stiff);
             float height = curve[0].y;
-            for (int pass = 0; pass < passes; pass++)
+            var load = weight;
+            const int part = 24;
+            // The curve before this pass and after it.
+            (curve, next) = (next, curve);
+            Rounds.Run(passes, (n - 1 + part - 1) / part, () =>
             {
+                (curve, next) = (next, curve);
                 next[0] = curve[0];
                 if (!pendant)
                 {
                     // The front keeps its height. Balance the weight until that is
                     // where the cord would settle, or it would peak at the front.
-                    var rest = Settle(0, true);
+                    load = weight * heft;
+                    var rest = Bent(0);
                     float pull = weight.magnitude * .5f;
                     heft = Mathf.Clamp(heft * (1 + Mathf.Clamp((rest.y - height) / pull, -1, 1) * .02f), .02f, 3);
                     rest.y = height;
@@ -159,26 +167,41 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (buried > 0) rest += frame.Forward * buried;
                     next[0] = rest;
                 }
-                for (int i = 1; i < n; i++)
+                load = weight * heft;
+            }, piece =>
+            {
+                for (int i = 1 + piece * part, end = Mathf.Min(n, i + part); i < end; i++)
                 {
                     // A loaded pendant makes a real corner. Do not stiffen across it.
-                    var p = Settle(i, !pendant || i > 1 && i < n - 1);
+                    var p = !pendant || i > 1 && i < n - 1 ? Bent(i) : (curve[i - 1] + curve[i == n - 1 ? 0 : i + 1] + load) / 2;
                     float depth = clear[i] - body.Distance(p, grown);
                     if (depth > 0) p += body.Outward(p, grown) * depth;
                     next[i] = p;
                 }
-                (curve, next) = (next, curve);
-            }
+            });
+            curve = next;
             if (curve != loop) curve.CopyTo(loop, 0);
 
-            Vector3 Settle(int i, bool bends)
+            Vector3 Bent(int i)
             {
-                Vector3 Point(int at) => curve[(at + n) % n];
-                var near = Point(i - 1) + Point(i + 1);
-                float k = bends ? stiff : 0;
-                var target = (near + k * (4 * near - Point(i - 2) - Point(i + 2)) + weight * heft) / (2 + 6 * k);
+                ref readonly var at = ref curve[i];
+                ref readonly var a = ref curve[i == 0 ? n - 1 : i - 1];
+                ref readonly var b = ref curve[i == n - 1 ? 0 : i + 1];
+                ref readonly var c = ref curve[i < 2 ? i + n - 2 : i - 2];
+                ref readonly var d = ref curve[i >= n - 2 ? i + 2 - n : i + 2];
+                return new Vector3(Bend(at.x, a.x, b.x, c.x, d.x, load.x), Bend(at.y, a.y, b.y, c.y, d.y, load.y), Bend(at.z, a.z, b.z, c.z, d.z, load.z));
+            }
+
+            // Where one coordinate of a point settles between its neighbors and the ones after them.
+            // This is most of the work, so it does without vectors. The casts round where a vector would.
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            float Bend(float at, float before, float after, float beforeThat, float afterThat, float load)
+            {
+                float near = (float)(before + after);
+                float far = (float)((float)((float)(4 * near) - beforeThat) - afterThat);
+                float rest = (float)((float)((float)(near + (float)(stiff * far)) + load) / firm);
                 // Stiffness overshoots unless it moves halfway.
-                return k == 0 ? target : Vector3.Lerp(curve[i], target, .6f);
+                return (float)(at + (rest - at) * .6f);
             }
         }
 

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
@@ -76,14 +78,17 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int i = 0; i < path.Length; i++)
                 turns[i] = Quaternion.FromToRotation(facing * tangents[i], Tangent(target, i, open)) * facing;
             if (endTurn.HasValue) turns[0] = turns[^1] = endTurn.Value;
-            vertexTurns = new Quaternion[positions.Length];
+            var turned = vertexTurns = new Quaternion[positions.Length];
             var vertices = new Vector3[positions.Length];
-            for (int j = 0; j < vertices.Length; j++)
+            Parallel.ForEach(Partitioner.Create(0, vertices.Length), range =>
             {
-                var (a, b, t) = positions[j];
-                vertexTurns[j] = Quaternion.Slerp(turns[a], turns[b], t);
-                vertices[j] = Vector3.Lerp(target[a], target[b], t) + vertexTurns[j] * offsets[j];
-            }
+                for (int j = range.Item1; j < range.Item2; j++)
+                {
+                    var (a, b, t) = positions[j];
+                    turned[j] = Quaternion.Slerp(turns[a], turns[b], t);
+                    vertices[j] = Vector3.Lerp(target[a], target[b], t) + turned[j] * offsets[j];
+                }
+            });
             return vertices;
         }
     }

@@ -37,6 +37,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] GameObject avatar;
 
         internal bool HasFittingSurface => surfaceChoices.Count > 0;
+        internal bool KnowsMeshes => surfaceChoices.TrueForAll(choice => choice.Known);
 
         /// <summary>The avatar this necklace is fitted on, chosen directly or implied by its fitting surface.</summary>
         public GameObject Avatar
@@ -105,8 +106,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var triangles = SharedMesh(renderer).triangles;
             var world = renderer.transform.localToWorldMatrix;
             for (int i = 0; i < vertices.Length; i++) vertices[i] = world.MultiplyPoint3x4(vertices[i]) - neck.Neck;
-            float best = 0;
-            for (int slice = 0; slice < slices; slice++)
+            var covers = new float[slices];
+            System.Threading.Tasks.Parallel.For(0, slices, slice =>
             {
                 // From partway up the neck down to the collarbones.
                 float height = Mathf.Lerp((neck.Head.y - neck.Neck.y) * .5f, -neck.Shoulders * .35f, slice / (slices - 1f));
@@ -116,17 +117,21 @@ namespace Jabulba.AvatarAccessoryFitter
                     Vector3 a = vertices[triangles[i]], b = vertices[triangles[i + 1]], c = vertices[triangles[i + 2]];
                     if (a.y > height == b.y > height && b.y > height == c.y > height) continue;
                     Vector3? first = null;
-                    foreach (var (p, q) in new[] { (a, b), (b, c), (c, a) })
+                    Cut(a, b);
+                    Cut(b, c);
+                    Cut(c, a);
+
+                    void Cut(Vector3 p, Vector3 q)
                     {
-                        if (p.y > height == q.y > height) continue;
+                        if (p.y > height == q.y > height) return;
                         var point = Vector3.Lerp(p, q, (height - p.y) / (q.y - p.y));
-                        if (first is not Vector3 start) { first = point; continue; }
+                        if (first is not Vector3 start) { first = point; return; }
                         // Short steps along the cut mark every direction it passes.
                         int steps = 1 + Mathf.CeilToInt(Vector3.Distance(start, point) / (neck.Shoulders * .02f));
                         for (int step = 0; step <= steps; step++) Mark(Vector3.Lerp(start, point, (float)step / steps));
                     }
                 }
-                best = Mathf.Max(best, hit.Count(covered => covered) / (float)angles);
+                covers[slice] = hit.Count(covered => covered) / (float)angles;
 
                 void Mark(Vector3 point)
                 {
@@ -134,8 +139,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (x * x + z * z > neck.Shoulders * neck.Shoulders * .6f) return;
                     hit[(int)(Mathf.Repeat(Mathf.Atan2(x, z) / (2 * Mathf.PI), 1) * angles) % angles] = true;
                 }
-            }
-            return best;
+            });
+            return covers.Max();
         }
 
         /// <summary>Avatars with a humanoid rig, and any other object that VRChat uploads as an avatar.</summary>

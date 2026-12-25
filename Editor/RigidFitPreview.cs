@@ -19,17 +19,10 @@ namespace Jabulba.AvatarAccessoryFitter
         internal ClearanceSurface ClearanceIndex => surface.ClearanceIndex;
         internal bool RestsOn(FittingSurfacePreview other) => surface == other || surface.Signature == other.Signature;
         internal float RequestedMm { get; }
-        ClearanceReading? clearance;
-        IReadOnlyList<ClearanceReading> faceClearances;
-        public ClearanceReading Clearance { get { Measure(); return clearance.Value; } }
-        public IReadOnlyList<ClearanceReading> FaceClearances { get { Measure(); return faceClearances; } }
-
-        void Measure()
-        {
-            if (clearance.HasValue) return;
-            clearance = surface.ClearanceIndex.Measure(Vertices, Triangles, RequestedMm, out var readings);
-            faceClearances = System.Array.AsReadOnly(readings);
-        }
+        ClearanceSurface.Measurement measured;
+        ClearanceSurface.Measurement Measured => measured ??= surface.ClearanceIndex.Measure(Vertices, Triangles, RequestedMm);
+        public ClearanceReading Clearance => Measured.Least;
+        public IReadOnlyList<ClearanceReading> FaceClearances => Measured.Readings;
 
         internal RigidFitPreview(IEnumerable<NecklacePiece> pieces, Matrix4x4 displacement,
             FittingSurfacePreview surface, float clearanceMm, Matrix4x4? sourceToWorld = null)

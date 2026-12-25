@@ -25,8 +25,8 @@ namespace Jabulba.AvatarAccessoryFitter
             // Only while adjusting. The later steps show the necklace as it will really look.
             bool hide = showAutomaticFit && hideCovering && !Playing && shown == FitStep.Adjust;
             CordFitPreview wanted = null;
-            if (showAutomaticFit && !showOriginal && !Playing && !PlaysSwing && (PlaysBreath || FrontDragPreview != null || !ShowsBakedResult || fitter.FitsOnUpload))
-                wanted = FrontDragPreview ?? displayedFit;
+            if (showAutomaticFit && !showOriginal && !Playing && !PlaysSwing && (PlaysBreath || Moving != null || !ShowsBakedResult || fitter.FitsOnUpload))
+                wanted = Moving ?? displayedFit;
             else if (shown == FitStep.Choose && !Playing) wanted = triedOn;
             var breath = wanted != null && playing?.Rest == wanted ? playing : null;
             var fur = wanted != null && wanted == furFit ? PressedNow : null;
@@ -90,11 +90,11 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void DrawFit()
         {
-            var fit = FrontDragPreview ?? displayedFit;
+            var fit = Moving ?? displayedFit;
             // The handles mark the fit at rest.
             if (fit == null || showOriginal || PlaysBreath) return;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
-            if (Event.current.type == EventType.Repaint && !Dragging) DrawProblems(fit);
+            if (Event.current.type == EventType.Repaint && !Dragging && Moving == null) DrawProblems(fit);
             if (!clipping && shown == FitStep.Adjust) DrawGrips(fit);
         }
 

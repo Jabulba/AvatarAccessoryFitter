@@ -28,29 +28,59 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         internal int ChoiceIndex = -1;
         internal Mesh SourceMesh;
-        internal Hash128 Signature;
-        internal Hash128 SourceIdentity;
-        internal readonly List<FittingSurfaceTriangle> Faces = new();
+        internal Hash128 Signature => connected.SignatureOf(island);
+        internal Hash128 SourceIdentity => connected.SourceIdentityOf(island);
+        readonly SurfaceTopology connected;
+        readonly int island;
+        internal readonly PosedFaces Posed;
+        internal List<FittingSurfaceTriangle> Faces => Posed.Faces;
         /// <summary>Vertex indices in the source mesh.</summary>
-        internal IReadOnlyList<(int, int, int)> SourceFaces = System.Array.Empty<(int, int, int)>();
+        internal IReadOnlyList<(int, int, int)> SourceFaces => connected == null ? System.Array.Empty<(int, int, int)>() : connected.FacesOf(island);
         internal bool Usable => Faces.Count != 0;
         internal bool CanRepair => Usable && ChoiceIndex < 0;
         public bool Included { get; internal set; }
-        Bounds? measured;
-        public Bounds Bounds
+        public Bounds Bounds => Posed.Bounds;
+
+        internal FittingSurfacePiece(PosedFaces posed, SurfaceTopology connected = null, int island = 0) =>
+            (Posed, this.connected, this.island) = (posed, connected, island);
+    }
+
+    /// <summary>The faces of a piece in one pose. Every look at the same pose shares them.</summary>
+    internal sealed class PosedFaces
+    {
+        internal readonly List<FittingSurfaceTriangle> Faces;
+        // Several threads can ask at the same time, and this is either there or not.
+        System.Tuple<Bounds> measured;
+
+        internal PosedFaces(List<FittingSurfaceTriangle> faces) => Faces = faces;
+
+        internal Bounds Bounds
         {
             get
             {
-                if (measured is Bounds known) return known;
+                if (measured is { } known) return known.Item1;
                 if (Faces.Count == 0) return default;
                 var bounds = new Bounds(Faces[0].A, Vector3.zero);
+                Vector3 low = bounds.min, high = bounds.max;
+                // Every corner rounds the box a little, and meshes are compared by it. So add one after the other,
+                // but skip those inside once such a corner changes nothing any more.
+                bool settled = false;
                 foreach (var face in Faces)
                 {
-                    bounds.Encapsulate(face.A);
-                    bounds.Encapsulate(face.B);
-                    bounds.Encapsulate(face.C);
+                    Add(face.A);
+                    Add(face.B);
+                    Add(face.C);
                 }
-                measured = bounds;
+                void Add(Vector3 point)
+                {
+                    bool inside = point.x >= low.x && point.y >= low.y && point.z >= low.z && point.x <= high.x && point.y <= high.y && point.z <= high.z;
+                    if (inside && settled) return;
+                    var before = bounds;
+                    bounds.Encapsulate(point);
+                    settled = inside && bounds.Equals(before);
+                    (low, high) = (bounds.min, bounds.max);
+                }
+                measured = System.Tuple.Create(bounds);
                 return bounds;
             }
         }
@@ -87,13 +117,25 @@ namespace Jabulba.AvatarAccessoryFitter
             Pieces = pieces.AsReadOnly();
         }
 
+        // Without asking Unity anything.
+        internal FittingSurfaceSelection(in FittingSurfaceSelection like, FittingSurfacePiece only)
+        {
+            (Source, Label, Hidden) = (like.Source, like.Label ?? "", like.Hidden);
+            Problem = null;
+            pose = null;
+            issues = System.Array.Empty<(int, string)>();
+            Unresolved = System.Array.Empty<string>();
+            Pieces = new[] { only };
+        }
+
         /// <summary>Nothing about this mesh or what was chosen on it has changed.</summary>
         internal bool Same(in FittingSurfaceSelection other)
         {
             if (pose == null || pose != other.pose || Source != other.Source || Label != other.Label || Hidden != other.Hidden || Problem != other.Problem ||
                 Pieces.Count != other.Pieces.Count || !issues.SequenceEqual(other.issues)) return false;
             for (int i = 0; i < Pieces.Count; i++)
-                if (Pieces[i].Included != other.Pieces[i].Included || Pieces[i].ChoiceIndex != other.Pieces[i].ChoiceIndex) return false;
+                if (Pieces[i].Included != other.Pieces[i].Included || Pieces[i].ChoiceIndex != other.Pieces[i].ChoiceIndex ||
+                    Pieces[i].SourceMesh != other.Pieces[i].SourceMesh) return false;
             return true;
         }
     }
@@ -106,13 +148,23 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>A new look at the same, unchanged meshes. What was worked out for one is true for the other.</summary>
         internal bool Same(FittingSurfacePreview other)
         {
-            if (other == null || Signature != other.Signature || Selections.Count != other.Selections.Count) return false;
-            for (int i = 0; i < Selections.Count; i++) if (!Selections[i].Same(other.Selections[i])) return false;
+            if (other == this) return true;
+            return other != null && Signature == other.Signature && Shows(other.Selections);
+        }
+
+        /// <summary>These are the same, unchanged meshes with the same choices.</summary>
+        internal bool Shows(IReadOnlyList<FittingSurfaceSelection> selections)
+        {
+            if (Selections.Count != selections.Count) return false;
+            for (int i = 0; i < Selections.Count; i++) if (!Selections[i].Same(selections[i])) return false;
             return true;
         }
 
         ClearanceSurface clearanceIndex;
         internal ClearanceSurface ClearanceIndex => clearanceIndex ??= new ClearanceSurface(this);
+        /// <summary>The exact gap between this surface and a part in world space.</summary>
+        public ClearanceReading Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, float requestedMm) =>
+            ClearanceIndex.Measure(vertices, triangles, requestedMm).Least;
         internal Hash128 Signature { get; }
 
         /// <summary>Last selected layer along a ray from inside the avatar, in world space.</summary>
@@ -246,15 +298,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
         (int selection, int piece)? body;
 
-        /// <summary>One continuous layer, already reduced to its visible outside.</summary>
-        internal static FittingSurfacePreview Layer(IReadOnlyList<FittingSurfaceTriangle> triangles, GameObject source)
+        /// <summary>One continuous layer, already reduced to its visible outside. It can be made on any thread.</summary>
+        /// <param name="like">A mesh that this layer stands for.</param>
+        internal static FittingSurfacePreview Layer(IReadOnlyList<FittingSurfaceTriangle> triangles, in FittingSurfaceSelection like)
         {
-            var piece = new FittingSurfacePiece { Included = true };
-            piece.Faces.AddRange(triangles);
-            return new FittingSurfacePreview(new List<FittingSurfaceTriangle>(triangles), new List<FittingSurfaceSelection>
-            {
-                new(source, source ? source.name : "", null, new List<FittingSurfacePiece> { piece }, new List<(int, string)>())
-            });
+            var faces = new List<FittingSurfaceTriangle>(triangles);
+            var piece = new FittingSurfacePiece(new PosedFaces(faces)) { Included = true };
+            return new FittingSurfacePreview(faces, new List<FittingSurfaceSelection> { new(like, piece) });
         }
 
         internal FittingSurfacePreview(List<FittingSurfaceTriangle> triangles, List<FittingSurfaceSelection> selections)
@@ -333,58 +383,81 @@ namespace Jabulba.AvatarAccessoryFitter
                 source.GetVertices(rest);
                 var posed = snapshot ? snapshot.vertices : rest.ToArray();
                 for (int i = 0; i < posed.Length; i++) posed[i] = transform.MultiplyPoint3x4(posed[i]);
-                var signature = Hash128.Compute(rest);
-                if (source.indexFormat == IndexFormat.UInt16) signature.Append(source.GetIndexData<ushort>());
-                else signature.Append(source.GetIndexData<int>());
-                for (int i = 0; i < source.subMeshCount; i++)
-                {
-                    var submesh = source.GetSubMesh(i);
-                    signature.Append(submesh.indexStart);
-                    signature.Append(submesh.indexCount);
-                    signature.Append(submesh.baseVertex);
-                    signature.Append((int)submesh.topology);
-                }
-                if (snapshot)
-                {
-                    signature.Append(mesh.GetInstanceID());
-                    signature.Append(EditorUtility.GetDirtyCount(mesh));
-                    signature.Append(mesh.blendShapeCount);
-                    var weights = mesh.GetAllBoneWeights();
-                    if (weights.Length != 0)
-                    {
-                        signature.Append(mesh.GetBonesPerVertex());
-                        signature.Append(weights);
-                    }
-                }
+                var signature = SignatureOf(mesh, source, rest, snapshot);
                 if (topology == null || signature != previousSignature)
                 {
-                    topology = ReadTopology(source, rest, snapshot ? Deformation(mesh) : null);
+                    topology = SurfaceTopology.For(reading?.Signature == signature ? reading : new SurfaceTopology.Reading(signature, source, rest.ToArray(), snapshot ? mesh : null));
                     previousSignature = signature;
                     previousPose = null;
                 }
+                reading = null;
                 // Keep the exact pose of the last time unless it really moved. Each new pose needs a new fit.
-                if (previousPose != null && SamePose(previousPose, posed)) posed = previousPose;
-                else previousPose = posed;
-                foreach (var island in topology)
-                {
-                    var piece = new FittingSurfacePiece
-                    {
-                        SourceMesh = mesh,
-                        Signature = island.Signature,
-                        SourceIdentity = island.SourceIdentity,
-                        SourceFaces = island.Faces
-                    };
-                    piece.Faces.Capacity = island.Faces.Count;
-                    foreach (var (a, b, c) in island.Faces)
-                        AppendTriangle(posed, a, b, c, mirrored, piece.Faces);
-                    pieces.Add(piece);
-                }
+                if (previousPose == null || mirrored != previouslyMirrored || !SamePose(previousPose, posed))
+                    (previousPose, previouslyMirrored, faces) = (posed, mirrored, topology.Pose(posed, mirrored));
+                for (int i = 0; i < faces.Length; i++) pieces.Add(new FittingSurfacePiece(faces[i], topology, i) { SourceMesh = mesh });
             }
             return pieces.Exists(piece => piece.Usable) ? null :
                 "The mesh has no usable triangles. Replace it with a surface mesh or remove it.";
         }
 
-        // Only connectivity is reusable. Pose and visibility are sampled on every preview.
+        static Hash128 SignatureOf(Mesh mesh, Mesh.MeshData source, NativeArray<Vector3> rest, bool skinned)
+        {
+            var signature = Hash128.Compute(rest);
+            if (source.indexFormat == IndexFormat.UInt16) signature.Append(source.GetIndexData<ushort>());
+            else signature.Append(source.GetIndexData<int>());
+            for (int i = 0; i < source.subMeshCount; i++)
+            {
+                var submesh = source.GetSubMesh(i);
+                signature.Append(submesh.indexStart);
+                signature.Append(submesh.indexCount);
+                signature.Append(submesh.baseVertex);
+                signature.Append((int)submesh.topology);
+            }
+            if (!skinned) return signature;
+            signature.Append(mesh.GetInstanceID());
+            signature.Append(EditorUtility.GetDirtyCount(mesh));
+            signature.Append(mesh.blendShapeCount);
+            var weights = mesh.GetAllBoneWeights();
+            if (weights.Length != 0)
+            {
+                signature.Append(mesh.GetBonesPerVertex());
+                signature.Append(weights);
+            }
+            return signature;
+        }
+
+        /// <summary>Get ready for the first look at this mesh, which takes longer than all others, without stopping the editor for longer than this.
+        /// Returns true until that is done.</summary>
+        internal bool IsPreparing(GameObject source, double seconds)
+        {
+            if (topology != null || !source) return false;
+            if (reading == null)
+            {
+                bool skinned = source.TryGetComponent<SkinnedMeshRenderer>(out var renderer);
+                var mesh = skinned ? renderer.sharedMesh : source.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;
+                if (!mesh) return false;
+                using var meshes = MeshUtility.AcquireReadOnlyMeshData(mesh);
+                var data = meshes[0];
+                if (!data.HasVertexAttribute(VertexAttribute.Position)) return false;
+                using var rest = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp);
+                data.GetVertices(rest);
+                var signature = SignatureOf(mesh, data, rest, skinned);
+                if (SurfaceTopology.Knows(signature)) return false;
+                reading = new SurfaceTopology.Reading(signature, data, rest.ToArray(), skinned ? mesh : null);
+            }
+            if (!reading.Outdated) return reading.GoesOn(seconds);
+            // The mesh changed in the middle, so the first look has to start over.
+            reading = null;
+            return false;
+        }
+
+        // Only until the first look.
+        SurfaceTopology.Reading reading;
+        // Visibility and the pose are sampled on every preview.
+        SurfaceTopology topology;
+        Hash128 previousSignature;
+        PosedFaces[] faces;
+        bool previouslyMirrored;
         Vector3[] previousPose;
         /// <summary>Stays the same object while the mesh and its pose do not change.</summary>
         internal object Pose => previousPose;
@@ -395,182 +468,6 @@ namespace Jabulba.AvatarAccessoryFitter
             const float limit = NecklaceFitter.SamePlace * NecklaceFitter.SamePlace;
             for (int i = 0; i < now.Length; i++) if (!((now[i] - before[i]).sqrMagnitude <= limit)) return false;
             return true;
-        }
-
-        Hash128 previousSignature;
-        List<Island> topology;
-
-        sealed class Island
-        {
-            internal readonly List<(int, int, int)> Faces = new();
-            internal Hash128 Signature;
-            internal Hash128 SourceIdentity;
-        }
-
-        // A seam is continuous only if both copies move together in every pose.
-        static Hash128[] Deformation(Mesh mesh)
-        {
-            var motion = new Hash128[mesh.vertexCount];
-            var counts = mesh.GetBonesPerVertex();
-            var weights = mesh.GetAllBoneWeights();
-            int offset = 0;
-            for (int i = 0; i < counts.Length; i++)
-            {
-                if (counts[i] > 0) motion[i].Append(weights, offset, counts[i]);
-                offset += counts[i];
-            }
-            if (mesh.blendShapeCount == 0) return motion;
-            var deltas = new Vector3[mesh.vertexCount];
-            for (int shape = 0; shape < mesh.blendShapeCount; shape++)
-            {
-                for (int frame = 0; frame < mesh.GetBlendShapeFrameCount(shape); frame++)
-                {
-                    mesh.GetBlendShapeFrameVertices(shape, frame, deltas, null, null);
-                    for (int i = 0; i < motion.Length; i++)
-                    {
-                        if (deltas[i].Equals(Vector3.zero)) continue;
-                        motion[i].Append(shape);
-                        motion[i].Append(frame);
-                        motion[i].Append(ref deltas[i]);
-                    }
-                }
-            }
-            return motion;
-        }
-
-        static List<Island> ReadTopology(Mesh.MeshData mesh, NativeArray<Vector3> rest, Hash128[] motion)
-        {
-            // A piece is connected by source indices, even across material slots.
-            var parents = new int[mesh.vertexCount];
-            for (int i = 0; i < parents.Length; i++) parents[i] = i;
-            int Root(int i)
-            {
-                while (parents[i] != i) i = parents[i] = parents[parents[i]];
-                return i;
-            }
-
-            var faces = new List<(int, int, int)>();
-            void Connect(int a, int b, int c)
-            {
-                if ((uint)a >= (uint)parents.Length || (uint)b >= (uint)parents.Length ||
-                    (uint)c >= (uint)parents.Length) return;
-                int root = Root(a);
-                parents[Root(b)] = root;
-                parents[Root(c)] = root;
-                faces.Add((a, b, c));
-            }
-
-            for (int submesh = 0; submesh < mesh.subMeshCount; submesh++)
-            {
-                var descriptor = mesh.GetSubMesh(submesh);
-                int faceSize = descriptor.topology switch
-                {
-                    MeshTopology.Triangles => 3,
-                    MeshTopology.Quads => 4,
-                    _ => 0
-                };
-                if (faceSize == 0) continue;
-                using var indices = new NativeArray<int>(descriptor.indexCount, Allocator.Temp);
-                mesh.GetIndices(indices, submesh);
-                for (int i = 0; i + faceSize <= indices.Length; i += faceSize)
-                {
-                    Connect(indices[i], indices[i + 1], indices[i + 2]);
-                    // Unity's quad conversion splits along the first-to-third vertex diagonal.
-                    if (faceSize == 4)
-                        Connect(indices[i], indices[i + 2], indices[i + 3]);
-                }
-            }
-
-            // Only a unique pair of opposite boundary edges can close a UV or normal seam.
-            // Count all occurrences first so coincident copies cannot join along a shared diagonal.
-            var edges = new Dictionary<(Vector3, Vector3), (int a, int b)>();
-            void CountEdge(int a, int b)
-            {
-                var key = (rest[a], rest[b]);
-                if (!edges.TryAdd(key, (a, b))) edges[key] = (-1, -1);
-            }
-            foreach (var (a, b, c) in faces)
-            {
-                CountEdge(a, b);
-                CountEdge(b, c);
-                CountEdge(c, a);
-            }
-            foreach (var (a, b) in edges.Values)
-            {
-                if (a < 0 || ComparePosition(rest[a], rest[b]) >= 0) continue;
-                if (!edges.TryGetValue((rest[b], rest[a]), out var other) || other.a < 0) continue;
-                if (motion != null && (motion[a] != motion[other.b] || motion[b] != motion[other.a])) continue;
-                parents[Root(a)] = Root(other.a);
-            }
-
-            var islands = new List<Island>();
-            var byRoot = new Dictionary<int, Island>();
-            foreach (var (a, b, c) in faces)
-            {
-                int root = Root(a);
-                if (!byRoot.TryGetValue(root, out var island))
-                {
-                    byRoot[root] = island = new Island();
-                    islands.Add(island);
-                }
-                island.Faces.Add((a, b, c));
-            }
-            // Hash rest geometry independently of vertex numbers and triangle order.
-            var shape = new List<Hash128>();
-            var vertices = new List<int>();
-            foreach (var island in islands)
-            {
-                shape.Clear();
-                vertices.Clear();
-                foreach (var (a, b, c) in island.Faces)
-                {
-                    shape.Add(FaceSignature(rest[a], rest[b], rest[c]));
-                    vertices.Add(a);
-                    vertices.Add(b);
-                    vertices.Add(c);
-                }
-                shape.Sort();
-                island.Signature = Hash128.Compute(shape);
-
-                // Identical shapes on the same mesh can still use different vertices and bones.
-                vertices.Sort();
-                island.SourceIdentity = Hash128.Compute(vertices);
-                if (motion != null)
-                    foreach (int vertex in vertices)
-                        island.SourceIdentity.Append(ref motion[vertex]);
-            }
-            return islands;
-        }
-
-        static int ComparePosition(Vector3 a, Vector3 b)
-        {
-            int order = a.x.CompareTo(b.x);
-            if (order == 0) order = a.y.CompareTo(b.y);
-            return order == 0 ? a.z.CompareTo(b.z) : order;
-        }
-
-        static Hash128 FaceSignature(Vector3 a, Vector3 b, Vector3 c)
-        {
-            // Rotate to a consistent starting corner without reversing the winding.
-            if (ComparePosition(b, a) < 0 && ComparePosition(b, c) <= 0) (a, b, c) = (b, c, a);
-            else if (ComparePosition(c, a) < 0) (a, b, c) = (c, a, b);
-            var signature = Hash128.Compute(ref a);
-            signature.Append(ref b);
-            signature.Append(ref c);
-            return signature;
-        }
-
-        static void AppendTriangle(Vector3[] vertices, int a, int b, int c, bool mirrored,
-            List<FittingSurfaceTriangle> triangles)
-        {
-            var first = vertices[a];
-            // Mirroring reverses winding. Keep the triangle facing the source exterior.
-            var second = vertices[mirrored ? c : b];
-            var third = vertices[mirrored ? b : c];
-            var normal = Vector3.Cross(second - first, third - first);
-            float normalLength = normal.magnitude;
-            if (normalLength > 0 && float.IsFinite(normalLength))
-                triangles.Add(new FittingSurfaceTriangle(first, second, third, normal / normalLength));
         }
     }
 }
