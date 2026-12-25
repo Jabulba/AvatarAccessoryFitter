@@ -106,10 +106,12 @@ namespace Jabulba.AvatarAccessoryFitter
 
         Transform FindSwingPivot() => FindSwing().pivot;
 
-        (Transform pivot, float angle, Vector3 axis) FindSwing()
+        /// <summary>What already swings the pendant, how far, and around which axes. Only a hinge has a single one.</summary>
+        (Transform pivot, float angle, Vector3[] axes) FindSwing()
         {
+            var all = new[] { Vector3.forward, Vector3.right, Vector3.up };
             var renderer = pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer;
-            if (!renderer || renderer == cord) return default;
+            if (!renderer || renderer == cord) return (null, 0, all);
             // Resolve the existing driver without requiring the SDK. A
             // static child mesh can be offset from its driven pivot.
             foreach (var component in necklace.GetComponentsInChildren<MonoBehaviour>(true))
@@ -121,24 +123,26 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (!root) root = component.transform;
                 if (!Carries(root, renderer, PieceRole.Pendant) || cord.transform.IsChildOf(root) ||
                     BonesOf(cord, PieceRole.Cord).Any(bone => bone.IsChildOf(root))) continue;
-                float angle = driver.FindProperty("maxAngleX")?.floatValue ?? 0;
+                int limit = driver.FindProperty("limitType")?.intValue ?? Cone;
+                // Without a limit, the angle is still there but means nothing.
+                float angle = limit == NoLimit ? 90 : driver.FindProperty("maxAngleX")?.floatValue ?? 0;
                 var turn = driver.FindProperty("limitRotation")?.vector3Value ?? Vector3.zero;
-                return (root, angle, Quaternion.Euler(turn) * Vector3.forward);
+                return (root, angle, limit == Hinge ? new[] { Quaternion.Euler(turn) * Vector3.forward } : all);
             }
             // Bare Gankyil FBXs with the authored Swing hierarchy use
             // the stock 12° inspection range. Never add a driver.
             for (var node = renderer.transform; node && node != necklace.transform; node = node.parent)
-                if (NecklacePiece.AuthoredSwing(node)) return (node, 12, Vector3.forward);
-            return default;
+                if (NecklacePiece.AuthoredSwing(node)) return (node, 12, all);
+            return (null, 0, all);
         }
 
-        void AppendPendantSignature(ref Hash128 signature, Transform pivot, float angle, Vector3 axis)
+        void AppendPendantSignature(ref Hash128 signature, Transform pivot, float angle, Vector3[] axes)
         {
             if (pivot)
             {
                 signature.Append(pivot.GetInstanceID());
                 signature.Append(angle);
-                signature.Append(ref axis);
+                signature.Append(axes);
                 var pose = pivot.localToWorldMatrix;
                 signature.Append(ref pose);
             }

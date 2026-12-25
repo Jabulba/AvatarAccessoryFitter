@@ -63,7 +63,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var bounds = Bounds;
             if (!bounds.Contains(center) || CordTrace.Inside(center, vertices, triangles)) return false;
-            // A narrow loop can meet the cord obliquely at the swing limits.
+            // The cord can run through a narrow loop at an angle.
             var size = bounds.size;
             var normal = size.x <= Mathf.Min(size.y, size.z) ? Vector3.right :
                 size.y <= size.z ? Vector3.up : Vector3.forward;
