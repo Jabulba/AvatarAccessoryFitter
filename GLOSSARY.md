@@ -94,7 +94,11 @@ The accessory as the creator had it just before the first fit, including any adj
 
 **Bake**
 
-Save the adjusted shape as a new **fit version** on the selected accessory while keeping its **original setup** available. The window calls this applying the fit.
+Save the adjusted shape as a new **fit version** on the selected accessory in the scene while keeping its **original setup** available. The window calls this changing the necklace for good.
+
+**Planned fit**
+
+The fitting choices of an accessory without the resulting shape. The accessory in the scene is only moved to its place. The fit is made on a copy of the avatar for every upload and in Play mode. The window calls this applying the fit.
 
 **Bake anyway**
 

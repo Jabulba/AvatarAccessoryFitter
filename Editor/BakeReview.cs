@@ -36,7 +36,9 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<string> Advisories => advisories.AsReadOnly();
 
         internal void Fail(string part, string check, string message, double measured = 0, double requested = 0) =>
-            failures.Add(new FailedFitCheck(part, check, message, measured, requested));
+            Fail(new FailedFitCheck(part, check, message, measured, requested));
+
+        internal void Fail(FailedFitCheck failure) => failures.Add(failure);
 
         internal void Advise(string message) => advisories.Add(message);
 

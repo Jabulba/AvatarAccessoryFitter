@@ -1,5 +1,13 @@
 {
   "name": "Jabulba.AvatarAccessoryFitter.Editor",
   "rootNamespace": "Jabulba.AvatarAccessoryFitter",
-  "includePlatforms": ["Editor"]
+  "references": ["Jabulba.AvatarAccessoryFitter"],
+  "includePlatforms": ["Editor"],
+  "versionDefines": [
+    {
+      "name": "com.vrchat.avatars",
+      "expression": "",
+      "define": "AAF_VRCHAT"
+    }
+  ]
 }

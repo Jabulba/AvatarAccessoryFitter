@@ -30,6 +30,14 @@ namespace Jabulba.AvatarAccessoryFitter
             if (window.Step != FitStep.Choose) window.ShowAvatar(window.fitter.AttachmentAvatar);
         }
 
+        /// <summary>Open the window with this necklace.</summary>
+        public static void Open(GameObject necklace)
+        {
+            var window = GetWindow<NecklaceFitterWindow>("Necklace Fitter");
+            window.minSize = new Vector2(330, 420);
+            window.Select(necklace);
+        }
+
         void OnEnable()
         {
             autoRepaintOnSceneChange = true;
@@ -88,7 +96,7 @@ namespace Jabulba.AvatarAccessoryFitter
             attachTo = null;
             otherBone = null;
             avatarCleared = false;
-            step = fitter.BakedVersion != null ? FitStep.Done : fitter.HasFittingSurface ? FitStep.Adjust : FitStep.Choose;
+            step = fitter.CurrentFit != null ? FitStep.Done : fitter.HasFittingSurface ? FitStep.Adjust : FitStep.Choose;
             breathNote = null;
             Refresh();
         }

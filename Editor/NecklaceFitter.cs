@@ -72,6 +72,8 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             necklace = root;
             DiscoverPieces();
+            // The plan holds every choice, so go on from there.
+            if (Planned is PlannedFit plan && cord) LoadChoices(plan.choices, SharedMesh(cord));
         }
 
         void SuggestMarks()

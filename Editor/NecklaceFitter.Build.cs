@@ -1,0 +1,139 @@
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+#if AAF_VRCHAT
+using VRC.SDKBase.Editor.BuildPipeline;
+#endif
+
+namespace Jabulba.AvatarAccessoryFitter
+{
+    // Makes the fits on the copy of the avatar that is uploaded or played.
+    public sealed partial class NecklaceFitter
+    {
+        /// <summary>VRChat can only upload meshes that are files. These are deleted afterwards.</summary>
+        internal const string Temporary = NecklaceHistory.Output + "/Temporary";
+
+        /// <summary>
+        /// Fit every necklace on this copy of an avatar that waits for it. Returns false when the upload has to stop.
+        /// <paramref name="goOn"/> gets a title and a problem, and decides whether to go on with a fit that is not as good as when it was applied.
+        /// </summary>
+        public static bool FitForUpload(GameObject avatar, Func<string, string, bool> goOn = null)
+        {
+            var waiting = avatar.GetComponentsInChildren<FittedNecklace>(true);
+            for (int i = 0; i < waiting.Length; i++)
+            {
+                string name = waiting[i].name;
+                try
+                {
+                    if (LeftOut(waiting[i].transform)) continue;
+                    EditorUtility.DisplayProgressBar("Necklace Fitter", $"Fitting “{name}” to the avatar…", (i + .5f) / waiting.Length);
+                    var (stop, warning) = Fit(waiting[i]);
+                    EditorUtility.ClearProgressBar();
+                    if (stop != null)
+                    {
+                        string message = $"“{name}” could not be fitted. {stop}\n\nOpen Tools > Avatar Accessory Fitter > Necklace to fix it.";
+                        if (Application.isPlaying)
+                        {
+                            Debug.LogError(message);
+                            continue;
+                        }
+                        goOn ??= Ask;
+                        goOn("The necklace could not be fitted", message);
+                        return false;
+                    }
+                    if (warning == null) continue;
+                    if (Application.isPlaying) Debug.LogWarning($"“{name}” does not fit as well as when you applied it. {warning}");
+                    else if (!(goOn ?? Ask)("Upload with this necklace?", $"“{name}” does not fit as well as when you applied it.\n\n{warning}")) return false;
+                }
+                finally
+                {
+                    EditorUtility.ClearProgressBar();
+                    if (waiting[i]) DestroyImmediate(waiting[i]);
+                }
+            }
+            return true;
+
+            static bool Ask(string title, string message)
+            {
+                // Nobody can answer there.
+                if (Application.isBatchMode) Debug.LogError(title + "\n" + message);
+                else if (title.EndsWith("?")) return EditorUtility.DisplayDialog(title, message, "Upload Anyway", "Stop");
+                else EditorUtility.DisplayDialog(title, message, "OK");
+                return false;
+            }
+
+            // VRChat removes these objects later.
+            static bool LeftOut(Transform node)
+            {
+                for (; node; node = node.parent) if (node.CompareTag("EditorOnly")) return true;
+                return false;
+            }
+        }
+
+        static (string stop, string warning) Fit(FittedNecklace waiting)
+        {
+            if (waiting.plan is not PlannedFit plan) return ("Its saved fit cannot be read.", null);
+            using var building = NecklaceHistory.BuildScope.Begin();
+            var fitter = CreateInstance<NecklaceFitter>();
+            fitter.hideFlags = HideFlags.HideAndDontSave;
+            try
+            {
+                fitter.SelectNecklace(waiting.gameObject);
+                var review = fitter.ReviewBake();
+                if (review.HardStop != null) return (review.HardStop, null);
+                var accepted = new BakeReview();
+                foreach (var failure in plan.choices.FailedChecks) accepted.Fail(failure);
+                string warning = accepted.Includes(review) ? null : review.Problem;
+                if (fitter.Bake(review.Failures.Count > 0 ? _ => true : null) == null) return (fitter.LastBakeError, null);
+                return (null, fitter.SwingError == null ? warning : $"{warning}\n{fitter.SwingError}".Trim());
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                return (error.Message, null);
+            }
+            finally
+            {
+                Undo.ClearUndo(fitter);
+                DestroyImmediate(fitter);
+            }
+        }
+
+        internal static void DeleteTemporaryFiles()
+        {
+            if (!AssetDatabase.IsValidFolder(Temporary)) return;
+            AssetDatabase.DeleteAsset(Temporary);
+            // The folder is only useful while it holds something else.
+            if (!Directory.EnumerateFileSystemEntries(NecklaceHistory.Output).Any()) AssetDatabase.DeleteAsset(NecklaceHistory.Output);
+        }
+
+        [InitializeOnLoadMethod]
+        static void CleanUpAfterPlaying() => EditorApplication.playModeStateChanged += change =>
+        {
+            if (change == PlayModeStateChange.EnteredEditMode) DeleteTemporaryFiles();
+        };
+
+#if AAF_VRCHAT
+        /// <summary>VRChat calls this for an upload, and VRCFury and NDMF call it when Play mode starts.</summary>
+        sealed class UploadHook : IVRCSDKPreprocessAvatarCallback, IVRCSDKPostprocessAvatarCallback
+        {
+            // Before NDMF at -11000 and VRCFury at -10000, which move the necklace into the avatar, and before every optimizer.
+            public int callbackOrder => -12000;
+
+            public bool OnPreprocessAvatar(GameObject avatar)
+            {
+                // Playing can start with several avatars.
+                if (!Application.isPlaying) DeleteTemporaryFiles();
+                return FitForUpload(avatar);
+            }
+
+            public void OnPostprocessAvatar()
+            {
+                if (!Application.isPlaying) DeleteTemporaryFiles();
+            }
+        }
+#endif
+    }
+}

@@ -13,6 +13,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             get
             {
+                if (Building) return cord ? Histories.GetValueOrDefault(cord) : null;
                 var selected = For(cord);
                 if (selected || Histories.Count != 1) return selected;
                 // Discovery can suggest a larger, previously ignored strand or
@@ -33,6 +34,7 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>The necklace in the scene already has this shape and place.</summary>
         internal bool Wears(CordFitPreview fit)
         {
+            if (BakedVersion == null && Planned != null) return Plans(fit);
             // Fitting again after a bake can settle slightly differently. Allow a hundredth of the size of the loop.
             float limit = Vector3.Distance(fit.Front, fit.Path[fit.LandmarkSection(CordLandmark.Back)]) * .01f;
             var worn = PosedVertices(cord);
@@ -94,9 +96,9 @@ namespace Jabulba.AvatarAccessoryFitter
         BakeReview ReviewBake(out CordFitPreview preview) => ReviewBake(preview = PathConfirmed ? PreviewEditedFit() : null);
 
         /// <summary>Review the current fit, without working it out again.</summary>
-        internal BakeReview ReviewBake(CordFitPreview preview)
+        internal BakeReview ReviewBake(CordFitPreview preview, bool onUpload = false)
         {
-            var issue = ValidateBake(preview);
+            var issue = ValidateBake(preview, onUpload || Building);
             if (issue != null)
             {
                 reviewedFit = null;
@@ -132,12 +134,14 @@ namespace Jabulba.AvatarAccessoryFitter
         // Unity would turn null into an empty message when scripts reload.
         [field: System.NonSerialized] public string LastBakeError { get; private set; }
 
-        string ValidateBake(CordFitPreview preview)
+        string ValidateBake(CordFitPreview preview, bool onUpload)
         {
             if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before applying the fit.";
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before applying the fit.";
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
+            // The original stays in the scene, and nothing is written to the history.
+            if (onUpload) return null;
             if (!AssetDatabase.Contains(SourceMesh(cord)))
                 return "Save the original cord mesh as an asset before applying the fit.";
             if (!HasSceneId(necklace) || !HasSceneId(cord) || pieces.Select(p => p.Renderer).Distinct().Any(renderer => !HasSceneId(renderer)) ||
@@ -171,6 +175,12 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal FitVersion Bake(Func<BakeReview, bool> confirm)
         {
+            if (PlanHolder && !Building)
+            {
+                FitVersion result = null;
+                WithoutPlan("Apply necklace fit", () => (result = Bake(confirm)) != null);
+                return result;
+            }
             var review = ReviewBake(out var preview);
             LastBakeError = review.Problem;
             if (review.HardStop != null) return null;
@@ -333,7 +343,8 @@ namespace Jabulba.AvatarAccessoryFitter
         FitVersion SaveVersion(Mesh mesh, CordFitPreview preview, BakeReview review, BreathFit breath, PlacedCord placed)
         {
             if (!AssetDatabase.IsValidFolder(Output)) AssetDatabase.CreateFolder("Assets", "AvatarAccessoryFitter");
-            if (!AssetDatabase.IsValidFolder(Output + "/Editor")) AssetDatabase.CreateFolder(Output, "Editor");
+            string folder = Building ? Temporary : Output, inner = Building ? Temporary : Output + "/Editor";
+            if (!AssetDatabase.IsValidFolder(inner)) AssetDatabase.CreateFolder(Output, System.IO.Path.GetFileName(inner));
             var owner = MeshOwner;
             var existing = For(cord);
             int sliders = SourceMesh(cord).blendShapeCount;
@@ -342,7 +353,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var before = CaptureSetup(owner, preview);
             var original = existing ? existing.original : before;
             var prior = existing ? existing.versions.Select(v => v.Setup).ToArray() : null;
-            string assetPath = AssetDatabase.GenerateUniqueAssetPath(Output + "/Cord.asset");
+            string assetPath = AssetDatabase.GenerateUniqueAssetPath(folder + "/Cord.asset");
             AssetDatabase.CreateAsset(mesh, assetPath);
             if (!AssetDatabase.Contains(mesh)) throw new InvalidOperationException("Check the generated mesh folder is writable.");
 
@@ -356,7 +367,7 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 TakeOffBreath("Apply necklace fit");
-                Undo.RecordObject(owner, "Apply necklace fit");
+                SceneEdit.Record(owner, "Apply necklace fit");
                 PlaceParts(preview);
                 Rebind(mesh, placed);
                 AssetDatabase.SaveAssetIfDirty(mesh);
@@ -403,7 +414,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     record.rootId = Id(necklace);
                     record.original = original;
                     record.RememberRoutes(cord.transform);
-                    AssetDatabase.CreateAsset(record, PathFor(record.rendererId));
+                    if (!Building) AssetDatabase.CreateAsset(record, PathFor(record.rendererId));
                 }
                 else
                 {
@@ -414,7 +425,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     EditorUtility.SetDirty(record);
                     AssetDatabase.SaveAssetIfDirty(record);
                 }
-                if (!AssetDatabase.Contains(record) || EditorUtility.IsDirty(record))
+                if (!Building && !AssetDatabase.Contains(record) || !Building && EditorUtility.IsDirty(record))
                     throw new InvalidOperationException("Check the version history folder is writable.");
                 Histories[cord] = record;
                 SwingError = null;
@@ -487,9 +498,29 @@ namespace Jabulba.AvatarAccessoryFitter
             return Finish(result);
         }
 
+        /// <summary>Apply the fit the way this project can: on every upload, or right away without the VRChat SDK.
+        /// <paramref name="confirm"/> decides about a fit with problems.</summary>
+        public bool Apply(Func<BakeReview, bool> confirm = null)
+        {
+            if (!NecklaceFitter.CanFitOnUpload) return (confirm == null ? Bake() : BakeAnyway(confirm)) != null;
+            if (AwaitingDecision) return false;
+            StopBreath();
+            bool done = fitter.FitOnUpload(confirm);
+            if (!done && fitter.HistoryConflicts.Count > 0 && EditorUtility.DisplayDialog("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
+                done = fitter.FitOnUpload(confirm, true);
+            Finish(done);
+            return done;
+        }
+
         FitVersion Finish(FitVersion result)
         {
-            if (result != null)
+            Finish(result != null);
+            return result;
+        }
+
+        void Finish(bool done)
+        {
+            if (done)
             {
                 expectBaked = true;
                 showOriginal = false;
@@ -498,7 +529,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 swingDraft = fitter.Swing;
             }
             Refresh();
-            return result;
         }
     }
 }

@@ -22,15 +22,26 @@ The cord changes length to suit thin and thick necks. Its thickness and the pend
 
 ![The Necklace Fitter window next to a fitted necklace](Documentation~/images/window.png)
 
-Drag the necklace and the avatar into the scene, select both and open **Tools → Avatar Accessory Fitter → Necklace**. The window leads you through five steps. Finished steps fold away, and you can click any of them to go back.
+Drag the necklace and the avatar into the scene, select both and open **Tools → Avatar Accessory Fitter → Necklace**. The window leads you through four steps. Finished steps fold away, and you can click any of them to go back.
 
 1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. The Scene view shows the necklace on your avatar. Then press **Fit It**. It doesn’t matter where the necklace was standing.
-2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Looks Good** when you like it.
-3. **Apply** the fit. The necklace in your scene moves to your avatar and takes the new shape.
-4. **Swing** is optional. It lets the pendant and the front of the cord move with a PhysBone. The step appears when the VRChat Avatars SDK is in your project.
-5. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
+2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Apply the Fit** when you like it. The necklace in your scene then moves to its place on your avatar and keeps its old shape there. It [gets the new shape](#see-the-finished-necklace) when you upload or press Play.
+3. **Swing** is optional. It lets the pendant and the front of the cord move with a PhysBone. The step appears when the VRChat Avatars SDK is in your project.
+4. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
 
 The window says **Your necklace is ready** when nothing is left to do. Save the scene and upload as usual.
+
+### See the finished necklace
+
+The tool works like VRCFury and Modular Avatar: it leaves the necklace in your scene alone and makes the fit, the breathing and the swing on the copy of your avatar that is uploaded. You see the finished necklace
+
+- in the Scene view while the Necklace Fitter window is open,
+- in Play mode, if [VRCFury](https://vrcfury.com) or Modular Avatar is in your project,
+- in VRChat.
+
+The fit is made anew each time, so it also fits when you changed the body since. This makes uploading and starting Play mode a few seconds longer. If the new fit has a problem that you have not seen yet, the upload asks you first.
+
+Everyone who uploads the avatar needs this tool in their project. If you want to share the avatar without it, see [Change the necklace for good](Documentation~/advanced.md#change-the-necklace-for-good).
 
 ### Adjust the fit
 
@@ -105,7 +116,9 @@ If [VRCFury](https://vrcfury.com) is in your project, the necklace gets an Armat
 
 Open the window again. It comes back with your last necklace. After restarting Unity, select the necklace first. **Change the Fit** continues from your saved settings. **Restore Original** brings back the necklace as it was before the first fit.
 
-Fits are saved in `Assets/AvatarAccessoryFitter`. Keep that folder in your project.
+The fit is saved on the necklace in your scene, in a component named **Fitted Necklace**. A copy of the necklace or the avatar keeps it.
+
+Necklaces that were fitted with an earlier beta stay as they are and upload as before. Choose **Change the Fit**, change something and apply it to let the scene keep the original from then on.
 
 ## PC and mobile versions
 
@@ -115,14 +128,16 @@ Fit each version of the necklace on its own avatar. Each one keeps its own setti
 
 | You see | Try this |
 | --- | --- |
-| **“The cord goes … mm into the body”** or **“… is … mm from the body”** | Press **Show** to look at the spot, then **Lift Left Shoulder**, **Lift Right Shoulder** or **Reset Adjustments** if offered. **Apply Anyway** in the next step keeps the fit as it is. |
+| **“The cord goes … mm into the body”** or **“… is … mm from the body”** | Press **Show** to look at the spot, then **Lift Left Shoulder**, **Lift Right Shoulder** or **Reset Adjustments** if offered. **Apply Anyway** keeps the fit as it is. |
 | **“The necklace goes through …”** | Press **Lay It Over** to put it on top of that clothing, or **Leave It**. |
 | **“The cord bends sharply”** | This is only a hint. Press **Show** and check that you like how it looks. |
 | **“This necklace needs a hand”** | The tool could not tell the cord, clasp and pendant apart, or lost the cord’s path. Choose each piece’s role, or see [Trace the cord yourself](Documentation~/advanced.md#trace-the-cord-yourself). |
 | **“This animation does not change the shape of the body under the necklace”** | The animation moves bones or another mesh. Choose another animation, or **Don’t breathe**. |
 | **“add a VRCFury Blendshape Link”** | The link is missing, or this version of VRCFury could not be set up automatically. Add the component to the necklace and fill it in as the message says. |
 | **“One step left”** | The necklace is not attached to your avatar yet. Choose **Chest** or **Neck** and press the green button. |
-| **“Save the Scene and Apply”** | The scene has not been saved yet. This button does both. |
+| **“Upload with this necklace?”** | Something changed since you applied the fit, and now it has the problem that the message names. Press **Stop** and open the window to look at it, or **Upload Anyway**. |
+| **“The necklace could not be fitted”** | The upload stopped. The message says what is missing, such as the mesh that the necklace rests on. Open the window and choose the avatar again. |
+| The necklace has its old shape in Play mode | Check in the **Tools** menu that VRCFury runs in Play mode, and that the necklace is inside the avatar. |
 
 Most necklaces never need the **Advanced options**. The [advanced guide](Documentation~/advanced.md) explains what is in it.
 

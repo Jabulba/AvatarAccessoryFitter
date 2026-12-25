@@ -45,6 +45,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void BeginShoulderDrag(CordLandmark shoulder)
         {
+            step = FitStep.Adjust;
             shoulderDragStartMm = fitter.ShoulderLiftMm(shoulder);
             draggingShoulder = shoulder;
             shoulderDragUndoRecorded = false;

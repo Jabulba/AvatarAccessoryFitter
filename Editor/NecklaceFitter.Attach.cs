@@ -10,9 +10,12 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         static readonly HumanBodyBones[] NecklaceBones = { HumanBodyBones.UpperChest, HumanBodyBones.Chest, HumanBodyBones.Spine, HumanBodyBones.Neck };
 
+        IEnumerable<GameObject> FittedOn => (CurrentFit?.surfaces ?? Array.Empty<SavedSurface>())
+            .Select(saved => string.IsNullOrEmpty(saved.id) ? saved.source : NecklaceHistory.Resolve<GameObject>(saved.id));
+
         // A finished necklace may be reopened without choosing the avatar again.
         AvatarNeck? Wearer => AvatarNeck.Find(new[] { necklace, Avatar }
-            .Concat((BakedVersion?.surfaces ?? Array.Empty<SavedSurface>()).Select(saved => NecklaceHistory.Resolve<GameObject>(saved.id)))
+            .Concat(FittedOn)
             .Where(item => item));
 
         /// <summary>The avatar that would wear the necklace.</summary>
@@ -24,7 +27,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (Wearer is AvatarNeck wearer) return wearer.Avatar.gameObject;
                 if (avatar) return avatar;
                 // A finished necklace on an avatar without a humanoid rig.
-                return (BakedVersion?.surfaces ?? Array.Empty<SavedSurface>()).Select(saved => NecklaceHistory.Resolve<GameObject>(saved.id))
+                return FittedOn
                     .Where(source => source).Select(source => source.transform).Prepend(necklace.transform.parent)
                     .Select(AvatarAround).FirstOrDefault(root => root);
             }
@@ -44,7 +47,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         /// <summary>The cord lies around the neck like a collar instead of hanging down on the chest.</summary>
         public bool SitsHigh => cord && Wearer is AvatarNeck wearer &&
-            WorldVertices(cord).Min(vertex => vertex.y) > wearer.Neck.y - wearer.Shoulders * .2f;
+            (BakedVersion == null && PathConfirmed && PreviewEditedFit() is { } fit ? fit.Vertices : WorldVertices(cord)).Min(vertex => vertex.y) > wearer.Neck.y - wearer.Shoulders * .2f;
 
         /// <summary>What makes the necklace follow the avatar, or null when nothing does.</summary>
         public string Attachment => FindAttachment()?.how;
@@ -117,11 +120,17 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>The user attaches this necklace some other way and needs no reminder. Saved with its fits.</summary>
-        public bool AttachesByHand => SelectedHistory is NecklaceHistory saved && saved && saved.attachesByHand;
+        public bool AttachesByHand => Planned is PlannedFit plan ? plan.attachesByHand : SelectedHistory is NecklaceHistory saved && saved && saved.attachesByHand;
 
         public void SetAttachesByHand(bool byHand)
         {
-            if (AttachesByHand == byHand || SelectedHistory is not NecklaceHistory saved || !saved) return;
+            if (AttachesByHand == byHand) return;
+            if (Planned is PlannedFit plan)
+            {
+                Remember(plan.With(next => next.attachesByHand = byHand));
+                return;
+            }
+            if (SelectedHistory is not NecklaceHistory saved || !saved) return;
             saved.attachesByHand = byHand;
             EditorUtility.SetDirty(saved);
             AssetDatabase.SaveAssetIfDirty(saved);

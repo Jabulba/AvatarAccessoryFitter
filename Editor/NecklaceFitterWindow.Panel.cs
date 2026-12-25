@@ -45,7 +45,8 @@ namespace Jabulba.AvatarAccessoryFitter
         // The body or the necklace can have changed since the bake, so compare with what the necklace wears too.
         // Moving the necklace to another parent rounds its place, and fitting again from there can end up to half a millimeter away.
         // As long as the user decided nothing new and the necklace and the body stayed as they were, that is still the baked fit.
-        bool ShowsBakedResult => wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion is FitVersion worn &&
+        // A fit that waits for the upload is made from the choices alone.
+        bool ShowsBakedResult => wearsFit && displayedFit != null && fitter.FitsOnUpload || wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion is FitVersion worn &&
             worn.Mesh == bakedMesh && fitter.WearsBreathing && (nothingNew || SameShape(displayedFit, bakedFit));
         bool wearsFit;
 
@@ -212,7 +213,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 expectBaked = false;
             }
             nothingNew = displayedFit != null && bakedFit != null && fitter.Choices == bakedChoices && SamePlace() && SameBody();
-            wearsFit = displayedFit != null && fitter.BakedVersion != null && fitter.Wears(displayedFit);
+            wearsFit = displayedFit != null && fitter.CurrentFit != null && fitter.Wears(displayedFit);
             if (displayedFit == null)
             {
                 status = null;
@@ -221,7 +222,7 @@ namespace Jabulba.AvatarAccessoryFitter
             else if (!Dragging)
             {
                 inTheWay = fitter.ClothingInTheWay(displayedFit, NearNeck);
-                status = fitter.ReviewBake(displayedFit);
+                status = fitter.ReviewBake(displayedFit, NecklaceFitter.CanFitOnUpload);
                 offered = status.FailedChecks.Count > 0 ? FixFor(status.FailedChecks[0]) : default;
                 needsSceneSave = status.HardStop != null && fitter.NeedsSceneSave;
                 // This also finds fur right under the necklace, so the slider stays once the necklace lies on top.
@@ -259,7 +260,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 return;
             }
             var fit = fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(displayedSurface));
-            if (fit == null || fitter.BakedVersion != null && fitter.Wears(fit)) return;
+            if (fit == null || fitter.CurrentFit != null && fitter.Wears(fit)) return;
             triedOn = fit;
             if (waited && !InView(fit.Front)) ShowAvatar(fitter.Avatar);
         }
@@ -375,6 +376,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 DrawChoosingFur();
                 return;
             }
+            EditorGUI.BeginChangeCheck();
             Question("Does it look right?");
             Whisper("Drag the dots on the necklace, or use the controls here.");
             Gap();
@@ -448,13 +450,15 @@ namespace Jabulba.AvatarAccessoryFitter
                         Refresh();
                     }
                 GUILayout.FlexibleSpace();
-                if (Link(showOriginal ? "Show the new fit" : fitter.BakedVersion != null ? "Show the applied fit" : "Show the original"))
+                if (Link(showOriginal ? "Show the new fit" : fitter.CurrentFit != null ? "Show the applied fit" : "Show the original"))
                 {
                     showOriginal = !showOriginal;
                     Refresh();
                 }
             }
-            if (GoButton("Looks Good", !Dragging)) AcceptFit();
+            // Going back to the applied values does not close the step under the user’s hands.
+            if (EditorGUI.EndChangeCheck()) step = FitStep.Adjust;
+            DrawApply();
         }
 
         void FrontRow(FrontHandle handle, string label, string tip, float sign)

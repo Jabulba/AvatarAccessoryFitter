@@ -62,7 +62,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             internal SurfaceChoice(SavedSurface saved)
             {
-                source = NecklaceHistory.Resolve<GameObject>(saved.id);
+                source = string.IsNullOrEmpty(saved.id) ? saved.source : NecklaceHistory.Resolve<GameObject>(saved.id);
                 label = saved.label;
                 includeByDefault = saved.includeByDefault;
                 sink = saved.sink;

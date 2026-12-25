@@ -235,6 +235,8 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeField] internal PieceRole role;
         [SerializeField] internal string rendererId;
+        // A fit that is made during the upload is stored in the scene and needs no id.
+        [SerializeField] internal Renderer renderer;
         [SerializeField] internal int firstIndex;
 
         internal PieceAssignment(NecklacePiece piece)
@@ -243,6 +245,13 @@ namespace Jabulba.AvatarAccessoryFitter
             rendererId = NecklaceHistory.Id(piece.Renderer);
             firstIndex = piece.SourceIndices[0];
         }
+
+        internal static PieceAssignment InScene(NecklacePiece piece) => new() { role = piece.Role, renderer = piece.Renderer, firstIndex = piece.SourceIndices[0] };
+
+        PieceAssignment() { }
+
+        internal bool Is(NecklacePiece piece) => firstIndex == piece.SourceIndices[0] &&
+            (string.IsNullOrEmpty(rendererId) ? renderer == piece.Renderer : NecklaceHistory.Same(rendererId, NecklaceHistory.Id(piece.Renderer)));
     }
 
     [Serializable]
@@ -274,7 +283,9 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal SavedSwing swing;
         [SerializeField] internal bool breathingChosen;
 
-        public Mesh Mesh => setup.Mesh;
+        internal FitVersion Copy() => (FitVersion)MemberwiseClone();
+
+        public Mesh Mesh => setup?.Mesh;
         /// <summary>The animation this fit moves with, or null when it stays still.</summary>
         public AnimationClip Breathing => breath?.clip;
         public string MeshGuid => meshGuid;
@@ -359,7 +370,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal static string ParentId(Transform node) => node.parent ? Id(node.parent) : string.Empty;
 
-        internal static string Id(Object item) => GlobalObjectId.GetGlobalObjectIdSlow(item).ToString();
+        internal static string Id(Object item) => Building ? Live + item.GetInstanceID() : GlobalObjectId.GetGlobalObjectIdSlow(item).ToString();
 
         internal static string PathFor(string rendererId) => $"{Output}/Editor/{rendererId}.asset";
     }
@@ -370,6 +381,8 @@ namespace Jabulba.AvatarAccessoryFitter
         internal sealed class SavedSurface
         {
             [SerializeField] internal string id, label;
+            // Only for a fit that is made during the upload, which has no id here.
+            [SerializeField] internal GameObject source;
             [SerializeField] internal bool includeByDefault;
             [SerializeField] internal float sink;
             [SerializeField] internal SurfacePieceChoice[] overrides;
@@ -398,7 +411,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return result;
         }
 
-        FitVersion CaptureChoices() => new()
+        FitVersion CaptureChoices(bool inScene = false) => new()
         {
             requestedClearanceMm = requestedClearanceMm,
             overrideClaspClearance = overrideClaspClearance,
@@ -422,10 +435,11 @@ namespace Jabulba.AvatarAccessoryFitter
             landmarks = landmarks.ToArray(),
             guides = guides.ToArray(),
             anchors = landmarks.Concat(guides).Select(mark => new CordTrace.MarkAnchor(mark, geometry)).ToArray(),
-            pieces = pieces.Select(p => new PieceAssignment(p)).ToArray(),
+            pieces = pieces.Select(p => inScene ? PieceAssignment.InScene(p) : new PieceAssignment(p)).ToArray(),
             surfaces = surfaceChoices.Select(choice => new SavedSurface
             {
-                id = NecklaceHistory.Id(choice.Source),
+                id = inScene ? null : NecklaceHistory.Id(choice.Source),
+                source = inScene ? choice.Source : null,
                 label = choice.Source.name,
                 includeByDefault = choice.includeByDefault,
                 sink = choice.sink,

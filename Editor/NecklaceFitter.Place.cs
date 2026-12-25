@@ -104,15 +104,18 @@ namespace Jabulba.AvatarAccessoryFitter
 
         IEnumerable<(Vector3 position, Quaternion rotation)> KnownPlaces()
         {
-            if (!Histories.TryGetValue(cord, out var saved) || !saved || saved.versions.Count == 0) yield break;
             var root = necklace.transform;
-            yield return (root.position, root.rotation);
+            bool fitted = Histories.TryGetValue(cord, out var saved) && saved && saved.versions.Count > 0;
+            if (CurrentFit != null) yield return (root.position, root.rotation);
+            if (!fitted) yield break;
             string parent = NecklaceHistory.ParentId(root);
             foreach (var setup in saved.versions.Select(version => version.Setup).Reverse())
                 if (setup.RootParentId != null && NecklaceHistory.Same(setup.RootParentId, parent))
                     yield return root.parent
                         ? (root.parent.TransformPoint(setup.RootPosition), root.parent.rotation * setup.RootRotation)
                         : (setup.RootPosition, setup.RootRotation);
+            // The original is back, and it hangs from something else now.
+            yield return (root.position, root.rotation);
         }
 
         static void MoveRoot(Transform root, Vector3 position, Quaternion rotation)
@@ -167,7 +170,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     place(copy(node));
                     return;
                 }
-                Undo.RecordObject(node, "Apply necklace fit");
+                SceneEdit.Record(node, "Apply necklace fit");
                 place(node);
                 KeepOverride(node);
             }

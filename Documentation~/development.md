@@ -1,6 +1,6 @@
 # Development notes
 
-The package is Editor-only and targets Unity 6000.0. All code is in `Editor`, and the tests in `Tests/Editor` use only the public API.
+The package targets Unity 6000.0. The code is in `Editor`. `Runtime` only holds the component that remembers a fit in the scene, and VRChat removes that from the upload. The tests in `Tests/Editor` use only the public API.
 
 ## How a fit is made
 
@@ -12,9 +12,22 @@ The package is Editor-only and targets Unity 6000.0. All code is in `Editor`, an
 
 `NecklaceFitter.Bones.cs` moves the bones inside the necklace along with the part they belong to. The fitted mesh gets new bind poses for that, so the original mesh is always posed with those of the mesh in use, see `CordSkin.Binds`.
 
-`NecklaceFitter.OwnSwing.cs` checks the PhysBones that the necklace came with. `NecklaceFitter.Swing.cs` adds movement to a fit that was applied. `PlanSwing` uses `NecklaceFitter.SwingSpace.cs` to find the cones in which the cord and the pendant stay off the body. `SwingMeasure` keeps what does not depend on the sliders, so that they move smoothly. `SwingMesh` makes a copy of the mesh that hangs from the added bones. The result is saved with the fit version, so switching between fits brings it back. The package does not reference the VRChat SDK: the PhysBone type is found by name and filled in through `SerializedObject`.
+`NecklaceFitter.OwnSwing.cs` checks the PhysBones that the necklace came with. `NecklaceFitter.Swing.cs` adds movement to a fit. `PlanSwing` uses `NecklaceFitter.SwingSpace.cs` to find the cones in which the cord and the pendant stay off the body. `SwingMeasure` keeps what does not depend on the sliders, so that they move smoothly. `SwingMesh` makes a copy of the mesh that hangs from the added bones. The result is saved with the fit version, so switching between fits brings it back. The package also works without the VRChat SDK: the PhysBone type is found by name and filled in through `SerializedObject`, and the code between `#if AAF_VRCHAT` is only compiled when the SDK is there.
 
 Applying a fit first moves the whole necklace, in `NecklaceFitter.Place`. The cord’s mesh, the pendant and the clasp only make up for what is left.
+
+## How a fit gets into the upload
+
+Applying a fit adds a `FittedNecklace` component with a `PlannedFit`: the user’s choices, with direct references, so that Unity points them at the right objects when it copies the avatar (`NecklaceFitter.Plan.cs`). In the scene only the necklace’s own object moves.
+
+`NecklaceFitter.Build.cs` runs at -12000 in VRChat’s list of upload steps. NDMF (-11000) and VRCFury (-10000), which move the necklace into the avatar, and the optimizers come later. VRCFury and NDMF run the same list when Play mode starts. For every planned fit a new `NecklaceFitter` reads the choices and calls `Bake` on the copy. Two things are different there:
+
+- The objects of a copy have no permanent ids. While `NecklaceHistory.Building` is on, ids name the live objects instead, and nothing is written to the history or to Undo (`SceneEdit`).
+- The meshes go to `Assets/AvatarAccessoryFitter/Temporary`, because VRChat can only upload files. The folder is deleted afterwards.
+
+“Change the necklace for good” calls `Bake` on the necklace in the scene. So does **Apply** in a project without the VRChat SDK.
+
+## Fits without a rig
 
 Without a humanoid rig, `CordDrape` fits the marked path to the surface instead. It starts from where the necklace is, so applying such a fit does not move the necklace object.
 

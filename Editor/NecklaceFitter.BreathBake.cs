@@ -116,7 +116,8 @@ namespace Jabulba.AvatarAccessoryFitter
         internal bool WearsBreathing => BakedVersion is FitVersion worn && (worn.breath?.clip ? worn.breath.clip : null) == Breathing;
 
         /// <summary>The animation the necklace in the scene was baked with, or null when it stays still.</summary>
-        public AnimationClip BreathesWith => BakedVersion?.breath is { links: { Length: > 0 } } worn ? worn.clip : null;
+        public AnimationClip BreathesWith => BakedVersion == null && Planned?.choices.Breathing is AnimationClip planned && planned && BreathingProblem == null && HasVRCFuryLink
+            ? planned : BakedVersion?.breath is { links: { Length: > 0 } } worn ? worn.clip : null;
 
         /// <summary>A skinned copy that this tool added so that a part can breathe or swing.</summary>
         internal static bool IsBreathCopy(Renderer renderer)
@@ -272,8 +273,8 @@ namespace Jabulba.AvatarAccessoryFitter
             copy.sharedMesh = mesh;
             copy.enabled = true;
             copy.localBounds = Grown(copy.localBounds, copy.rootBone ? copy.rootBone : copy.transform, travelMm);
-            Undo.RegisterCreatedObjectUndo(node, "Apply necklace fit");
-            Undo.RecordObject(part, "Apply necklace fit");
+            SceneEdit.Created(node, "Apply necklace fit");
+            SceneEdit.Record(part, "Apply necklace fit");
             part.enabled = false;
             KeepOverride(part);
             return copy;
@@ -296,9 +297,9 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var copy in necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(IsBreathCopy).ToArray())
             {
                 var part = copy.transform.parent.GetComponent<Renderer>();
-                Undo.DestroyObjectImmediate(copy.gameObject);
+                SceneEdit.Destroy(copy.gameObject);
                 if (!part || part.enabled) continue;
-                Undo.RecordObject(part, action);
+                SceneEdit.Record(part, action);
                 part.enabled = true;
                 KeepOverride(part);
                 using var data = new SerializedObject(part);
@@ -353,7 +354,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     DestroyImmediate(component);
                     return;
                 }
-                Undo.RegisterCreatedObjectUndo(component, "Apply necklace fit");
+                SceneEdit.Created(component, "Apply necklace fit");
                 EditorUtility.SetDirty(component);
             }
         }
@@ -385,7 +386,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // Leave links alone that connect anything else, because the user made those.
             foreach (var (component, all, skins, shapes) in BlendShapeLinks(necklace).ToArray())
                 if (!all && shapes.Length > 0 && shapes.All(names.Contains) && skins.All(skin => !skin || skin == cord || IsBreathCopy(skin)))
-                    Undo.DestroyObjectImmediate(component);
+                    SceneEdit.Destroy(component);
         }
 
         /// <summary>What is left to do before the baked necklace breathes with the avatar, or null when nothing is.</summary>

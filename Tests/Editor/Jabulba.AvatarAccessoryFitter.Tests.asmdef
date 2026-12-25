@@ -1,7 +1,7 @@
 {
   "name": "Jabulba.AvatarAccessoryFitter.Tests",
   "rootNamespace": "Jabulba.AvatarAccessoryFitter.Tests",
-  "references": ["Jabulba.AvatarAccessoryFitter.Editor"],
+  "references": ["Jabulba.AvatarAccessoryFitter", "Jabulba.AvatarAccessoryFitter.Editor"],
   "includePlatforms": ["Editor"],
   "versionDefines": [
     {

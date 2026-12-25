@@ -83,7 +83,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal SavedSwing WornSwing => BakedVersion?.swing is { settings: { on: true } } worn && SwingDriver(worn) ? worn : null;
 
         /// <summary>The necklace in the scene has movement that this tool added.</summary>
-        public bool Swings => WornSwing != null;
+        public bool Swings => WornSwing != null || BakedVersion == null && Planned?.choices.swing is { settings: { on: true } };
 
         [field: NonSerialized] public string SwingError { get; private set; }
 
@@ -93,7 +93,7 @@ namespace Jabulba.AvatarAccessoryFitter
             get
             {
                 if (!HasPhysBones) return "Movement needs the VRChat Avatars SDK.";
-                if (BakedVersion == null) return "Apply the fit first.";
+                if (CurrentFit == null) return "Apply the fit first.";
                 if (FollowsOtherBones) return "The cord follows bones of the avatar, so it already moves with them.";
                 return null;
             }
@@ -126,7 +126,9 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool ApplySwing(SwingSettings settings)
         {
             SwingError = settings.on ? SwingProblem : null;
-            if (SwingError != null || BakedVersion is not FitVersion version) return false;
+            if (SwingError != null) return false;
+            if (BakedVersion == null && Planned != null) return RememberSwing(settings);
+            if (BakedVersion is not FitVersion version) return false;
             CordFitPreview fit = null;
             SwingAdvice advice = null;
             if (settings.on)
@@ -173,6 +175,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (SelectedHistory is not NecklaceHistory saved || !saved) return;
             // A copy of the necklace has to find its own bones.
             saved.RememberRoutes(cord.transform);
+            if (!AssetDatabase.Contains(saved)) return;
             EditorUtility.SetDirty(saved);
             AssetDatabase.SaveAssetIfDirty(saved);
         }
@@ -231,7 +234,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (keepsOwn && fitter.LimitedBone(fit) is Component bone && bone)
                 {
                     onlyLimits = true;
-                    pendant = new SwingSpace(fitter, fit, body, RootOf(bone).position, DirectionOf(bone));
+                    using var pose = fitter.PoseIn(fit);
+                    pendant = new SwingSpace(fitter, fit, body, pose.Copy(RootOf(bone)).position, DirectionOf(bone, pose));
                 }
                 else if (fit.Pendant != null) pendant = new SwingSpace(fitter, fit, body, fit.Front);
             }
@@ -307,12 +311,19 @@ namespace Jabulba.AvatarAccessoryFitter
             });
         }
 
-        SavedSwing WorkOutSwing(CordFitPreview fit, SavedSwing before, SwingAdvice advice)
+        SwingPlan PlanUsableSwing(CordFitPreview fit, SwingSettings settings, SwingAdvice advice)
         {
             // Never replace PhysBones that the user wanted to keep.
-            if (swing.own == OwnSwing.FixLimits && advice is { canFixLimits: false })
+            if (settings.own == OwnSwing.FixLimits && advice is { canFixLimits: false })
                 throw new InvalidOperationException("The tool cannot fix how far the necklace's own PhysBones swing anymore. Look at them in the Swing step.");
-            var plan = PlanSwing(fit, swing, advice);
+            var plan = PlanSwing(fit, settings, advice);
+            if (plan.Cord == null && plan.Pendant == null) throw new InvalidOperationException($"The cord cannot move, because {plan.CordProblem}.");
+            return plan;
+        }
+
+        SavedSwing WorkOutSwing(CordFitPreview fit, SavedSwing before, SwingAdvice advice)
+        {
+            var plan = PlanUsableSwing(fit, swing, advice);
             if (KeepsOwn(swing, advice) && LimitedBone(fit) is Component own && own)
             {
                 var room = plan.Pendant.Value;
@@ -323,7 +334,6 @@ namespace Jabulba.AvatarAccessoryFitter
                     after = ConeOf(pendant, pendant.InverseTransformDirection(room.Hang), room.Axis, room.Degrees)
                 };
             }
-            if (plan.Cord == null && plan.Pendant == null) throw new InvalidOperationException($"The cord cannot move, because {plan.CordProblem}.");
             var root = necklace.transform;
             SavedJoint Joint(SwingRoom? found, float length, float radius) => found is not SwingRoom room ? default : new SavedJoint
             {
@@ -381,7 +391,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 string id = NecklaceHistory.Id(part);
                 var worn = version.breath?.carriers.FirstOrDefault(carrier => carrier.rendererId == id).mesh;
-                var mesh = SwingMesh(part, worn ? worn : SharedMesh(part), plan, root * Matrix4x4.Translate(saved.cord.pivot), root * Matrix4x4.Translate(saved.pendant.pivot));
+                var mesh = SwingMesh(part, part, worn ? worn : SharedMesh(part), plan, root * Matrix4x4.Translate(saved.cord.pivot), root * Matrix4x4.Translate(saved.pendant.pivot));
                 mesh.name = part.name + SwingSuffix;
                 AssetDatabase.AddObjectToAsset(mesh, path);
                 result.Add(new SavedBreath.Carrier { rendererId = id, mesh = mesh });
@@ -393,12 +403,13 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>
         /// A copy of the mesh that hangs from the added bones. Its first bone is the renderer itself and stays still.
         /// Then come the old bones if a detail still needs them, and then the ones for the cord and the pendant.
+        /// <paramref name="posed"/> is the renderer or a copy of it that has the fit.
         /// </summary>
-        Mesh SwingMesh(Renderer renderer, Mesh source, SwingPlan plan, Matrix4x4 cordFrame, Matrix4x4 pendantFrame)
+        Mesh SwingMesh(Renderer renderer, Renderer posed, Mesh source, SwingPlan plan, Matrix4x4 cordFrame, Matrix4x4 pendantFrame)
         {
             var mesh = Instantiate(source);
-            var skinned = renderer is SkinnedMeshRenderer found && source.bindposeCount > 0 ? found : null;
-            var toWorld = renderer.transform.localToWorldMatrix;
+            var skinned = posed is SkinnedMeshRenderer found && source.bindposeCount > 0 ? found : null;
+            var toWorld = posed.transform.localToWorldMatrix;
             var mine = pieces.Where(piece => piece.Renderer == renderer).ToArray();
             HashSet<int> Of(params PieceRole[] roles) => mine.Where(piece => roles.Contains(piece.Role)).SelectMany(piece => piece.SourceIndices).ToHashSet();
             HashSet<int> pendant = Of(PieceRole.Pendant), known = Of(PieceRole.Pendant, PieceRole.Cord, PieceRole.Clasp);
@@ -491,10 +502,10 @@ namespace Jabulba.AvatarAccessoryFitter
             Transform cordBone, bone;
             internal SwingPlan Plan { get; private set; }
 
-            internal SwingPreview(NecklaceFitter fitter, SwingPlan plan)
+            internal SwingPreview(NecklaceFitter fitter, CordFitPreview fit, SwingPlan plan)
             {
                 Plan = plan;
-                try { Build(fitter, plan); }
+                try { Build(fitter, fit, plan); }
                 catch
                 {
                     Dispose();
@@ -502,25 +513,46 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
 
-            void Build(NecklaceFitter fitter, SwingPlan plan)
+            void Build(NecklaceFitter fitter, CordFitPreview fit, SwingPlan plan)
             {
                 cordBone = Node(plan.Cord?.Pivot ?? Vector3.zero);
                 bone = Node(plan.Pendant?.Pivot ?? Vector3.zero);
                 bone.SetParent(cordBone, true);
-                foreach (var part in fitter.SwingingParts(plan).ToArray())
+                var swinging = fitter.SwingingParts(plan).ToHashSet();
+                // The scene does not have a fit that waits for the upload, so show all of it here.
+                Mesh cordMesh = null;
+                if (fitter.BakedVersion == null)
+                {
+                    cordMesh = Keep(Instantiate(fitter.SourceMesh(fitter.cord)));
+                    var placed = fitter.PlaceCord(fit);
+                    fitter.ShapeCord(cordMesh, fit, placed);
+                    fitter.PlaceParts(fit, pose.Copy);
+                    fitter.Rebind(cordMesh, placed, pose.Copy);
+                }
+                foreach (var part in cordMesh ? RenderersOf(fitter.necklace).ToArray() : swinging.ToArray())
                 {
                     if (!Draws(part) || part.forceRenderingOff) continue;
-                    var mesh = fitter.SwingMesh(part, SharedMesh(part), plan, cordBone.localToWorldMatrix, bone.localToWorldMatrix);
-                    mesh.hideFlags = HideFlags.HideAndDontSave;
-                    meshes.Add(mesh);
-                    var copy = (SkinnedMeshRenderer)pose.Show(part, SharedMesh(part), true);
-                    // Details in the same mesh stay still here.
-                    copy.bones = BonesFor(part, mesh, copy.transform, plan.Cord != null ? cordBone : null, plan.Pendant != null ? bone : null);
-                    copy.sharedMesh = mesh;
+                    var shape = cordMesh && part == fitter.cord ? cordMesh : SharedMesh(part);
+                    var shown = pose.Show(part, shape, swinging.Contains(part));
+                    if (swinging.Contains(part))
+                    {
+                        var mesh = Keep(fitter.SwingMesh(part, shown, shape, plan, cordBone.localToWorldMatrix, bone.localToWorldMatrix));
+                        var copy = (SkinnedMeshRenderer)shown;
+                        // Details in the same mesh stay still here.
+                        copy.bones = BonesFor(copy, mesh, copy.transform, plan.Cord != null ? cordBone : null, plan.Pendant != null ? bone : null);
+                        copy.sharedMesh = mesh;
+                    }
                     Hide(part);
                     if (BreathCopyOf(part) is SkinnedMeshRenderer worn && worn) Hide(worn);
                 }
                 foreach (var root in pose.Roots) SceneVisibilityManager.instance.DisablePicking(root, true);
+
+                Mesh Keep(Mesh made)
+                {
+                    made.hideFlags = HideFlags.HideAndDontSave;
+                    meshes.Add(made);
+                    return made;
+                }
 
                 static Transform Node(Vector3 place)
                 {
@@ -606,7 +638,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (saved.cord.Moves) front = Node(CordBone, saved.cord.pivot, root);
                 if (saved.pendant.Moves) node = Node(SwingBone, saved.pendant.pivot, front ? front : root);
-                Undo.RegisterCreatedObjectUndo((front ? front : node).gameObject, action);
+                SceneEdit.Created((front ? front : node).gameObject, action);
                 foreach (var carrier in saved.carriers)
                 {
                     var part = NecklaceHistory.Resolve<Renderer>(carrier.rendererId);
@@ -624,7 +656,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
             RemoveOwn(saved);
-            var added = Undo.AddComponent((front ? front : node).gameObject, PhysBone);
+            var added = SceneEdit.Add((front ? front : node).gameObject, PhysBone);
             SetPhysBone(added, saved, front, node);
             saved.written = Describe(added);
         }
@@ -722,8 +754,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 return;
             }
             var added = HasPhysBones ? necklace.GetComponentsInChildren(PhysBone, true).Where(bone => AddedByUs(bone.transform)).ToArray() : Array.Empty<Component>();
-            foreach (var node in necklace.transform.Cast<Transform>().Where(IsSwingBone).ToArray()) Undo.DestroyObjectImmediate(node.gameObject);
-            foreach (var bone in added) if (bone) Undo.DestroyObjectImmediate(bone);
+            foreach (var node in necklace.transform.Cast<Transform>().Where(IsSwingBone).ToArray()) SceneEdit.Destroy(node.gameObject);
+            foreach (var bone in added) if (bone) SceneEdit.Destroy(bone);
             if (!HasPhysBones) return;
             if (worn != null) BringBackOwn(worn.removed);
             // The added objects or the fitted mesh can be gone, and what they replaced still has to come back.

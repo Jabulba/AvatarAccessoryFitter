@@ -23,7 +23,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // Only while adjusting. The later steps show the necklace as it will really look.
             bool hide = showAutomaticFit && hideCovering && !Playing && shown == FitStep.Adjust;
             CordFitPreview wanted = null;
-            if (showAutomaticFit && !showOriginal && !Playing && (PlaysBreath || FrontDragPreview != null || !ShowsBakedResult))
+            if (showAutomaticFit && !showOriginal && !Playing && !PlaysSwing && (PlaysBreath || FrontDragPreview != null || !ShowsBakedResult || fitter.FitsOnUpload))
                 wanted = FrontDragPreview ?? displayedFit;
             else if (shown == FitStep.Choose && !Playing) wanted = triedOn;
             var breath = wanted != null && playing?.Rest == wanted ? playing : null;

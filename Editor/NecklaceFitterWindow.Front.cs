@@ -22,6 +22,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void BeginFrontDrag(FrontHandle handle)
         {
+            step = FitStep.Adjust;
             draggingFront = handle;
             dragStartMm = dragTargetMm = FrontValue(handle);
             dragBaseline = fitter.PreviewAutomaticFit();
