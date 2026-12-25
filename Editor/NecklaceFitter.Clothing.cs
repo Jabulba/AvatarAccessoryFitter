@@ -60,13 +60,12 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 forward = fit.Forward;
                 var bounds = new Bounds(fit.Vertices[0], Vector3.zero);
-                foreach (var vertex in fit.Vertices.Concat(fit.Pendant?.Vertices ?? Array.Empty<Vector3>()).Concat(fit.Clasp?.Vertices ?? Array.Empty<Vector3>()))
+                foreach (var vertex in fit.Vertices.Concat(fit.RigidParts.SelectMany(part => part.Vertices)))
                     bounds.Encapsulate(vertex);
                 Bounds = bounds;
                 cell = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z) / Cells;
                 Add(fit.Vertices, fit.Triangles);
-                foreach (var part in new[] { fit.Pendant, fit.Clasp })
-                    if (part != null) Add(part.Vertices, part.Triangles);
+                foreach (var part in fit.RigidParts) Add(part.Vertices, part.Triangles);
             }
 
             void Add(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles)

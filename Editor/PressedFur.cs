@@ -159,8 +159,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 (this.cell, this.reach, this.outward) = (cell, reach, outward);
                 bounds = new Bounds(fit.Vertices[0], Vector3.zero);
                 Add(fit.Vertices, fit.Triangles);
-                foreach (var part in new[] { fit.Pendant, fit.Clasp })
-                    if (part != null) Add(part.Vertices, part.Triangles);
+                foreach (var part in fit.RigidParts) Add(part.Vertices, part.Triangles);
                 foreach (var place in grid.Keys)
                 {
                     var middle = (place + Vector3.one * .5f) * cell;

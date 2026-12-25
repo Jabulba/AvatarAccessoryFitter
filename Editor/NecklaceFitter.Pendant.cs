@@ -54,16 +54,17 @@ namespace Jabulba.AvatarAccessoryFitter
         Matrix4x4 UndoBakedPendant() => pieces.FirstOrDefault(p => p.Role == PieceRole.Pendant)?.Renderer is Renderer renderer && renderer
             ? UndoBaked(renderer, PieceRole.Pendant) : Matrix4x4.identity;
 
-        Matrix4x4 UndoBaked(Renderer renderer, PieceRole role)
+        Matrix4x4 UndoBaked(Renderer renderer, PieceRole role) => UndoBaked(renderer, CarrierOf(renderer, role));
+
+        Matrix4x4 UndoBaked(Renderer renderer, Transform carrier)
         {
             var undo = Matrix4x4.identity;
             if (!Histories.TryGetValue(cord, out var saved) || !saved) return undo;
             var assigned = SharedMesh(cord);
             var setup = saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
-            if (setup == null || renderer == cord) return undo;
-            var carrier = CarrierOf(renderer, role);
+            if (setup == null || renderer == cord || FittedBinds(renderer) != null) return undo;
             // From the inside out: the part itself first, then the bones it hangs from.
-            foreach (var (_, fitted) in saved.RigidParts(setup))
+            foreach (var (_, fitted) in saved.RigidParts(setup).OrderByDescending(item => item.part.Transform ? Depth(item.part.Transform) : 0))
             {
                 var root = fitted.Transform;
                 var original = saved.original.PlacementFor(fitted.TransformId);

@@ -220,7 +220,9 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        void ShapeCord(Mesh mesh, CordFitPreview preview, PlacedCord placed)
+        void ShapeCord(Mesh mesh, CordFitPreview preview, PlacedCord placed) => ShapeMesh(cord, mesh, preview, placed);
+
+        void ShapeMesh(Renderer renderer, Mesh mesh, CordFitPreview preview, PlacedCord placed)
         {
             var vertices = mesh.vertices;
             var normals = mesh.normals;
@@ -249,25 +251,16 @@ namespace Jabulba.AvatarAccessoryFitter
                     }
                 }
                 if (!float.IsFinite(vertices[index].sqrMagnitude))
-                    throw new InvalidOperationException("Check the cord scale, bone weights and fitting pose.");
+                    throw new InvalidOperationException("Check the scale of the necklace, its bone weights and the fitting pose.");
             }
-            for (int i = 0; i < preview.Vertices.Count; ++i)
-                Place(preview.SourceIndices[i], preview.Vertices[i], preview.VertexTurns[i]);
+            if (renderer == cord)
+                for (int i = 0; i < preview.Vertices.Count; ++i)
+                    Place(preview.SourceIndices[i], preview.Vertices[i], preview.VertexTurns[i]);
 
-            // The barrel shares the adjusted cord mesh. Apply its transport
-            // to the posed barrel, leaving the editable frames intact.
-            foreach (var part in new[] { preview.Clasp, preview.Pendant })
-            {
-                if (part == null || part.Renderer != cord) continue;
-                int start = 0;
-                foreach (var piece in pieces.Where(p => p.Renderer == cord && p.Role ==
-                             (part == preview.Clasp ? PieceRole.Clasp : PieceRole.Pendant)))
-                {
-                    for (int i = 0; i < piece.Vertices.Count; ++i)
-                        Place(piece.SourceIndices[i], part.Vertices[start + i], part.Displacement.rotation);
-                    start += piece.Vertices.Count;
-                }
-            }
+            // Rigid parts can share this mesh. Apply their transport to the posed part, leaving the editable frames intact.
+            foreach (var part in preview.RigidParts.Where(part => part.Renderer == renderer))
+                for (int i = 0; i < part.Vertices.Count; ++i)
+                    Place(part.SourceIndices[i], part.Vertices[i], part.Displacement.rotation);
             mesh.vertices = vertices;
             if (normals.Length != 0) mesh.normals = normals;
             if (tangents.Length != 0) mesh.tangents = tangents;
@@ -311,7 +304,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         Transform PendantRoot(CordFitPreview preview)
         {
-            if (preview.Pendant == null || preview.Pendant.Renderer == cord) return null;
+            if (preview.Pendant == null || preview.Pendant.Renderer == cord || MeshesToShape(preview).Contains(preview.Pendant.Renderer)) return null;
             var pivot = preview.SwingPivot;
             // Bones move a skinned pendant. Its own object does nothing.
             if (!pivot) return BonesToFit().Contains(CarrierOf(preview.Pendant.Renderer, PieceRole.Pendant)) ? null : preview.Pendant.Renderer.transform;
@@ -323,7 +316,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         Transform ClaspRoot(CordFitPreview preview) =>
-            preview.Clasp != null && preview.Clasp.Renderer != cord && !BonesToFit().Contains(CarrierOf(preview.Clasp.Renderer, PieceRole.Clasp))
+            preview.Clasp != null && preview.Clasp.Renderer != cord && !MeshesToShape(preview).Contains(preview.Clasp.Renderer) && !BonesToFit().Contains(CarrierOf(preview.Clasp.Renderer, PieceRole.Clasp))
                 ? preview.Clasp.Renderer.transform : null;
 
         // Extract the turn in parent coordinates, removing the clasp's own
@@ -365,12 +358,14 @@ namespace Jabulba.AvatarAccessoryFitter
             var record = existing ? existing : CreateInstance<NecklaceHistory>();
             FitVersion version = null;
             BakeReview newRisk = null;
+            var others = ShapeOthers(preview);
             try
             {
                 TakeOffBreath("Apply necklace fit");
                 SceneEdit.Record(owner, "Apply necklace fit");
                 PlaceParts(preview);
-                Rebind(mesh, placed);
+                Rebind(cord, mesh, placed);
+                foreach (var shaped in others) Rebind(shaped.Renderer, shaped.Mesh, shaped.Placed);
                 AssetDatabase.SaveAssetIfDirty(mesh);
                 Vector3[] pose;
                 if (owner is SkinnedMeshRenderer renderer)
@@ -390,7 +385,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 KeepOverride(owner);
                 Undo.FlushUndoRecordObjects();
-                var measured = MeasureOutput(preview, pose, null, out var clearance);
+                var measured = MeasureOutput(preview, pose, null, others, out var clearance);
                 if (!review.Includes(measured))
                 {
                     newRisk = measured;
@@ -400,11 +395,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 version.failures = measured.FailedChecks.ToArray();
                 version.advisories = measured.Advisories.ToArray();
                 version.measuredClearanceMm = clearance;
-                if (breath != null)
+                if (breath != null || others.Length > 0)
                 {
-                    version.breath = BakeBreath(breath, mesh, assetPath, placed);
+                    var clip = version.breath.clip;
+                    version.breath = BakeBreath(breath, mesh, assetPath, placed, others);
+                    version.breath.clip = clip;
                     WearBreath(version.breath);
-                    if (breath.ShortfallMm > .1f)
+                    if (breath?.ShortfallMm > .1f)
                         version.advisories = version.advisories.Append(
                             $"While the avatar breathes, the necklace gets {breath.ShortfallMm:0.0#} mm closer to the body than at rest.").ToArray();
                 }
@@ -473,7 +470,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 throw;
             }
-            finally { Undo.IncrementCurrentGroup(); }
+            finally
+            {
+                Discard(others);
+                Undo.IncrementCurrentGroup();
+            }
         }
     }
 

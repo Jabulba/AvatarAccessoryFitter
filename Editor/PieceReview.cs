@@ -107,6 +107,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void ValidateRoles()
         {
             bonesByPart.Clear();
+            bonesByPiece.Clear();
             rolesChecked = true;
             validatedPivot = FindSwingPivot();
             foreach (var group in pieces.GroupBy(p => p.Role))
@@ -119,7 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     PieceRole.Clasp when group.Count() > 1 =>
                         "Keep at most one Clasp. Change or Ignore the other piece.",
                     PieceRole.Pendant when group.Select(p => p.Renderer).Distinct().Count() > 1 =>
-                        $"Keep at most one {group.Key}. Change or Ignore the other piece.",
+                        "Keep at most one Pendant. Make the others a Charm, or Ignore them.",
                     _ => null
                 };
                 foreach (var piece in group) piece.Problem = issue;
@@ -129,10 +130,16 @@ namespace Jabulba.AvatarAccessoryFitter
             var strands = pieces.Where(p => (p.Role == PieceRole.Clasp || p.Role == PieceRole.Pendant) && p.Problem == null &&
                 p.IsSlender && CordTrace.Analyze(SourceMesh(p.Renderer), p).Tube).ToArray();
             // A thin ring on a larger solid part is trim, such as the rim around a gem.
+            // So is a thread of a tassel, which is much shorter than the cord and hangs close to its cap.
             foreach (var strand in strands)
-                if (!pieces.Any(p => p.Role == strand.Role && p.Renderer == strand.Renderer && p.Size > strand.Size &&
-                        !strands.Contains(p) && p.Bounds.Intersects(strand.Bounds)))
+            {
+                bool thread = strand.Size < pieces[tracedPiece].Size * .4f;
+                var around = strand.Bounds;
+                if (thread) around.Expand(around.size.magnitude * .25f);
+                if (!pieces.Any(p => p.Role == strand.Role && p.Renderer == strand.Renderer && (thread || p.Size > strand.Size) &&
+                        !strands.Contains(p) && p.Bounds.Intersects(around)))
                     strand.Problem = $"This strand cannot be the {strand.Role}. Ignore the extra strand.";
+            }
             // A separately driven assembly can only move as a whole.
             // Islands sharing the cord mesh are baked by vertex instead.
             foreach (var group in pieces.Where(p => p.Renderer != cord &&
@@ -141,7 +148,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 var rigid = group.First();
                 var pivot = rigid.Role == PieceRole.Pendant ? validatedPivot : null;
                 var node = pivot ? pivot : rigid.Renderer.transform;
-                foreach (var other in pieces.Where(p => p.Role != rigid.Role && p.Renderer.transform.IsChildOf(node)))
+                // The fit takes a mesh with charms apart, unless something already swings it.
+                foreach (var other in pieces.Where(p => p.Role != rigid.Role && p.Renderer.transform.IsChildOf(node) && (p.Role != PieceRole.Charm || pivot)))
                 {
                     string conflict = $"{other.Role} would move with {rigid.Role}. Separate their meshes and transforms or correct the roles.";
                     other.Problem ??= conflict;
@@ -216,7 +224,7 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var group in pieces.GroupBy(p => p.Renderer))
             {
                 if (group.Key is not SkinnedMeshRenderer skinned) continue;
-                var positions = NecklacePiece.CapturePose(skinned, SourceMesh(skinned));
+                var positions = NecklacePiece.CapturePose(skinned, SourceMesh(skinned), FittedBinds(skinned));
                 foreach (var piece in group)
                 {
                     piece.ApplyPose(positions);
@@ -254,6 +262,7 @@ namespace Jabulba.AvatarAccessoryFitter
             ResetFur();
             pieces.Clear();
             bonesByPart.Clear();
+            bonesByPiece.Clear();
             tracedPiece = selectedPiece = -1;
             otherSelected.Clear();
             cord = null;
@@ -262,7 +271,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!necklace) return;
             pieces = RenderersOf(necklace)
                 .Where(r => SourceMesh(r))
-                .SelectMany(r => NecklacePiece.Capture(r, SourceMesh(r)))
+                .SelectMany(r => NecklacePiece.Capture(r, SourceMesh(r), FittedBinds(r)))
                 .OrderByDescending(p => p.Size)
                 .ToList();
             if (pieces.Count == 0) return;
@@ -277,17 +286,41 @@ namespace Jabulba.AvatarAccessoryFitter
             selectedPiece = tracedPiece;
             var tube = pieces[tracedPiece];
             if (first >= 0) tube.Role = PieceRole.Cord;
-            // Small parts on the cord are the pendant at the front and the clasp behind the neck.
-            var stand = StandingInItsFile();
-            float middle = stand.MultiplyPoint3x4(tube.Bounds.center).z;
-            foreach (var piece in pieces.Where(p => p.Role == PieceRole.Unknown))
-            {
-                if (piece.Renderer == cord && piece.Bounds.size.magnitude < tube.Bounds.size.magnitude / 4 &&
-                    geometry.Sections.Any(piece.Bounds.Contains))
-                    piece.Role = stand.MultiplyPoint3x4(piece.Bounds.center).z > middle ? PieceRole.Pendant : PieceRole.Clasp;
-            }
-            if (!geometry.OpenTube && pieces.Any(p => p.Renderer == cord && p.Role == PieceRole.Pendant)) SuggestMarks();
+            RecognizeParts();
+            if (!geometry.OpenTube && pieces.Any(p => p.Role == PieceRole.Pendant)) SuggestMarks();
             ValidateRoles();
+        }
+
+        /// <summary>The biggest part that hangs at the front is the pendant. One part behind the neck is the clasp. Everything else on the cord is a charm.</summary>
+        void RecognizeParts()
+        {
+            if (!geometry.Tube || geometry.Sections.Length < 3) return;
+            var tube = pieces[tracedPiece];
+            var toWorld = cord.transform.localToWorldMatrix;
+            var source = geometry.Sections.Select(toWorld.MultiplyPoint3x4).ToArray();
+            var unknown = pieces.Where(piece => piece.Role == PieceRole.Unknown && piece.Size < tube.Size * .5f).ToArray();
+            var stand = StandingInItsFile() * cord.transform.worldToLocalMatrix;
+            float middle = stand.MultiplyPoint3x4(toWorld.MultiplyPoint3x4(tube.Bounds.center)).z;
+            var parts = CharmsOn(source, unknown, false).Where(part => part.Touches).ToArray();
+            var front = parts.Where(part => stand.MultiplyPoint3x4(part.Center).z > middle).ToArray();
+            var back = parts.Except(front).ToArray();
+            void Are(Charm part, PieceRole role) { foreach (var piece in part.Pieces) piece.Role = role; }
+
+            foreach (var part in parts) Are(part, PieceRole.Charm);
+            if (!pieces.Any(piece => piece.Role == PieceRole.Pendant))
+            {
+                var tip = source.OrderByDescending(point => stand.MultiplyPoint3x4(point).z).First();
+                var down = stand.inverse.MultiplyVector(Vector3.down);
+                // A charm to one side cannot pull the front of the cord to itself.
+                var near = front.Where(part => HangsDown(part, down) && Vector3.Distance(part.Anchor, tip) < tube.Size * .15f).ToArray();
+                // Of several with the same size, it is the one in the middle.
+                var pendant = front.Length == 1 ? front[0] : near.Where(part => part.Size > near.Max(other => other.Size) * .9f)
+                    .OrderBy(part => Vector3.Distance(part.Anchor, tip)).FirstOrDefault();
+                if (pendant != null && pendant.Pieces.Select(piece => piece.Renderer).Distinct().Count() == 1) Are(pendant, PieceRole.Pendant);
+            }
+            if (!pieces.Any(piece => piece.Role == PieceRole.Clasp) && (geometry.OpenTube ? back.FirstOrDefault(part => part.Pieces.Any(ConnectsCordEnds))
+                    : back.Length == 1 ? back[0] : null) is Charm clasp && clasp.Pieces.Length == 1)
+                Are(clasp, PieceRole.Clasp);
         }
     }
 }

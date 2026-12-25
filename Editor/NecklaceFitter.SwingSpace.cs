@@ -41,15 +41,15 @@ namespace Jabulba.AvatarAccessoryFitter
             readonly Vector3 outward, aside;
             readonly List<Group> groups = new();
 
-            /// <summary>The pendant. Without a direction, it hangs along its middle.</summary>
-            internal SwingSpace(NecklaceFitter fitter, CordFitPreview fit, BodyCache body, Vector3 pivot, Vector3? direction = null)
+            /// <summary>The pendant or a charm. Without a direction, it hangs along its middle.</summary>
+            internal SwingSpace(NecklaceFitter fitter, HangingPart part, BodyCache body, Vector3 pivot, Vector3? direction = null)
             {
                 Pivot = pivot;
-                var points = Some(fit.Pendant.Vertices, 600).Select(point => point - pivot).ToArray();
+                var points = Some(part.Vertices, part.IsPendant ? 600 : 150).Select(point => point - pivot).ToArray();
                 Hang = direction ?? points.Aggregate(Vector3.zero, (sum, point) => sum + point).normalized;
                 if (Hang == Vector3.zero && direction == null) Hang = Vector3.down;
                 Length = points.Max(point => point.magnitude);
-                (outward, aside) = Sides(fit);
+                (outward, aside) = Sides(part.Outward);
                 Add(points, null, 0, body?.PendantVolume, fitter.RequestedPendantClearanceMm, .5f);
             }
 
@@ -59,22 +59,24 @@ namespace Jabulba.AvatarAccessoryFitter
                 Pivot = (fit.Path[fit.LandmarkSection(CordLandmark.LeftShoulder)] + fit.Path[fit.LandmarkSection(CordLandmark.RightShoulder)]) / 2;
                 Hang = (fit.Front - Pivot).normalized;
                 Length = Vector3.Distance(fit.Front, Pivot);
-                (outward, aside) = Sides(fit);
+                (outward, aside) = Sides(fit.Forward);
                 float radius = fit.Vertices.Min(point => Vector3.Distance(point, fit.Front)) * 1000;
                 var moving = Some(Enumerable.Range(0, shares.Length).Where(i => shares[i] > .02f).ToArray(), 200).ToArray();
                 Add(moving.Select(i => fit.Path[i] - Pivot).ToArray(), moving.Select(i => shares[i]).ToArray(), radius, body?.Volume, fitter.RequestedClearanceMm, 1.5f);
+                foreach (var bead in fit.Charms.Where(charm => !charm.Hangs && ShareOf(charm, shares) > .02f))
+                {
+                    var points = Some(bead.Parts.SelectMany(part => part.Vertices).ToArray(), 30).Select(point => point - Pivot).ToArray();
+                    Add(points, Enumerable.Repeat(ShareOf(bead, shares), points.Length).ToArray(), 0, body?.PendantVolume, fitter.RequestedPendantClearanceMm, 1.5f);
+                }
                 if (fit.Pendant != null) Add(Some(fit.Pendant.Vertices, 200).Select(point => point - Pivot).ToArray(), null, 0, body?.PendantVolume, fitter.RequestedPendantClearanceMm, 1.5f);
             }
 
-            static IEnumerable<T> Some<T>(IReadOnlyList<T> all, int most)
-            {
-                int step = Mathf.Max(1, all.Count / most);
-                for (int i = 0; i < all.Count; i += step) yield return all[i];
-            }
+            /// <summary>Away from the body, at a right angle to the way it hangs.</summary>
+            internal Vector3 Outward => outward;
 
-            (Vector3 outward, Vector3 aside) Sides(CordFitPreview fit)
+            (Vector3 outward, Vector3 aside) Sides(Vector3 away)
             {
-                var outward = Vector3.ProjectOnPlane(fit.Forward, Hang).normalized;
+                var outward = Vector3.ProjectOnPlane(away, Hang).normalized;
                 if (outward == Vector3.zero) outward = Vector3.ProjectOnPlane(Vector3.up, Hang).normalized;
                 var aside = Vector3.Cross(Hang, outward);
                 return (outward, Vector3.Dot(Quaternion.AngleAxis(10, aside) * Hang, outward) < 0 ? -aside : aside);
@@ -129,20 +131,24 @@ namespace Jabulba.AvatarAccessoryFitter
             /// <summary>The widest limit up to the wanted angle that keeps this part off the body. It leans away from the body.</summary>
             internal SwingRoom Widest(float wanted, float least)
             {
-                bool Clear(float degrees, float lean) => ConeSpare(Lean(lean), degrees, true) >= 0;
                 for (float degrees = wanted; degrees > Mathf.Max(least, .7f); degrees *= .85f)
-                {
-                    if (!Clear(degrees, degrees)) continue;
-                    // Without a body to measure, lean the whole limit away from it.
-                    if (groups.Count == 0) return new SwingRoom(Pivot, Hang, Lean(degrees), degrees);
-                    // Lean no more than needed, so that it can also swing back a little.
-                    float low = 0, high = degrees;
-                    for (int i = 0; i < 5; i++)
-                        if (Clear(degrees, (low + high) / 2)) high = (low + high) / 2;
-                        else low = (low + high) / 2;
-                    return new SwingRoom(Pivot, Hang, Lean(high), degrees);
-                }
-                return new SwingRoom(Pivot, Hang, Lean(least), least);
+                    if (Clear(degrees, degrees)) return Room(degrees, LeanFor(degrees));
+                return Room(least, least);
+            }
+
+            internal SwingRoom Room(float degrees, float lean) => new(Pivot, Hang, Lean(lean), degrees);
+
+            internal bool Clear(float degrees, float lean) => ConeSpare(Lean(lean), degrees, true) >= 0;
+
+            /// <summary>Lean no more than needed, so that it can also swing back a little.</summary>
+            internal float LeanFor(float degrees)
+            {
+                float low = 0, high = degrees;
+                // Without a body to measure, lean the whole limit away from it.
+                for (int i = 0; i < 5 && groups.Count > 0; i++)
+                    if (Clear(degrees, (low + high) / 2)) high = (low + high) / 2;
+                    else low = (low + high) / 2;
+                return high;
             }
         }
     }

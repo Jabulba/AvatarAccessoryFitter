@@ -34,7 +34,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitter
     {
-        const string CopySuffix = " (breathing)";
+        const string CopySuffix = " (breathing)", FittedSuffix = " (fitted)";
+        // Vertices that go with the pendant, or stay with the necklace.
+        const int Hanging = -1, Still = -2;
 
         [SerializeField] AnimationClip breathing;
         // Until the user decides, follow the breathing that the avatar already has.
@@ -125,7 +127,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (renderer is not SkinnedMeshRenderer skin || !skin.transform.parent) return false;
             var mesh = skin.sharedMesh;
             // The generated meshes may have been deleted.
-            if (!mesh) return (skin.name.EndsWith(CopySuffix) || skin.name.EndsWith(SwingSuffix)) && skin.transform.parent.TryGetComponent(out Renderer source) && !source.enabled;
+            if (!mesh) return (skin.name.EndsWith(CopySuffix) || skin.name.EndsWith(SwingSuffix) || skin.name.EndsWith(FittedSuffix)) && skin.transform.parent.TryGetComponent(out Renderer source) && !source.enabled;
             return AssetDatabase.IsSubAsset(mesh) && AssetDatabase.GetMainAssetTypeAtPath(AssetDatabase.GetAssetPath(mesh)) == typeof(Mesh);
         }
 
@@ -137,7 +139,7 @@ namespace Jabulba.AvatarAccessoryFitter
             .Select(child => child.GetComponent<SkinnedMeshRenderer>()).FirstOrDefault(copy => copy && IsBreathCopy(copy));
 
         /// <summary>This renderer draws something, or a breathing copy does so in its place.</summary>
-        static bool Draws(Renderer renderer) => SharedMesh(renderer) && (renderer.enabled || BreathCopyOf(renderer));
+        static bool Draws(Renderer renderer) => SharedMesh(renderer) && (renderer.enabled || BreathCopyOf(renderer) is { enabled: true });
 
         // Everything that hangs from the swing pivot moves together.
         Renderer[] BreathingParts(CordFitPreview fit)
@@ -145,7 +147,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var root = PendantRoot(fit);
             var parts = root ? RenderersOf(root.gameObject) : Enumerable.Empty<Renderer>();
             // Bones can move the pendant instead of its own object.
-            parts = parts.Concat(pieces.Where(piece => piece.Role == PieceRole.Pendant).Select(piece => piece.Renderer));
+            parts = parts.Concat(pieces.Where(piece => piece.Role is PieceRole.Pendant or PieceRole.Charm).Select(piece => piece.Renderer));
             if (cord is not SkinnedMeshRenderer) parts = parts.Append(cord);
             return parts.Where(part => part is SkinnedMeshRenderer or MeshRenderer && Draws(part) && !(part == cord && part is SkinnedMeshRenderer))
                 .Distinct().ToArray();
@@ -184,42 +186,59 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        // Let a rigid part move as a whole. It keeps its shape, and any swing is added on top.
-        static void AddRigidShapes(Mesh mesh, Renderer posed, BreathFit breath)
+        // Let rigid parts move as a whole. They keep their shape, and any swing is added on top.
+        static void AddRigidShapes(Mesh mesh, Renderer part, Renderer posed, BreathFit breath)
         {
-            var skin = posed is SkinnedMeshRenderer skinned && mesh.bindposeCount > 0 ? CordSkin.Matrices(skinned, mesh) : null;
+            // Everything goes with the pendant, except in a mesh that holds charms.
+            var charms = breath.Rest.Charms.SelectMany((charm, i) => charm.Parts.Where(item => item.Renderer == part).Select(item => (item, i))).ToArray();
+            var charmAt = new int[mesh.vertexCount];
+            Array.Fill(charmAt, charms.Length == 0 ? Hanging : Still);
+            foreach (var (item, i) in charms) foreach (int vertex in item.SourceIndices) charmAt[vertex] = i;
+            if (charms.Length > 0 && breath.Rest.Pendant?.Renderer == part) foreach (int vertex in breath.Rest.Pendant.SourceIndices) charmAt[vertex] = Hanging;
+            var skin = posed is SkinnedMeshRenderer skinned && mesh.bindposeCount > 0 ? CordSkin.Matrices(skinned, mesh, mesh.bindposes) : null;
             foreach (var channel in breath.Channels)
             {
                 string name = NameFor(mesh, channel.Shape);
                 for (int step = 0; step < channel.Steps.Length; step++)
                 {
-                    var move = posed.transform.InverseTransformVector(breath.Rest.PendantTravel(channel.Steps[step]));
+                    var now = channel.Steps[step];
+                    var pendant = posed.transform.InverseTransformVector(breath.Rest.PendantTravel(now));
+                    var travels = breath.Rest.Charms.Select((charm, i) => posed.transform.InverseTransformVector(now.Charms[i].Anchor - charm.Anchor)).ToArray();
                     var points = new Vector3[mesh.vertexCount];
-                    for (int i = 0; i < points.Length; i++) points[i] = skin == null ? move : skin[i].inverse.MultiplyVector(move);
+                    for (int i = 0; i < points.Length; i++)
+                    {
+                        if (charmAt[i] == Still) continue;
+                        var move = charmAt[i] == Hanging ? pendant : travels[charmAt[i]];
+                        points[i] = skin == null ? move : skin[i].inverse.MultiplyVector(move);
+                    }
                     mesh.AddBlendShapeFrame(name, channel.Shape.Weights[step], points, null, null);
                 }
             }
         }
 
-        Mesh BreathMesh(Renderer part, Renderer posed, Mesh fittedCord, BreathFit breath, PlacedCord placed)
+        Mesh BreathMesh(Renderer part, Renderer posed, Mesh fitted, BreathFit breath, PlacedCord placed)
         {
-            var mesh = Instantiate(part == cord ? fittedCord : SharedMesh(part));
+            var mesh = Instantiate(fitted);
             mesh.name = part.name + " breathing";
             if (part == cord) AddCordShapes(mesh, breath, placed);
-            else AddRigidShapes(mesh, posed, breath);
+            else AddRigidShapes(mesh, part, posed, breath);
             return mesh;
         }
 
-        SavedBreath BakeBreath(BreathFit breath, Mesh cordMesh, string assetPath, PlacedCord placed)
+        /// <param name="breath">Null when the necklace only needs copies of the meshes that the fit reshaped.</param>
+        SavedBreath BakeBreath(BreathFit breath, Mesh cordMesh, string assetPath, PlacedCord placed, ShapedMesh[] others)
         {
             var carriers = new List<SavedBreath.Carrier>();
-            foreach (var part in BreathingParts(breath.Rest))
+            // A hidden part does not need to breathe, but it has to be in its place when something shows it.
+            foreach (var part in (breath == null ? Enumerable.Empty<Renderer>() : BreathingParts(breath.Rest)).Union(others.Select(shaped => shaped.Renderer)))
             {
-                var mesh = BreathMesh(part, part, cordMesh, breath, placed);
+                var shape = part == cord ? cordMesh : ShapeOf(part, others);
+                var mesh = breath == null ? shape : BreathMesh(part, part, shape, breath, placed);
                 AssetDatabase.AddObjectToAsset(mesh, assetPath);
                 carriers.Add(new SavedBreath.Carrier { rendererId = NecklaceHistory.Id(part), mesh = mesh });
             }
             if (carriers.Count > 0) AssetDatabase.SaveAssetIfDirty(cordMesh);
+            if (breath == null) return new SavedBreath { carriers = carriers.ToArray() };
             var meshes = carriers.Select(carrier => carrier.mesh).ToList();
             if (cord is SkinnedMeshRenderer) meshes.Insert(0, cordMesh);
             return new SavedBreath
@@ -238,19 +257,20 @@ namespace Jabulba.AvatarAccessoryFitter
             };
         }
 
-        /// <summary>Show the breathing copies of this fit and link them to the body.</summary>
+        /// <summary>Show the copies that this fit needs, and link the breathing ones to the body.</summary>
         void WearBreath(SavedBreath saved)
         {
-            if (saved == null || saved.links.Length == 0) return;
+            if (saved == null || saved.links.Length == 0 && saved.carriers.Length == 0) return;
+            bool breathes = saved.links.Length > 0;
             var skins = new List<SkinnedMeshRenderer>();
             if (saved.cordShapes > 0 && cord is SkinnedMeshRenderer own) skins.Add(own);
             foreach (var carrier in saved.carriers)
             {
                 var part = NecklaceHistory.Resolve<Renderer>(carrier.rendererId);
                 if (!part || !carrier.mesh || !part.transform.IsChildOf(necklace.transform)) continue;
-                skins.Add(AddBreathCopy(part, carrier.mesh, saved.travelMm));
+                skins.Add(AddBreathCopy(part, carrier.mesh, saved.travelMm, breathes ? CopySuffix : FittedSuffix));
             }
-            if (skins.Count > 0) LinkBreath(saved, skins);
+            if (breathes && skins.Count > 0) LinkBreath(saved, skins);
         }
 
         static SkinnedMeshRenderer AddBreathCopy(Renderer part, Mesh mesh, float travelMm, string suffix = CopySuffix)
@@ -271,9 +291,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 copy.localBounds = mesh.bounds;
             }
             copy.sharedMesh = mesh;
-            copy.enabled = true;
+            // What was hidden stays hidden.
+            copy.enabled = part.enabled;
             copy.localBounds = Grown(copy.localBounds, copy.rootBone ? copy.rootBone : copy.transform, travelMm);
             SceneEdit.Created(node, "Apply necklace fit");
+            if (!part.enabled) return copy;
             SceneEdit.Record(part, "Apply necklace fit");
             part.enabled = false;
             KeepOverride(part);
@@ -297,8 +319,9 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var copy in necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(IsBreathCopy).ToArray())
             {
                 var part = copy.transform.parent.GetComponent<Renderer>();
+                bool shown = copy.enabled;
                 SceneEdit.Destroy(copy.gameObject);
-                if (!part || part.enabled) continue;
+                if (!shown || !part || part.enabled) continue;
                 SceneEdit.Record(part, action);
                 part.enabled = true;
                 KeepOverride(part);

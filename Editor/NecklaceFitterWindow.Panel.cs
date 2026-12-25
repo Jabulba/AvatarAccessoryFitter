@@ -418,8 +418,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     FrontRow(FrontHandle.Horizontal, "Sideways", "Move the front to the avatar's left or right.", 1);
                     ShoulderRow(CordLandmark.LeftShoulder);
                     ShoulderRow(CordLandmark.RightShoulder);
-                    if (onFur && displayedFit.Pendant != null)
-                        FurRow("Pendant on fur", "The same for the pendant only. It follows Lie on fur until you change it.",
+                    if (onFur && (displayedFit.Pendant != null || displayedFit.Charms.Count > 0))
+                        FurRow(displayedFit.Pendant != null ? "Pendant on fur" : "Charms on fur", "The same for the pendant and the charms only. It follows Lie on fur until you change it.",
                             fitter.PendantFur, fitter.OverridePendantFur ? null : fitter.PendantFur, pendant: true);
                     if (nearFur) DrawPressFur();
                     if (onFur || onFurAtBack)
@@ -674,12 +674,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void Locate(FailedFitCheck issue)
         {
-            var reading = issue.Check != "clearance" ? (ClearanceReading?)null : issue.Part switch
-            {
-                "Pendant" => displayedFit.Pendant?.Clearance,
-                "Clasp" => displayedFit.Clasp?.Clearance,
-                _ => displayedFit.Clearance
-            };
+            var reading = issue.Check != "clearance" ? (ClearanceReading?)null : issue.Part == "Cord" ? displayedFit.Clearance : displayedFit.PartNamed(issue.Part)?.Clearance;
             if (reading.HasValue) Frame(reading.Value.OutsidePoint);
             else if (displayedFit.PathFindings.Where(finding => finding.IsFailure).Select(finding => (int?)finding.Section).FirstOrDefault() is int section)
                 Locate(section);

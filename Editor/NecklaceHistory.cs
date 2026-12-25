@@ -71,7 +71,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeReference] Placement pendant, pivot, clasp, pendantRenderer;
         [SerializeField] Placement[] candidates;
-        // The bones inside the necklace that the fit moves, the innermost first.
+        // The charms and the bones inside the necklace that the fit moves, the innermost first.
         [SerializeField] Placement[] bones;
         [SerializeField] Mesh mesh;
         [SerializeField] Bounds localBounds;
@@ -134,7 +134,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (pivot != null) yield return ("Swing pivot", pivot);
             if (clasp != null) yield return ("Clasp", clasp);
             if (pendantRenderer != null) yield return ("Pendant renderer", pendantRenderer);
-            foreach (var bone in bones ?? Array.Empty<Placement>()) yield return ("Bone", bone);
+            foreach (var bone in bones ?? Array.Empty<Placement>()) yield return (bone.Transform is Transform node && node && node.GetComponent<Renderer>() ? "Charm" : "Bone", bone);
         }
 
         internal bool IsBone(Placement part) => bones != null && Array.IndexOf(bones, part) >= 0;
@@ -401,7 +401,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // A breath is added after the necklace's own sliders and is not one of them.
         CordSetup CaptureSetup(Component owner, CordFitPreview preview, int? sliders = null) => new(necklace, cord, owner,
             PendantRoot(preview), preview.SwingPivot, ClaspRoot(preview), PlacementCandidates(),
-            preview.Pendant?.Renderer.transform, sliders ?? SourceMesh(cord).blendShapeCount, BonesToFit().Reverse());
+            preview.Pendant?.Renderer.transform, sliders ?? SourceMesh(cord).blendShapeCount, CharmRoots(preview).Select(item => item.node).Concat(BonesToFit().Reverse()));
 
         FitVersion CaptureVersion(Component owner, string meshGuid, CordFitPreview preview, int sliders)
         {

@@ -10,10 +10,13 @@ Most necklaces only need the steps in the [README](../README.md). This page expl
 | --- | --- |
 | **Cord** | The one bendable strand. |
 | **Clasp** | A rigid fastener. It moves with the cord and keeps its shape. |
-| **Pendant** | The rigid ornament with its hanging loop. |
+| **Pendant** | The rigid ornament with its hanging loop. The front of the cord hangs from it. |
+| **Charm** | Any other ornament on the cord, also a bead. It keeps its place along the cord. |
 | **Ignore** | Anything that should stay as it is. |
 
-Click a piece in the Scene view or in the list, then set its role. To change several at once, hold **Ctrl** to add pieces one by one, or **Shift** in the list to take a whole range. Double-click a piece in the list to see it up close. There can be only one **Cord** and one **Clasp**. A **Pendant** can have several pieces if they belong to the same mesh. If the clasp is welded to the cord, separate them in Blender first.
+Click a piece in the Scene view or in the list, then set its role. To change several at once, hold **Ctrl** to add pieces one by one, or **Shift** in the list to take a whole range. Double-click a piece in the list to see it up close. There can be only one **Cord** and one **Clasp**. A **Pendant** can have several pieces if they belong to the same mesh. Any number of pieces can be a **Charm**, and those that touch each other move as one. If the clasp is welded to the cord, separate them in Blender first.
+
+The tool chooses these roles by itself. The biggest ornament that hangs at the front is the pendant, and the others on the cord are charms. The name of an object counts first, so everything in one called “Charms” becomes a charm. A charm hangs straight down and leans on the body where that is in the way. A bead or a gem that sits on the cord turns with it. A tassel with loose threads moves in one piece, and so does a hanging chain. A pendant made of several meshes becomes a charm, because only pieces of one mesh can be the **Pendant**. It hangs and swings all the same.
 
 ## Trace the cord yourself
 
@@ -33,7 +36,7 @@ The list **The necklace lies over** in the **Adjust** step shows the meshes near
 
 - Fur and hair are tucked away under **Show fur and hair**, because a necklace rarely lies on top of them. A ticked one has its own **Lie on it** slider. The tool knows fur by its name, such as “Mane” or “Fluff”. Any other mesh counts as clothing, which always stays whole.
 - Drag a mesh into **Add clothing** if it is missing from the list.
-- An avatar without a humanoid rig starts with its largest mesh ticked. Check the list, because the tool cannot tell where the neck is.
+- An avatar without a humanoid rig starts with its largest mesh ticked. Check the list, because the tool cannot tell where the neck is. Charms then hang straight down and do not lean on the body, so look for spots where they go in.
 - If a mesh is gone since you saved the fit, the window asks for a replacement or lets you remove it.
 
 **Let Fur Clip Through** leaves out separate parts of a mesh. Fur that is joined to the body without a gap cannot be chosen separately.
@@ -58,6 +61,8 @@ The body breathes with blend shapes. The tool measures the skin under the neckla
 - The necklace gets closer to the body than at rest only if it cannot be avoided. The window tells you by how much when you press **Play**.
 - A pendant that is a separate object stays in one piece and keeps its swing. Unity can only move skinned meshes this way, so the pendant is drawn by a skinned copy named **(breathing)** underneath it, and its own renderer is switched off. This adds one skinned mesh to the avatar.
 - Toggles that switch the whole necklace or pendant on and off keep working. An animation that changes the pendant’s own renderer or material has to use the copy instead.
+- Charms move with the cord in the same way. Each charm that is a separate object also gets a skinned copy.
+- Several charms in one mesh go to different places, so the fit has to reshape that mesh. Without breathing or a swing, a copy named **(fitted)** then draws it. Something that you had hidden stays hidden.
 - A clasp that is a separate object stays still, because the neck hardly moves.
 - The body’s breathing shapes must be at 0 while you fit.
 
@@ -65,15 +70,16 @@ All of this is added to the copy that is uploaded or played.
 
 ## How the swing works
 
-- The tool adds an object named **Cord Swing** with **Pendant Swing** inside it, and draws the cord and the pendant with skinned copies named **(swinging)**. If only one of them can move, only that one is added. Their own renderers are switched off. With breathing, one copy does both. Your model and prefab files do not change.
+- The tool adds an object named **Cord Swing** with **Pendant Swing** inside it, and draws the cord and the pendant with skinned copies named **(swinging)**. If only one of them can move, only that one is added. Charms each get a **Charm Swing**, and everything is then inside an object named **Necklace Swing**. Their own renderers are switched off. With breathing, one copy does both. Your model and prefab files do not change.
 - If only the pendant swings and it is an object of its own that already turns around the right point, it gets the PhysBone itself and nothing else is added.
-- Only the front of the cord moves. The movement fades out towards the shoulders. A cord that lies flat on the body stays still, and so does one that a charm hangs on, because the charm would stay behind.
+- Only the front of the cord moves. The movement fades out towards the shoulders. It also ends before the first hanging charm on each side, and the cord stays still if a charm hangs close to its middle. A cord that lies flat on the body stays still, and so does one with a detail on it that you set to **Ignore**, because the detail would stay behind.
+- Each charm swings to the side up to half the gap to its neighbor, because nothing else stops two charms from passing through each other. All charms share one limit, because one PhysBone moves them. If some have less room than the others, they can stay still so that the others move more.
 - Each limit is a cone that leans away from the body. If there is not enough room for the chosen angle, the cone gets smaller, and the window tells you.
 - The limits are measured in the pose you fitted in. When the avatar bends far forward or lies down, the body can still come closer than that.
 - Standing upright, the necklace hangs exactly as it was fitted. Gravity only pulls once the avatar leans.
-- The swing adds one PhysBone that moves both the cord and the pendant. Its curves hold the two limits, so do not flatten them. VRChat on mobile removes all PhysBones of an avatar that has too many.
+- The swing adds one PhysBone that moves the cord, the pendant and all charms. Its curves hold their limits, so do not flatten them. With charms, some bones named **Still** only keep the others in order, so do not remove them. VRChat on mobile removes all PhysBones of an avatar that has too many.
 - The PhysBone is made during the upload. To change it by hand, for example to give it a parameter, [change the necklace for good](#change-the-necklace-for-good) first.
-- Bones and PhysBones that came with the necklace move along with the fit. **Replace them** removes the PhysBones that move the cord or the pendant and remembers them. PhysBones on other details, such as charms, always stay.
+- Bones and PhysBones that came with the necklace move along with the fit. **Replace them** removes the PhysBones that move the cord, the pendant or a charm and remembers them. PhysBones on details that you set to **Ignore** always stay.
 
 
 ## Measurements
@@ -82,7 +88,7 @@ All of this is added to the copy that is uploaded or played.
 
 - **Show measurements in the Scene view** draws the fitted shape as lines and marks the closest point.
 - **Compare with automatic fit** puts your version beside the untouched one.
-- **Override pendant clearance** and **Override clasp clearance** give that part its own gap. Otherwise it uses **Distance from body**. A negative gap lets the part sink in by that much. The pendant stays farther out if the cord it hangs on would otherwise come too close.
+- **Override pendant clearance** and **Override clasp clearance** give that part its own gap. Otherwise it uses **Distance from body**. Charms use the gap of the pendant. Without a pendant it is called **Override charm clearance**. A negative gap lets the part sink in by that much. The pendant stays farther out if the cord it hangs on would otherwise come too close.
 - **Inspect section** and **Show minimum** move the magnified cut along the cord.
 - **Left Shoulder lift** and **Right Shoulder lift** appear once you lift a shoulder. **Narrow** moves only one spot, **Local** a few centimeters around it, and **Spread** the most, for the gentlest bend.
 

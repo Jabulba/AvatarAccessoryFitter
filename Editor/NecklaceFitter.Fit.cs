@@ -33,6 +33,12 @@ namespace Jabulba.AvatarAccessoryFitter
             /// <summary>Turns the original necklace to face the same way as the avatar.</summary>
             internal Quaternion Facing = Quaternion.identity;
             internal Quaternion? EndTurn;
+            /// <summary>What hangs or sits on the cord besides the pendant, and the body it stays off.</summary>
+            internal IReadOnlyList<NecklaceFitter.Charm> Charms = System.Array.Empty<NecklaceFitter.Charm>();
+            internal BodyVolume Under;
+            /// <summary>Extra room in millimeters that each charm asks of <see cref="Under"/>, which is only accurate to a fraction of a cell.</summary>
+            internal float[] CharmRoom;
+            internal FittingSurfacePreview UnderSurface;
             /// <summary>Repeat this fit quickly with another front drop and sideways shift.
             /// It may touch the body by a fraction of a millimeter. On other fur, if there is any, it is only a rough picture.</summary>
             internal System.Func<float, float, (BodyVolume cord, BodyVolume pendant)?, CordFitPreview> Drag;
@@ -141,6 +147,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 Origin = marks[(int)CordLandmark.Front],
                 Right = drape.Right,
                 Forward = drape.Forward,
+                Charms = fitter.SourceCharms(sections.SourcePath),
                 Drag = (drop, shift, _) => Project(fitter, sections, surface, indices, triangles, marks, pendant, drop, shift)
             };
             return new CordFitPreview(fitter, fitted, sections, landmarkSections, surface, indices, triangles, pendant, layout);
@@ -149,7 +156,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal CordFitPreview(NecklaceFitter fitter, Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
             IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, PendantPlacement pendant,
             Layout layout, CordFitPreview baseline = null,
-            float[] rightWeights = null, float[] leftWeights = null)
+            float[] rightWeights = null, float[] leftWeights = null, bool breathes = false)
         {
             fittingSurface = surface;
             this.sections = sections;
@@ -159,6 +166,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Triangles = triangles;
             OpenCord = fitter.OpenCord;
             fitter.FitClasp(this, sections.SourcePath, fitted, surface, layout.Facing, layout.EndTurn.HasValue);
+            fitter.FitCharms(this, sections.SourcePath, fitted, breathes ? surface : layout.UnderSurface ?? surface, layout, breathes ? baseline : null);
             this.pendant = pendant;
             this.layout = layout;
             EndsAtPendant = fitter.EndsAtPendant;
@@ -300,6 +308,7 @@ namespace Jabulba.AvatarAccessoryFitter
             signature.Append(horizontalShiftMm);
             AppendFur(ref signature, surface);
             AppendClaspSignature(ref signature);
+            AppendCharmSignature(ref signature);
             var (pivot, angle, axis) = FindSwing();
             AppendPendantSignature(ref signature, pivot, angle, axis);
             signature.Append(path);

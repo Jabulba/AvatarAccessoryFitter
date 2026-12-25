@@ -24,13 +24,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             (part is Transform node && node != root.transform ? node.localPosition.ToString("F6") + node.localRotation.ToString("F6") : "")));
 
         [Test]
-        public void OnlyTheUploadedCopyGetsTheFit([Values("GoodRig")] string model)
+        public void OnlyTheUploadedCopyGetsTheFit([Values("GoodRig", "CharmsMixed")] string model)
         {
             bool swings = NecklaceFitter.HasPhysBones;
             var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, new List<Object>());
             var necklace = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
                 $"Packages/com.jabulba.avatar-accessory-fitter/Tests/Editor/Necklaces/{model}.fbx"), avatar.transform);
             string name = necklace.name;
+            // The creator hid this charm.
+            if (necklace.transform.Find("Bell") is Transform hidden && hidden) hidden.GetComponent<Renderer>().enabled = false;
             window.ChooseNecklace(necklace);
             window.ChooseAvatar(avatar);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
@@ -63,6 +65,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(worn.GetComponent<FittedNecklace>(), Is.Null);
             Assert.That(PhysBones(worn).Length, Is.EqualTo(swings ? 1 : 0));
             Assert.That(Apart(Drawn(worn), expected), Is.LessThan(.0001f));
+            Assert.That(worn.GetComponentsInChildren<Renderer>().Any(part => part.enabled && part.name.StartsWith("Bell")), Is.False);
             Assert.That(worn.GetComponentsInChildren<SkinnedMeshRenderer>().Where(skin => skin.enabled).All(skin => AssetDatabase.Contains(skin.sharedMesh)), Is.True);
             Assert.That(AssetDatabase.GetAllAssetPaths().Except(files).All(path => path.StartsWith(Temporary)), Is.True);
             AssetDatabase.DeleteAsset(Temporary);

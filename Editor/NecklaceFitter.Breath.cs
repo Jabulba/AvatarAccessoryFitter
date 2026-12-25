@@ -69,6 +69,7 @@ namespace Jabulba.AvatarAccessoryFitter
             internal readonly List<(int a, int b, float t)> Edges;
             /// <summary>The gap each part has at rest. A fit that was accepted with a smaller gap only has to keep that one.</summary>
             internal readonly float CordMm, ClaspMm, PendantMm;
+            internal readonly float[] CharmMm;
 
             internal MovedSurface(CordFitPreview fit, SkinMotion skin)
             {
@@ -76,7 +77,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 // A few hundred points say enough about where a pendant touches.
                 int step = Mathf.Max(1, (fit.Pendant?.Vertices.Count ?? 0) / 400);
                 var pendant = fit.Pendant?.Vertices.Where((_, i) => i % step == 0).ToArray() ?? Array.Empty<Vector3>();
-                var necklace = fit.Path.Concat(pendant).Concat(fit.Clasp?.Vertices ?? Array.Empty<Vector3>()).ToArray();
+                var necklace = fit.Path.Concat(pendant).Concat(fit.Clasp?.Vertices ?? Array.Empty<Vector3>()).Concat(fit.Charms.SelectMany(PointsOf)).ToArray();
                 // Skin farther away cannot reach the necklace during a breath.
                 const float reach = .05f;
                 var all = fit.fittingSurface.Triangles;
@@ -97,11 +98,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 CordMm = Mathf.Min(fit.RequestedClearanceMm, Gap(still, CordPoints(fit.Vertices)));
                 ClaspMm = fit.Clasp == null ? 0 : Mathf.Min(fit.Clasp.RequestedMm, Gap(still, fit.Clasp.Vertices));
                 PendantMm = fit.Pendant == null ? 0 : Mathf.Min(fit.Pendant.RequestedMm, (float)Measure(still, fit.Pendant.Vertices, fit.Pendant).MeasuredMm);
+                CharmMm = fit.Charms.Select(charm => Mathf.Min(charm.Parts[0].RequestedMm, Gap(still, PointsOf(charm)))).ToArray();
                 ExactCordMm = Mathf.Min(fit.RequestedClearanceMm,
                     (float)still.ClearanceIndex.Measure(fit.Vertices, fit.Triangles, fit.RequestedClearanceMm, out _).MeasuredMm);
             }
 
             readonly float ExactCordMm;
+
+            /// <summary>There can be many charms, so a few points of each have to do.</summary>
+            internal static Vector3[] PointsOf(FittedCharm charm) => NecklaceFitter.Some(charm.Parts.SelectMany(part => part.Vertices).ToArray(), 60).ToArray();
 
             /// <summary>The exact gap of the pendant. Its faces are large, so skin can poke through between its corners.</summary>
             internal static ClearanceReading Measure(FittingSurfacePreview body, IReadOnlyList<Vector3> vertices, RigidFitPreview part) =>
@@ -228,7 +233,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 for (int i = 0; i < fitted.Length; i++)
                     fitted[i] = Path[i] + Vector3.Lerp(moves[i] + extra[i], travel, toFront[i]) * free[i];
                 var moved = new CordFitPreview(fitter, fitted, sections, landmarkSections, body, SourceIndices, Triangles,
-                    pendant?.On(body), layout, this, rightShoulderWeights, leftShoulderWeights);
+                    pendant?.On(body), layout, this, rightShoulderWeights, leftShoulderWeights, true);
                 if (pass == passes) return moved;
                 var push = new Vector3[moves.Length];
                 bool passed = true;
@@ -248,6 +253,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (Clasp != null && !holdClasp)
                     foreach (var (i, missing) in surface.TooClose(body, moved.Clasp.Vertices, surface.ClaspMm))
                         Push(Polyline.Nearest(fitted, moved.Clasp.Vertices[i]), body.ClearanceIndex.Nearest(moved.Clasp.Vertices[i]), missing);
+                for (int k = 0; k < moved.Charms.Count; k++)
+                {
+                    var hanging = MovedSurface.PointsOf(moved.Charms[k]);
+                    var (a, b, _) = moved.Charms[k].Source.At;
+                    foreach (var (i, missing) in surface.TooClose(body, hanging, surface.CharmMm[k]))
+                        foreach (int section in new[] { a, b }) Push(section, body.ClearanceIndex.Nearest(hanging[i]), missing);
+                }
                 if (Pendant != null)
                 {
                     var reading = MovedSurface.Measure(body, moved.Pendant.Vertices, moved.Pendant);
@@ -305,7 +317,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             // Only the skin around the necklace matters.
             var reach = new Bounds(rest.Front, Vector3.zero);
-            foreach (var point in rest.Vertices.Concat(rest.Pendant?.Vertices ?? Array.Empty<Vector3>())) reach.Encapsulate(point);
+            foreach (var point in rest.Vertices.Concat(rest.RigidParts.SelectMany(part => part.Vertices))) reach.Encapsulate(point);
             reach.Expand(.24f);
             var still = Pose(false);
             var corners = new List<(int part, int vertex)>();

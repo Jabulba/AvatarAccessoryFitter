@@ -32,9 +32,17 @@ The rigid fastener on a necklace. It moves and turns with the **cord** while kee
 
 The rigid ornament suspended from the **cord**. It can swing without changing shape.
 
+**Charm**
+
+Any other ornament on the **cord**. It keeps its size and its relative place along the **cord**. Most charms hang down like the **pendant** and can swing.
+
+**Bead**
+
+A **charm** that sits on the **cord** instead of hanging from it. It turns with the **cord** and does not swing by itself.
+
 **Attachment point**
 
-The place where the **cord** passes through or connects to the **pendant**. The two parts meet here even when their sizes differ.
+The place where the **cord** passes through or connects to the **pendant** or a **charm**. The two parts meet here even when their sizes differ.
 
 **Swing pivot**
 
@@ -42,7 +50,7 @@ The point around which the **pendant** swings. It can coincide with the **attach
 
 **Swing**
 
-The movement that a PhysBone gives the **pendant** around its **swing pivot** and the front of the **cord** around the middle between the shoulders. Each ends at a limit that keeps it out of the **fitting surface**.
+The movement that a PhysBone gives the **pendant** around its **swing pivot**, each hanging **charm** around its **attachment point** and the front of the **cord** around the middle between the shoulders. Each ends at a limit that keeps it out of the **fitting surface**.
 
 **Resting orientation**
 

@@ -128,31 +128,43 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void ThePendantMovesAsOneRigidPartWithoutLosingItsTransform()
+        public void ThePendantAndACharmMoveAsRigidPartsWithoutLosingTheirTransform()
         {
             var clip = Breather();
-            var pendant = HangPendant();
+            Vector3 front = Fitter.Landmark(CordLandmark.Front).Value, middle = (front + Fitter.Landmark(CordLandmark.Back).Value) / 2;
+            var charm = Object.Instantiate(HangPendant(), first.transform);
+            charm.name = "Charm";
+            charm.transform.position = middle + Quaternion.AngleAxis(35, Vector3.up) * (front - middle);
+            charm.transform.localScale *= .5f;
+            var pendant = first.transform.Find("Pendant").gameObject;
+            window.Select(first);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             Fitter.SelectAvatar(breather);
             if (!Fitter.RestsOn(chest.gameObject)) Fitter.AddFittingSurface(chest.gameObject);
-            Fitter.SelectPiece(Fitter.Pieces.ToList().FindIndex(piece => piece.Renderer.gameObject == pendant));
-            Fitter.AssignRole(PieceRole.Pendant);
+            foreach (var (part, role) in new[] { (pendant, PieceRole.Pendant), (charm, PieceRole.Charm) })
+            {
+                Fitter.SelectPiece(Fitter.Pieces.ToList().FindIndex(piece => piece.Renderer.gameObject == part));
+                Fitter.AssignRole(role);
+            }
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Fitter.SetBreathing(clip);
             var fit = window.BakeAnyway(_ => true) ?? Bake();
             Assert.That(fit, Is.Not.Null, Fitter.LastBakeError);
             generatedIds.Add(fit.MeshGuid);
 
-            var copy = Breathing(first).Single(skin => skin.transform.parent == pendant.transform);
-            Assert.That(pendant.GetComponent<MeshRenderer>().enabled, Is.False);
-            var rest = Drawn(copy);
-            var original = Drawn(pendant.GetComponent<MeshRenderer>());
-            for (int i = 0; i < rest.Length; i++) Assert.That(Vector3.Distance(rest[i], original[i]), Is.LessThan(.00001f));
-            Breathe(first, 100);
-            var full = Drawn(copy);
-            var move = full[0] - rest[0];
-            Assert.That(move.magnitude, Is.InRange(Rise * .9f, Rise * 1.2f));
-            for (int i = 0; i < rest.Length; i++) Assert.That(Vector3.Distance(full[i] - rest[i], move), Is.LessThan(.00001f));
+            foreach (var part in new[] { pendant, charm })
+            {
+                Breathe(first, 0);
+                var copy = Breathing(first).Single(skin => skin.transform.parent == part.transform);
+                Assert.That(part.GetComponent<MeshRenderer>().enabled, Is.False);
+                var rest = Drawn(copy);
+                Assert.That(Apart(rest, Drawn(part.GetComponent<MeshRenderer>())), Is.LessThan(.00001f));
+                Breathe(first, 100);
+                var full = Drawn(copy);
+                var move = full[0] - rest[0];
+                Assert.That(move.magnitude, Is.InRange(Rise * .9f, Rise * 1.2f), part.name);
+                for (int i = 0; i < rest.Length; i++) Assert.That(Vector3.Distance(full[i] - rest[i], move), Is.LessThan(.00001f));
+            }
         }
 
         [Test]

@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
-    public enum PieceRole { Unknown, Cord, Clasp, Pendant, Ignore }
+    public enum PieceRole { Unknown, Cord, Clasp, Pendant, Ignore, Charm }
 
     [Serializable]
     public sealed class NecklacePiece
@@ -33,6 +33,7 @@ namespace Jabulba.AvatarAccessoryFitter
             PieceRole.Cord => Color.cyan,
             PieceRole.Clasp => new Color(1, .55f, .12f),
             PieceRole.Pendant => new Color(.84f, .47f, 1),
+            PieceRole.Charm => new Color(.45f, .9f, .55f),
             PieceRole.Ignore => Color.gray,
             _ => Color.red
         };
@@ -118,13 +119,20 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        internal static Vector3[] CapturePose(SkinnedMeshRenderer skinned, Mesh source = null)
+        /// <param name="binds">Ties a mesh to its bones where a fit moved them, for a part that a copy draws.</param>
+        internal static Vector3[] CapturePose(SkinnedMeshRenderer skinned, Mesh source = null, Matrix4x4[] binds = null)
         {
             var posed = new Mesh();
             try
             {
                 skinned.BakeMesh(posed, true);
                 var positions = posed.vertices;
+                if (binds != null)
+                {
+                    Matrix4x4[] moved = CordSkin.Matrices(skinned, skinned.sharedMesh), still = CordSkin.Matrices(skinned, skinned.sharedMesh, binds);
+                    for (int i = 0; i < positions.Length; i++) positions[i] = still[i].MultiplyPoint3x4(moved[i].inverse.MultiplyPoint3x4(positions[i]));
+                    return positions;
+                }
                 if (!source || source == skinned.sharedMesh) return positions;
 
                 // A retained fit differs from the source by base displacements.
@@ -147,13 +155,13 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int i = 0; i < sourceIndices.Length; i++) vertices[i] = positions[sourceIndices[i]];
         }
 
-        internal static IEnumerable<NecklacePiece> Capture(Renderer renderer, Mesh mesh)
+        internal static IEnumerable<NecklacePiece> Capture(Renderer renderer, Mesh mesh, Matrix4x4[] binds = null)
         {
             using var snapshot = MeshUtility.AcquireReadOnlyMeshData(mesh);
             var data = snapshot[0];
             using var source = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp);
             data.GetVertices(source);
-            var positions = renderer is SkinnedMeshRenderer skinned ? CapturePose(skinned, mesh) : source.ToArray();
+            var positions = renderer is SkinnedMeshRenderer skinned ? CapturePose(skinned, mesh, binds) : source.ToArray();
 
             // Connect on the original surface, before skinning. Keep separate
             // attribute vertices at UV and normal seams in the captured piece.
@@ -213,6 +221,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 "ignore" => PieceRole.Ignore,
                 "clasp" => PieceRole.Clasp,
+                "charm" or "charms" or "bead" or "beads" => PieceRole.Charm,
                 _ => PieceRole.Unknown
             };
         }

@@ -1,4 +1,4 @@
-"""Builds the nine test necklaces from code and exports one FBX for each.
+"""Builds the test necklaces from code and exports one FBX for each.
 
   blender --background --factory-startup --python make_necklaces.py -- [OUTPUT_FOLDER] [ModelName ...]
 
@@ -72,7 +72,7 @@ def tube(centers, sides, closed):
         after = centers[(i + 1) % n] if closed or i < n - 1 else centers[i]
         tangents.append((after - before).normalized())
     # Carry one direction along the cord so that the rings do not twist.
-    up = Vector((0, 0, 1))
+    up = Vector((0, 0, 1)) if abs(tangents[0].z) < .9 else Vector((1, 0, 0))   # a hanging thread runs along Z
     ups = []
     for t in tangents:
         up = (up - t * up.dot(t)).normalized()
@@ -372,9 +372,82 @@ def open_cord():
     add_object("Pendant", pendant(c[30]), origin=c[30])
 
 
+# Charms, beads and a tassel
+
+def hung(shape, ring, c, scale=.45):
+    """The same drop, smaller, turned so that the cord runs through its loop."""
+    points, faces, uvs, smooth = shape(Vector())
+    t = (c[(ring + 1) % RINGS] - c[ring - 1]).normalized()
+    turn = Matrix.Rotation(math.atan2(t.y, t.x), 3, 'Z')
+    return [c[ring] + turn @ (p * scale) for p in points], faces, uvs, smooth
+
+def tassel():
+    """A cap with 24 threads, each its own island."""
+    c = loop_centers()
+    add_object("Cord", tube(c, SIDES, True))
+    drop = pendant(Vector())
+    parts = [([c[0] + p * .35 for p in drop[0]], *drop[1:])]
+    top = c[0] + Vector((0, 0, -14)) * MM
+    for i in range(24):
+        a = 2 * math.pi * i / 24
+        r = 2.6 if i % 2 else 1.4
+        path = [top + Vector((math.cos(a) * r, math.sin(a) * r, -k * 5.5)) * MM for k in range(9)]
+        v, f, u, s = tube(path, SIDES, False)
+        mid = [path[k // SIDES] for k in range(len(v))]
+        parts.append(([m + (p - m) * .3 for p, m in zip(v, mid)], f, u, s))
+    add_object("Tassel", *parts, origin=c[0])
+
+def bead(c, ring, radius, half):
+    """A bead with a bore. The cord runs through it and it sits still on the cord."""
+    around, profile = 10, []
+    for i in range(7):
+        a = math.pi * (i / 6 * .7 + .15)
+        profile.append((-half * math.cos(a) / math.cos(.15 * math.pi), radius * math.sin(a)))
+    profile += [(half, 1.5), (-half, 1.5)]
+    t = (c[(ring + 1) % RINGS] - c[ring - 1]).normalized()
+    u = t.cross(Vector((0, 0, 1))).normalized()
+    v = t.cross(u)
+    k, points, faces, uvs = len(profile), [], [], []
+    for i in range(around):
+        a = 2 * math.pi * i / around
+        points += [c[ring] + (t * x + (u * math.cos(a) + v * math.sin(a)) * r) * MM for x, r in profile]
+    for i in range(around):
+        for j in range(k):
+            n, m = (i + 1) % around, (j + 1) % k
+            faces.append((i * k + j, n * k + j, n * k + m, i * k + m))
+            uvs.append(((.6, .3), (.65, .3), (.65, .35), (.6, .35)))
+    return points, faces, uvs, True
+
+# ring: size. The two on the wearer's right hang close together, and the last one is almost on the shoulder.
+MIXED = {"Star": (5, .5), "Moon": (59, .42), "Shell": (57, .34), "Bell": (12, .4)}
+BEADS = [3, 8, 61, 55, 53]
+
+def charms_mixed():
+    c = loop_centers()
+    add_object("Cord", tube(c, SIDES, True))
+    add_object("Pendant", pendant(c[0]), origin=c[0])
+    for name, (ring, size) in MIXED.items():
+        add_object(name, hung(pendant, ring, c, size), origin=c[ring])
+    add_object("Beads", *[bead(c, ring, 3.2, 2.6) for ring in BEADS])
+
+def charms_own_mesh():
+    """A plain cord, and one mesh with the pendant and four charms that each hang from their own bone."""
+    c = loop_centers()
+    add_object("Cord", tube(c, SIDES, True))
+    shapes, bones, weights = [pendant(c[0])], [("Root", None, c[32], c[32] + Vector((0, 0, .02)))], []
+    bones.append(("PendantBone", "Root", c[0], c[0] - Vector((0, 0, .02))))
+    weights += [{"PendantBone": 1}] * len(shapes[0][0])
+    for name, (ring, size) in MIXED.items():
+        shapes.append(hung(pendant, ring, c, size))
+        bones.append((name + "Bone", "Root", c[ring], c[ring] - Vector((0, 0, .02))))
+        weights += [{name + "Bone": 1}] * len(shapes[-1][0])
+    skin(add_object("Ornaments", *shapes), add_armature("Armature", bones), weights)
+
+
 MODELS = {"PlainSplit": plain_split, "PlainMerged": plain_merged, "OneBone": one_bone, "GoodRig": good_rig_model,
           "BadWeights": bad_weights, "PendantBoneOnly": pendant_bone_only, "PlainCord": plain_cord,
-          "OpenCord": open_cord}
+          "OpenCord": open_cord,
+          "CharmsMixed": charms_mixed, "CharmsOwnMesh": charms_own_mesh, "Tassel": tassel}
 
 
 # --- Export -------------------------------------------------------------------------------

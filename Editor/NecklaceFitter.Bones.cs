@@ -22,6 +22,22 @@ namespace Jabulba.AvatarAccessoryFitter
                 .Where(i => bones[i] && shares[i] > 0).OrderByDescending(i => shares[i]).Select(i => bones[i]).ToArray();
         }
 
+        readonly Dictionary<(Renderer, int first, int count), Transform[]> bonesByPiece = new();
+
+        /// <summary>The bones that move this one part, the strongest first.</summary>
+        Transform[] BonesOf(RigidFitPreview part) => BonesOf(part.Renderer, part.SourceIndices);
+
+        Transform[] BonesOf(Renderer renderer, IReadOnlyList<int> vertices)
+        {
+            if (!HasBones(renderer)) return Array.Empty<Transform>();
+            var key = (renderer, vertices[0], vertices.Count);
+            if (bonesByPiece.TryGetValue(key, out var known) && known.All(bone => bone)) return known;
+            var skin = (SkinnedMeshRenderer)renderer;
+            var shares = Shares(skin, SharedMesh(skin), vertices);
+            return bonesByPiece[key] = Enumerable.Range(0, Mathf.Min(shares.Length, skin.bones.Length))
+                .Where(i => skin.bones[i] && shares[i] > 0).OrderByDescending(i => shares[i]).Select(i => skin.bones[i]).ToArray();
+        }
+
         /// <summary>How much weight each bone has on these vertices.</summary>
         static float[] Shares(SkinnedMeshRenderer skin, Mesh mesh, IEnumerable<int> vertices)
         {
@@ -78,13 +94,14 @@ namespace Jabulba.AvatarAccessoryFitter
 
             var (_, rootTurn) = RootPose(fit);
             rootTurn *= Quaternion.Inverse(necklace.transform.rotation);
-            var parts = new[] { (part: fit.Pendant, role: PieceRole.Pendant), (part: fit.Clasp, role: PieceRole.Clasp) };
+            // The pendant decides first where a bone goes that several parts share.
+            var parts = fit.RigidParts.OrderByDescending(part => part == fit.Pendant).ToArray();
             var skin = HasBones(cord) ? (SkinnedMeshRenderer)cord : null;
             var source = SourceMesh(cord);
             Matrix4x4[] joints = null, binds = null;
             Vector3[] posed = null;
             var weight = new float[source.bindposeCount];
-            var ornaments = new[] { new float[source.bindposeCount], new float[source.bindposeCount] };
+            var ornaments = parts.Select(_ => new float[source.bindposeCount]).ToArray();
             Vector3[] before = new Vector3[source.bindposeCount], after = new Vector3[source.bindposeCount];
             if (skin)
             {
@@ -101,27 +118,34 @@ namespace Jabulba.AvatarAccessoryFitter
                     after[bone] += fit.Vertices[i] * share;
                 });
                 for (int k = 0; k < parts.Length; k++)
-                    if (parts[k].part?.Renderer == cord) ornaments[k] = Shares(skin, source, parts[k].part.SourceIndices);
+                    if (parts[k].Renderer == cord) ornaments[k] = Shares(skin, source, parts[k].SourceIndices);
             }
             float loop = Vector3.Distance(fit.Front, fit.Path[fit.LandmarkSection(CordLandmark.Back)]);
+            var shaped = MeshesToShape(fit).ToHashSet();
+            var ofCord = BonesOf(cord, PieceRole.Cord);
             foreach (var bone in bones)
             {
-                // A pendant or clasp of its own has to move as one piece with its bones.
-                var (part, _) = parts.FirstOrDefault(item => item.part != null && item.part.Renderer != cord && BonesOf(item.part.Renderer, item.role).Contains(bone));
+                // A part with its own mesh has to move as one piece with its bones, unless the fit reshapes that mesh. Then the cord comes first.
+                var part = parts.FirstOrDefault(item => item.Renderer != cord && BonesOf(item).Contains(bone) && !(shaped.Contains(item.Renderer) && ofCord.Contains(bone)));
                 if (part != null)
                 {
-                    Go(bone, part.RendererToWorld * part.Renderer.transform.worldToLocalMatrix, bone.localToWorldMatrix);
+                    var own = (SkinnedMeshRenderer)part.Renderer;
+                    int at = Array.IndexOf(own.bones, bone);
+                    Go(bone, part.RendererToWorld * own.transform.worldToLocalMatrix, FittedBinds(own) is { } tied
+                        ? own.transform.localToWorldMatrix * CordSkin.Joints(own, own.sharedMesh, tied)[at] * own.sharedMesh.bindposes[at].inverse : bone.localToWorldMatrix);
                     continue;
                 }
                 int index = skin ? Array.IndexOf(skin.bones, bone, 0, joints.Length) : -1;
                 if (index < 0) continue;
                 // Where the bone was before any fit.
                 var from = cord.transform.localToWorldMatrix * joints[index] * binds[index].inverse;
-                int ornament = ornaments[0][index] >= ornaments[1][index] ? 0 : 1;
+                int ornament = -1;
+                for (int k = 0; k < parts.Length; k++)
+                    if (ornaments[k][index] > (ornament < 0 ? 0 : ornaments[ornament][index])) ornament = k;
                 // A bone that also moves the cord belongs there, however much of the pendant hangs on it.
-                if (ornaments[ornament][index] > 0 && weight[index] < fit.SourceIndices.Count * .02f)
+                if (ornament >= 0 && weight[index] < fit.SourceIndices.Count * .02f)
                 {
-                    Go(bone, parts[ornament].part.Displacement, from);
+                    Go(bone, parts[ornament].Displacement, from);
                     continue;
                 }
                 Vector3 position = from.GetColumn(3);
@@ -137,14 +161,30 @@ namespace Jabulba.AvatarAccessoryFitter
             return result;
         }
 
-        /// <summary>Tie the fitted cord to its bones where they are now. Its shape stays the same.</summary>
-        void Rebind(Mesh mesh, PlacedCord placed, Func<Transform, Transform> copy = null)
+        /// <summary>How a mesh that the worn fit reshaped is tied to its bones where they are now. With this, the original is always seen in its original pose.
+        /// Null for the cord, which wears its own fit, and for parts that simply go where their bones go.</summary>
+        Matrix4x4[] FittedBinds(Renderer renderer)
+        {
+            if (renderer == cord || !HasBones(renderer) || !necklace) return null;
+            // This is also needed before the cord is known.
+            var carriers = Histories.Where(item => item.Key && item.Value).SelectMany(item => item.Value.versions.Where(version => version.Mesh && version.Mesh == SharedMesh(item.Key)))
+                .SelectMany(version => version.breath?.carriers ?? Array.Empty<SavedBreath.Carrier>()).ToArray();
+            if (carriers.Length == 0) return null;
+            string id = NecklaceHistory.Id(renderer);
+            var mesh = SharedMesh(renderer);
+            var fitted = carriers.FirstOrDefault(carrier => carrier.rendererId == id).mesh;
+            // A breathing copy of a part that was not reshaped still has the original ones.
+            return fitted && fitted.bindposeCount == mesh.bindposeCount && !fitted.bindposes.SequenceEqual(mesh.bindposes) ? fitted.bindposes : null;
+        }
+
+        /// <summary>Tie a fitted mesh to its bones where they are now. Its shape stays the same.</summary>
+        void Rebind(Renderer renderer, Mesh mesh, PlacedCord placed, Func<Transform, Transform> copy = null)
         {
             if (placed.Joints == null || BonesToFit() is not { Length: > 0 } moved) return;
             copy ??= node => node;
-            var bones = ((SkinnedMeshRenderer)cord).bones;
+            var bones = ((SkinnedMeshRenderer)renderer).bones;
             var binds = mesh.bindposes;
-            var toWorld = copy(cord.transform).localToWorldMatrix;
+            var toWorld = copy(renderer.transform).localToWorldMatrix;
             for (int i = 0; i < binds.Length; i++)
                 if (moved.Contains(bones[i])) binds[i] = copy(bones[i]).worldToLocalMatrix * toWorld * placed.Joints[i];
             mesh.bindposes = binds;
