@@ -60,6 +60,33 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
         }
 
+        // The corners of this part are all outside. Only the middle of it goes through the surface.
+        [Test]
+        public void APartThatGoesThroughASurfaceBetweenItsCornersClips()
+        {
+            var window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            var root = new GameObject("Fit pose");
+            var mesh = new Mesh { vertices = new[] { Vector3.zero, new Vector3(8, 0, 0) / 1024, new Vector3(8, 8, 5) / 1024 }, triangles = new[] { 0, 1, 2 } };
+            try
+            {
+                var necklace = new GameObject("Necklace");
+                necklace.transform.SetParent(root.transform, false);
+                window.Workflow.SelectNecklace(necklace);
+                window.Workflow.AddFittingSurface(CreateSurface(root, mesh, "Body"));
+                var part = new[] { new Vector3(10, 1, 8) / 1024, new Vector3(4, -1, 2) / 1024, new Vector3(9, 2, -2) / 1024 };
+                var gap = window.Workflow.CaptureFittingSurface().Measure(part, new[] { 0, 1, 2 }, 0);
+                Assert.That(gap.Passes, Is.False);
+                Assert.That(gap.MeasuredMm, Is.EqualTo(-1.718355938).Within(.000001));
+            }
+            finally
+            {
+                Undo.ClearUndo(window.Workflow);
+                Object.DestroyImmediate(window);
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(mesh);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void QuadsAreCapturedWithOrWithoutATriangleSubmesh(bool mixed)

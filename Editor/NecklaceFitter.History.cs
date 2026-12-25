@@ -358,7 +358,7 @@ namespace Jabulba.AvatarAccessoryFitter
             bool Apply(bool overwrite) => version == null ? RestoreOriginal(overwrite) :
                 refit ? Refit(version, overwrite) : SwitchToFit(version, overwrite);
             if (Apply(false) || fitter.HistoryConflicts.Count == 0) return;
-            if (EditorUtility.DisplayDialog("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
+            if (Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
                 Apply(true);
         }
 

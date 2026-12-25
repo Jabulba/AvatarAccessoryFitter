@@ -27,7 +27,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (window.fitter.Necklace) return;
             window.ReviewSelection();
             // A finished necklace skips the step where the avatar is chosen.
-            if (window.Step != FitStep.Choose) window.ShowAvatar(window.fitter.AttachmentAvatar);
+            if (window.step != FitStep.Choose) window.ShowAvatar(window.fitter.AttachmentAvatar);
         }
 
         /// <summary>Open the window with this necklace.</summary>
@@ -56,6 +56,7 @@ namespace Jabulba.AvatarAccessoryFitter
             SceneView.duringSceneGui -= DrawScene;
             Undo.undoRedoPerformed -= Refresh;
             EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+            StopWaiting();
             RestoreScene();
             foreach (var shape in new[] { pointedShape, problemShape, surfaceWire }.Concat(faceWires.Values)) DestroyImmediate(shape);
             faceWires.Clear();
@@ -66,6 +67,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void OnDestroy()
         {
             DisposeDrafts();
+            Scratch.Release();
         }
 
         void Refresh()
@@ -86,12 +88,14 @@ namespace Jabulba.AvatarAccessoryFitter
             CancelFrontDrag();
             RestoreScene();
             fitter = DraftFor(ResolveNecklace(root));
-            displayedFit = bakedFit = triedOn = null;
+            displayedFit = automaticFit = bakedFit = triedOn = letGo = null;
+            afterwards = null;
             bakedBody = null;
             status = null;
             expectBaked = showOriginal = panelDrag = false;
             nearNeck = null;
             displayedSurface = null;
+            ready = false;
             selectedSection = -1;
             attachTo = null;
             otherBone = null;
@@ -179,8 +183,8 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!fitter || Playing) return;
             if (Event.current.type == EventType.Layout)
             {
-                if (stale) Sync();
-                UpdateSolidPreview();
+                if (stale) CatchUp();
+                if (!Progress.Active) UpdateSolidPreview();
             }
             if (clipping) ClipInScene(view);
             if (Event.current.type == EventType.Repaint)

@@ -174,12 +174,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public FitVersion Bake() => Bake(null);
 
-        internal FitVersion Bake(Func<BakeReview, bool> confirm)
+        /// <param name="ready">The last chance to stop. The necklace is where the fit starts from by then.</param>
+        internal FitVersion Bake(Func<BakeReview, bool> confirm, Func<bool> ready = null)
         {
             if (PlanHolder && !Building)
             {
                 FitVersion result = null;
-                WithoutPlan("Apply necklace fit", () => (result = Bake(confirm)) != null);
+                WithoutPlan("Apply necklace fit", () => (result = Bake(confirm, ready)) != null);
                 return result;
             }
             var review = ReviewBake(out var preview);
@@ -202,6 +203,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
             else if (review.Failures.Count != 0) return null;
+            if (ready != null && !ready()) return null;
             var mesh = Instantiate(SourceMesh(cord));
             try
             {
@@ -347,6 +349,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var before = CaptureSetup(owner, preview);
             var original = existing ? existing.original : before;
             var prior = existing ? existing.versions.Select(v => v.Setup).ToArray() : null;
+            Progress.Report(.4f);
             string assetPath = AssetDatabase.GenerateUniqueAssetPath(folder + "/Cord.asset");
             AssetDatabase.CreateAsset(mesh, assetPath);
             if (!AssetDatabase.Contains(mesh)) throw new InvalidOperationException("Check the generated mesh folder is writable.");
@@ -362,6 +365,7 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 TakeOffBreath("Apply necklace fit");
+                Progress.Report(.5f);
                 SceneEdit.Record(owner, "Apply necklace fit");
                 PlaceParts(preview);
                 Rebind(cord, mesh, placed);
@@ -385,7 +389,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 KeepOverride(owner);
                 Undo.FlushUndoRecordObjects();
+                Progress.Report(.7f);
                 var measured = MeasureOutput(preview, pose, null, others, out var clearance);
+                Progress.Report(.8f);
                 if (!review.Includes(measured))
                 {
                     newRisk = measured;
@@ -486,9 +492,15 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (AwaitingDecision) return null;
             StopBreath();
-            // Measure first, so that a progress bar can say what takes a moment.
-            if (fitter.ReviewBake().Problem == null) MeasureBreath(fitter.PreviewEditedFit());
-            return Finish(fitter.Bake());
+            return Finish(fitter.Bake(null, KnowsBreath));
+        }
+
+        /// <summary>Measure the breath before anything changes, while the user can still cancel. False when they did.</summary>
+        bool KnowsBreath()
+        {
+            try { MeasureBreath(fitter.PreviewEditedFit()); }
+            catch (OperationCanceledException) { return false; }
+            return true;
         }
 
         public FitVersion BakeAnyway(Func<BakeReview, bool> confirm)
@@ -496,7 +508,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (AwaitingDecision || confirm == null) return null;
             StopBreath();
             var draft = fitter;
-            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision);
+            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision, KnowsBreath);
             return Finish(result);
         }
 
@@ -508,7 +520,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (AwaitingDecision) return false;
             StopBreath();
             bool done = fitter.FitOnUpload(confirm);
-            if (!done && fitter.HistoryConflicts.Count > 0 && EditorUtility.DisplayDialog("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
+            if (!done && fitter.HistoryConflicts.Count > 0 && Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
                 done = fitter.FitOnUpload(confirm, true);
             Finish(done);
             return done;

@@ -56,6 +56,9 @@ namespace Jabulba.AvatarAccessoryFitter
             [SerializeField] internal List<SurfacePieceChoice> overrides = new();
 
             [NonSerialized] FittingSurfaceCapture capture;
+            /// <summary>This mesh was read before. The first time takes much longer.</summary>
+            internal bool Known { get; private set; }
+            internal bool IsPreparing(double seconds) => !Known && (capture ??= new FittingSurfaceCapture()).IsPreparing(source, seconds);
             internal GameObject Source => source;
 
             internal SurfaceChoice(GameObject source) => Replace(source);
@@ -72,6 +75,8 @@ namespace Jabulba.AvatarAccessoryFitter
             internal void Replace(GameObject replacement)
             {
                 source = replacement;
+                capture = null;
+                Known = false;
                 label = source.name;
                 // Clothing always stays whole.
                 if (!AvatarMesh.IsNamedLikeFur(label)) sink = 0;
@@ -82,6 +87,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var pieces = new List<FittingSurfacePiece>();
                 capture ??= new FittingSurfaceCapture();
                 string problem = capture.Append(source, pieces);
+                Known = true;
                 var issues = new List<(int ChoiceIndex, string Message)>();
                 for (int i = 0; i < overrides.Count; i++)
                 {
@@ -178,17 +184,17 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>Capture the currently evaluated pose without changing the selection or scene.</summary>
         public FittingSurfacePreview CaptureFittingSurface()
         {
+            var selections = surfaceChoices.ConvertAll(choice => choice.Capture());
+            // A new look at the same meshes in the same pose.
+            if (captured != null && captured.Shows(selections)) return captured;
             var triangles = new List<FittingSurfaceTriangle>();
-            var selections = new List<FittingSurfaceSelection>(surfaceChoices.Count);
-            foreach (var choice in surfaceChoices)
-            {
-                var selection = choice.Capture();
-                selections.Add(selection);
+            foreach (var selection in selections)
                 foreach (var piece in selection.Pieces)
                     if (piece.Included) triangles.AddRange(piece.Faces);
-            }
-            return new FittingSurfacePreview(triangles, selections);
+            return captured = new FittingSurfacePreview(triangles, selections);
         }
+
+        [NonSerialized] FittingSurfacePreview captured;
 
         // Unity keeps solving constraints while editing, and rounding moves the skin by a fraction of a micrometer
         // each time. A pose this close to the last one, in meters, is the same. The window shows no less than twice as much.

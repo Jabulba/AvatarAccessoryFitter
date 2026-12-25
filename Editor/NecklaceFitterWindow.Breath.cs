@@ -72,7 +72,9 @@ namespace Jabulba.AvatarAccessoryFitter
             Sync();
             breathNote = null;
             if (displayedFit == null) return;
-            var breath = MeasureBreath(displayedFit);
+            BreathFit breath;
+            try { breath = MeasureBreath(displayedFit); }
+            catch (OperationCanceledException) { return; }
             if (breath == null)
             {
                 breathNote = "The body under the necklace stays still in this animation, so the necklace does too.";
@@ -112,14 +114,15 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
+        /// <summary>This can take a few seconds. When the user cancels it, nothing has changed.</summary>
         BreathFit MeasureBreath(CordFitPreview fit)
         {
-            try
+            using (Progress.Begin("Following the breath…", true, .8f))
             {
-                if (fitter.Breathing) EditorUtility.DisplayProgressBar("Necklace Fitter", "Following the breath…", .5f);
-                return fitter.PreviewBreath(fit);
+                var breath = fitter.PreviewBreath(fit);
+                Progress.StopIfCanceled();
+                return breath;
             }
-            finally { EditorUtility.ClearProgressBar(); }
         }
     }
 }

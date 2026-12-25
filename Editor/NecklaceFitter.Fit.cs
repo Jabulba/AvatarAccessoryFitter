@@ -44,28 +44,16 @@ namespace Jabulba.AvatarAccessoryFitter
             internal System.Func<float, float, (BodyVolume cord, BodyVolume pendant)?, CordFitPreview> Drag;
         }
         public float RequestedClearanceMm { get; }
-        // Measuring every face against the body is slow. Wait until someone asks.
-        ClearanceReading? clearance;
-        IReadOnlyList<ClearanceReading> faceClearances;
-        IEnumerable<FittingSurfaceTriangle> exposedTriangles;
-        public ClearanceReading Clearance { get { Measure(); return clearance.Value; } }
-        public IReadOnlyList<ClearanceReading> FaceClearances { get { Measure(); return faceClearances; } }
-
-        internal void Measured(ClearanceReading least, ClearanceReading[] faces)
+        // Measuring against the body is slow. Wait until someone asks.
+        ClearanceSurface.Measurement measured;
+        internal ClearanceSurface.Measurement Measured
         {
-            clearance = least;
-            faceClearances = System.Array.AsReadOnly(faces);
-            exposedTriangles = fittingSurface.ClearanceIndex.ExposedTriangles;
+            get => measured ??= fittingSurface.ClearanceIndex.Measure(Vertices, Triangles, RequestedClearanceMm);
+            set => measured = value;
         }
-
-        void Measure()
-        {
-            if (clearance.HasValue) return;
-            clearance = fittingSurface.ClearanceIndex.Measure(Vertices, Triangles, RequestedClearanceMm, out var readings);
-            faceClearances = System.Array.AsReadOnly(readings);
-            exposedTriangles = fittingSurface.ClearanceIndex.ExposedTriangles;
-        }
-        internal IEnumerable<FittingSurfaceTriangle> ExposedTriangles { get { Measure(); return exposedTriangles; } }
+        public ClearanceReading Clearance => Measured.Least;
+        public IReadOnlyList<ClearanceReading> FaceClearances => Measured.Readings;
+        internal IEnumerable<FittingSurfaceTriangle> ExposedTriangles => Measured.ExposedTriangles;
 
         // Recheck the path on the generated skin. Carry the measured
         // displacement of each section, preserving off-center guide marks.

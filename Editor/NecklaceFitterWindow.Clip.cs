@@ -115,15 +115,15 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void ClearClipping()
         {
-            for (int i = 0; i < SurfaceChoices.Count; i++)
-                if (SurfaceChoices[i].Unresolved.Count == 0) fitter.IncludeWholeSurface(i);
+            var choices = SurfaceNow.Selections;
+            for (int i = 0; i < choices.Count; i++) if (choices[i].Unresolved.Count == 0) fitter.IncludeWholeSurface(i);
             Refresh();
         }
 
         /// <summary>Let the cord pass through the part under this ray, or stop it if it already may.</summary>
         public bool ToggleClipping(Ray ray, bool alone = false)
         {
-            var surface = displayedSurface ?? fitter.CaptureFittingSurface();
+            var surface = SurfaceNow;
             if (!surface.TryPick(ray, out int selection, out int piece) || surface.IsBody(selection, piece)) return false;
             var parts = alone ? new[] { piece } : surface.LookAlikes(selection, piece);
             fitter.SetSurfacePiecesIncluded(selection, parts, !surface.Selections[selection].Pieces[piece].Included);

@@ -74,7 +74,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     triangles[3 * i] = 2 * i;
                     triangles[3 * i + 1] = triangles[3 * i + 2] = 2 * i + 1;
                 }
-                Reading = surface.ClearanceIndex.Measure(vertices, triangles, fit.RequestedClearanceMm, out _);
+                Reading = surface.ClearanceIndex.Measure(vertices, triangles, fit.RequestedClearanceMm).Least;
                 exposed = surface.ClearanceIndex.ExposedTriangles;
             }
             foreach (var face in exposed)

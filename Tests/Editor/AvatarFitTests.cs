@@ -1,8 +1,10 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
@@ -775,6 +777,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.ToggleClipping(tuft), Is.True);
             Assert.That(Clipped(), Is.EqualTo(12));
             Assert.That(window.Workflow.PreviewEditedFit(), Is.Not.Null, window.Workflow.AutomaticFitProblem);
+            // Clicks can come faster than the window fits.
+            window.LookForChanges();
+            Assert.That(window.ToggleClipping(tuft) && window.ToggleClipping(tuft), Is.True);
+            Assert.That(Clipped(), Is.EqualTo(12));
             Undo.PerformUndo();
             Assert.That(Clipped(), Is.Zero);
             Undo.PerformRedo();
@@ -969,6 +975,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.VisibleSceneClearance, Is.Null);
             Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
             Rests("Nothing to rest on");
+        }
+
+        // The window stays usable while another thread measures the avatar. An error on that thread is logged, which fails the test.
+        [UnityTest, Timeout(60000)]
+        public IEnumerator WhatIsMeasuredInTheBackgroundFitsTheAvatarAsItIsNow()
+        {
+            SetUpWindow();
+            var body = avatar.transform.Find("Body");
+            // It stays where it is, moves once in the middle, or never stops moving. Without a screen, Unity draws thousands of frames a second.
+            foreach (var (moves, step) in new[] { (0, 0f), (1, .0001f), (int.MaxValue, .0000003f) })
+            {
+                body.position += Vector3.up * .001f;
+                int checks = window.FitChecks;
+                window.LookForChanges(false);
+                Assert.That((window.IsWorking, window.FitChecks), Is.EqualTo((true, checks)));
+                for (int i = 0; window.IsWorking; i++)
+                {
+                    if (i < moves) body.position += Vector3.up * step;
+                    yield return null;
+                }
+                Assert.That(window.FitChecks, Is.EqualTo(checks + 1), "The window did not fit by itself.");
+                window.LookForChanges();
+                Assert.That(window.FitChecks, Is.EqualTo(checks + 1), "What the window showed was out of date.");
+                Object.DestroyImmediate(fitter);
+                fitter = ScriptableObject.CreateInstance<NecklaceFitter>();
+                fitter.SelectNecklace(loop);
+                fitter.SelectAvatar(avatar);
+                Assert.That(fitter.ConfirmPath(), Is.True);
+                Assert.That(window.Workflow.PreviewEditedFit().Vertices, Is.EqualTo(fitter.PreviewEditedFit().Vertices));
+            }
         }
 
         void AssertSame(Matrix4x4 pose)

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
@@ -43,33 +45,77 @@ namespace Jabulba.AvatarAccessoryFitter
         internal readonly struct Point
         {
             readonly double x, y, z;
-            Point(double x, double y, double z) => (this.x, this.y, this.z) = (x, y, z);
-            public static implicit operator Point(Vector3 p) => new Point(p.x, p.y, p.z);
+            // Unity compiles this slowly without the hint, and everything here runs millions of times.
+            const MethodImplOptions Inline = MethodImplOptions.AggressiveInlining;
+
+            [MethodImpl(Inline)] Point(double x, double y, double z) => (this.x, this.y, this.z) = (x, y, z);
+            [MethodImpl(Inline)] public static implicit operator Point(Vector3 p) => new Point(p.x, p.y, p.z);
             public Vector3 World => new Vector3((float)x, (float)y, (float)z);
-            public static Point operator +(Point a, Point b) => new Point(a.x + b.x, a.y + b.y, a.z + b.z);
-            public static Point operator -(Point a, Point b) => new Point(a.x - b.x, a.y - b.y, a.z - b.z);
-            public static Point operator *(Point a, double t) => new Point(a.x * t, a.y * t, a.z * t);
-            public double Dot(Point b) => x * b.x + y * b.y + z * b.z;
-            public Point Cross(Point b) => new Point(y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x);
-            public double Squared => Dot(this);
-            public Point ProjectToSegment(Point a, Point b)
+            [MethodImpl(Inline)] public static Point operator +(in Point a, in Point b) => new Point(a.x + b.x, a.y + b.y, a.z + b.z);
+            [MethodImpl(Inline)] public static Point operator -(in Point a, in Point b) => new Point(a.x - b.x, a.y - b.y, a.z - b.z);
+            [MethodImpl(Inline)] public static Point operator *(in Point a, double t) => new Point(a.x * t, a.y * t, a.z * t);
+            [MethodImpl(Inline)] public double Dot(in Point b) => x * b.x + y * b.y + z * b.z;
+            [MethodImpl(Inline)] public Point Cross(in Point b) => new Point(y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x);
+            public double Squared { [MethodImpl(Inline)] get => x * x + y * y + z * z; }
+            public Point ProjectToSegment(in Point a, in Point b)
             {
                 var edge = b - a;
-                if (edge.Squared == 0) return a;
-                double t = (this - a).Dot(edge) / edge.Squared;
+                double squared = edge.Squared;
+                if (squared == 0) return a;
+                double t = (this - a).Dot(edge) / squared;
                 return t <= 0 ? a : t >= 1 ? b : a + edge * t;
             }
             public double this[int index] => index == 0 ? x : index == 1 ? y : z;
             public int Longest => x > y ? (x > z ? 0 : 2) : y > z ? 1 : 2;
-            public static Point Min(Point a, Point b) => new Point(Math.Min(a.x, b.x), Math.Min(a.y, b.y), Math.Min(a.z, b.z));
-            public static Point Max(Point a, Point b) => new Point(Math.Max(a.x, b.x), Math.Max(a.y, b.y), Math.Max(a.z, b.z));
+            [MethodImpl(Inline)] public static Point Min(in Point a, in Point b) => new Point(a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z);
+            [MethodImpl(Inline)] public static Point Max(in Point a, in Point b) => new Point(a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z);
+
+            /// <summary>The squared distance between two boxes. Zero when they touch.</summary>
+            internal static double Between(in Point low, in Point high, in Point otherLow, in Point otherHigh)
+            {
+                double x = low.x > otherHigh.x ? low.x - otherHigh.x : otherLow.x > high.x ? otherLow.x - high.x : 0;
+                double y = low.y > otherHigh.y ? low.y - otherHigh.y : otherLow.y > high.y ? otherLow.y - high.y : 0;
+                double z = low.z > otherHigh.z ? low.z - otherHigh.z : otherLow.z > high.z ? otherLow.z - high.z : 0;
+                return x * x + y * y + z * z;
+            }
+
+            /// <summary>The box around some of these boxes.</summary>
+            internal static (Point Min, Point Max) Around(Point[] lows, Point[] highs, int[] order, int start, int end)
+            {
+                double ax = double.PositiveInfinity, ay = ax, az = ax, bx = double.NegativeInfinity, by = bx, bz = bx;
+                for (int i = start; i < end; i++)
+                {
+                    ref readonly var low = ref lows[order[i]];
+                    ref readonly var high = ref highs[order[i]];
+                    if (low.x < ax) ax = low.x;
+                    if (low.y < ay) ay = low.y;
+                    if (low.z < az) az = low.z;
+                    if (high.x > bx) bx = high.x;
+                    if (high.y > by) by = high.y;
+                    if (high.z > bz) bz = high.z;
+                }
+                return (new Point(ax, ay, az), new Point(bx, by, bz));
+            }
+
+            /// <summary>The point is not outside any edge of the triangle, seen along its normal.</summary>
+            internal static bool Over(in Triangle t, in Point p)
+            {
+                double nx = t.Normal.x, ny = t.Normal.y, nz = t.Normal.z;
+                return Beside(t.A, t.B, p) && Beside(t.B, t.C, p) && Beside(t.C, t.A, p);
+
+                bool Beside(in Point a, in Point b, in Point p)
+                {
+                    double ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z, px = p.x - a.x, py = p.y - a.y, pz = p.z - a.z;
+                    return (ey * pz - ez * py) * nx + (ez * px - ex * pz) * ny + (ex * py - ey * px) * nz >= 0;
+                }
+            }
         }
 
         internal readonly struct Triangle
         {
             internal readonly Point A, B, C, Normal;
             internal readonly int Piece;
-            internal Triangle(Point a, Point b, Point c, int piece = 0)
+            internal Triangle(in Point a, in Point b, in Point c, int piece = 0)
             {
                 Piece = piece;
                 A = a;
@@ -82,35 +128,36 @@ namespace Jabulba.AvatarAccessoryFitter
             internal Point Max => Point.Max(A, Point.Max(B, C));
             internal Point Unit => Normal * (1 / Math.Sqrt(Normal.Squared));
 
-            internal Point Closest(Point p)
+            internal Point Closest(in Point p)
             {
                 if (ContainsProjection(p)) return p - Normal * ((p - A).Dot(Normal) / Normal.Squared);
                 var best = A;
-                for (int i = 0; i < 3; i++)
-                {
-                    var a = Corner(i);
-                    var q = p.ProjectToSegment(a, Corner((i + 1) % 3));
-                    if ((q - p).Squared < (best - p).Squared) best = q;
-                }
+                double least = (best - p).Squared;
+                Try(p.ProjectToSegment(A, B), p);
+                Try(p.ProjectToSegment(B, C), p);
+                Try(p.ProjectToSegment(C, A), p);
                 return best;
+
+                void Try(in Point q, in Point p)
+                {
+                    double squared = (q - p).Squared;
+                    if (squared < least) (best, least) = (q, squared);
+                }
             }
 
             internal Point Corner(int i) => i == 0 ? A : i == 1 ? B : C;
 
-            internal bool ContainsProjection(Point p) =>
-                (B - A).Cross(p - A).Dot(Normal) >= 0 &&
-                (C - B).Cross(p - B).Dot(Normal) >= 0 &&
-                (A - C).Cross(p - C).Dot(Normal) >= 0;
+            internal bool ContainsProjection(in Point p) => Point.Over(this, p);
         }
 
-        struct Gap
+        internal struct Gap
         {
             internal double Squared;
             internal Point Outside, Surface;
 
             internal int Face;
 
-            internal void Consider(Point a, Point b)
+            internal void Consider(in Point a, in Point b)
             {
                 double squared = (a - b).Squared;
                 if (squared >= Squared) return;
@@ -136,7 +183,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
 
-            void CheckFace(Point a, Point b, in Triangle triangle, bool reverse)
+            void CheckFace(in Point a, in Point b, in Triangle triangle, bool reverse)
             {
                 var n = triangle.Normal;
                 if (n.Squared == 0) return;
@@ -153,7 +200,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (triangle.ContainsProjection(crossing)) Consider(crossing, crossing);
             }
 
-            void CheckEdges(Point a, Point b, Point c, Point d)
+            void CheckEdges(in Point a, in Point b, in Point c, in Point d)
             {
                 var u = b - a;
                 var v = d - c;
@@ -171,170 +218,341 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // The hierarchy belongs to one captured pose. Keep selected layers
         // separate so skin cannot hide a deeper penetration of clothing.
-        sealed partial class Layer
+        internal sealed partial class Layer
         {
             readonly Triangle[] faces;
-            readonly Node root;
+            // The box around each face. Looking at it first saves most of the exact tests.
+            readonly Point[] lows, highs;
+            // The tree. The first node holds everything, and the left half of a node comes right after it.
+            readonly Node[] nodes;
+            ref readonly Node Root => ref nodes[0];
             readonly int[] folds;
-            readonly HashSet<Vector3> boundary = new();
-            readonly HashSet<(Vector3, Vector3)> rim = new();
+            // A number for the place of every corner. Faces that meet there share it.
+            readonly int[] places;
+            // By place: whether the surface ends there, and otherwise which way is out.
+            readonly bool[] boundary;
+            readonly Point[] vertexNormals;
+            // Edges with a face on one side only.
+            readonly bool[] rim;
+            readonly bool hasRim;
             readonly byte[] vertexCones;
-            readonly Dictionary<Vector3, Point> vertexNormals = new();
 
-            sealed class Node
+            readonly struct Node
             {
-                internal Point Min, Max;
-                internal Node Left, Right;
-                internal int Start, End, Piece;
+                internal readonly Point Min, Max;
+                /// <summary>Where the right half is, or 0 for a node with a few faces.</summary>
+                internal readonly int Right;
+                internal readonly int Start, End, Piece;
 
-                internal double Distance(Point min, Point max)
-                {
-                    var delta = Point.Max(Point.Max(Min - max, min - Max), default);
-                    return delta.Squared;
-                }
+                internal Node(in Point min, in Point max, int right, int start, int end, int piece) =>
+                    (Min, Max, Right, Start, End, Piece) = (min, max, right, start, end, piece);
+
+                internal double Distance(in Point min, in Point max) => Point.Between(Min, Max, min, max);
             }
 
             // Only finds the nearest point. It cannot tell inside from outside.
             internal Layer(List<FittingSurfaceTriangle> source)
             {
-                faces = new Triangle[source.Count];
-                for (int i = 0; i < faces.Length; i++) faces[i] = new Triangle(source[i].A, source[i].B, source[i].C, 1);
-                root = Build(0, faces.Length);
+                var unsorted = Scratch<Triangle>.Rent(source.Count);
+                Parallel.For(0, source.Count, i => unsorted[i] = new Triangle(source[i].A, source[i].B, source[i].C, 1));
+                (nodes, faces, lows, highs) = Sort(unsorted, source.Count);
+                Scratch<Triangle>.Return(unsorted);
             }
 
             internal Vector3 NearestPoint(Point point) => Closest(point).Surface.World;
 
-            internal Layer(List<Triangle> source)
+            internal Layer(List<Triangle> source) : this(source.ToArray(), source.Count) { }
+
+            internal Layer(Triangle[] source, int length)
             {
-                faces = source.ToArray();
-                root = Build(0, source.Count);
+                (nodes, faces, lows, highs) = Sort(source, length);
+                int count;
+                (places, count) = PlaceTable.Number(faces.Length * 3, i => faces[i / 3].Corner(i % 3).World);
+                static int Next(int corner) => corner % 3 == 2 ? corner - 2 : corner + 1;
                 // Where two outward faces form a valley, a point on
                 // their shared edge can be closer than either projection.
-                folds = new int[faces.Length * 3];
-                var edges = new Dictionary<(Vector3, Vector3), (int face, int edge)>();
-                for (int i = 0; i < faces.Length; i++)
-                for (int j = 0; j < 3; j++)
+                folds = new int[places.Length];
+                boundary = new bool[count];
+                rim = new bool[places.Length];
+                // Both directions of an edge belong to the same part, so the parts can work side by side.
+                int parts = PlaceTable.Parts(places.Length);
+                Parallel.For(0, parts, part =>
                 {
-                    var a = faces[i].Corner(j).World;
-                    var b = faces[i].Corner((j + 1) % 3).World;
-                    if (edges.Remove((b, a), out var other))
+                    int most = 0;
+                    for (int i = 0; i < places.Length; i++) if (Part(i) == part) most++;
+                    using var edges = new EdgeTable(most);
+                    for (int i = 0; i < places.Length; i++)
                     {
-                        var opposite = faces[other.face].Corner((other.edge + 2) % 3);
-                        if ((opposite - faces[i].A).Dot(faces[i].Normal) > 0)
+                        if (Part(i) != part) continue;
+                        int from = places[i], to = places[Next(i)], other = edges[to, from] - 1;
+                        if (other < 0)
                         {
-                            folds[3 * i + j] = other.face + 1;
-                            folds[3 * other.face + other.edge] = i + 1;
+                            edges[from, to] = i + 1;
+                            continue;
                         }
+                        edges[to, from] = 0;
+                        ref readonly var face = ref faces[i / 3];
+                        if ((faces[other / 3].Corner((other + 2) % 3) - face.A).Dot(face.Normal) <= 0) continue;
+                        folds[i] = other / 3 + 1;
+                        folds[other] = i / 3 + 1;
                     }
-                    else edges[(a, b)] = (i, j);
-                }
-                foreach (var edge in edges.Keys)
-                {
-                    rim.Add(edge);
-                    boundary.Add(edge.Item1);
-                    boundary.Add(edge.Item2);
-                }
+                    for (int i = 0; i < places.Length; i++)
+                        if (Part(i) == part && edges[places[i], places[Next(i)]] != 0) rim[i] = true;
+                });
+                int Part(int i) => (places[i] + places[Next(i)]) % parts;
+                for (int i = 0; i < places.Length; i++)
+                    if (rim[i]) hasRim = boundary[places[i]] = boundary[places[Next(i)]] = true;
                 // At a shared tip, incident faces tie for nearest even
                 // when their normals disagree on the sign. Weight each
                 // normal by its corner angle so splitting a face leaves
                 // the sign unchanged.
                 if (!Closed)
                 {
-                    foreach (var face in faces)
-                    for (int j = 0; j < 3; j++)
+                    var shares = Scratch<Point>.Rent(places.Length);
+                    Parallel.For(0, faces.Length, i =>
                     {
-                        var vertex = face.Corner(j);
-                        if (boundary.Contains(vertex.World)) continue;
-                        var a = face.Corner((j + 1) % 3) - vertex;
-                        var b = face.Corner((j + 2) % 3) - vertex;
-                        var angle = Math.Atan2(Math.Sqrt(face.Normal.Squared), a.Dot(b));
-                        vertexNormals.TryGetValue(vertex.World, out var sum);
-                        vertexNormals[vertex.World] = sum + face.Unit * angle;
-                    }
+                        ref readonly var face = ref faces[i];
+                        var unit = face.Unit;
+                        for (int j = 0; j < 3; j++)
+                        {
+                            if (boundary[places[3 * i + j]])
+                            {
+                                shares[3 * i + j] = default;
+                                continue;
+                            }
+                            var vertex = face.Corner(j);
+                            var a = face.Corner((j + 1) % 3) - vertex;
+                            var b = face.Corner((j + 2) % 3) - vertex;
+                            shares[3 * i + j] = unit * Math.Atan2(Math.Sqrt(face.Normal.Squared), a.Dot(b));
+                        }
+                    });
+                    vertexNormals = new Point[count];
+                    for (int i = 0; i < places.Length; i++) vertexNormals[places[i]] += shares[i];
+                    Scratch<Point>.Return(shares);
                 }
                 // One cone per interior end of a crease. The nearest-face
                 // check below accounts for every other incident triangle.
                 vertexCones = new byte[faces.Length];
-                var seen = new HashSet<Vector3>();
+                var seen = new bool[count];
                 for (int index = 0; index < folds.Length; index++)
                 {
                     if (folds[index] == 0) continue;
-                    for (int j = 0; j < 2; j++)
+                    AddCone(index);
+                    AddCone(Next(index));
+                }
+
+                void AddCone(int corner)
+                {
+                    int place = places[corner];
+                    if (boundary[place] || seen[place]) return;
+                    seen[place] = true;
+                    vertexCones[corner / 3] |= (byte)(1 << corner % 3);
+                }
+            }
+
+            static (Node[] nodes, Triangle[] sorted, Point[] lows, Point[] highs) Sort(Triangle[] source, int count)
+            {
+                if (count == 0) throw new InvalidOperationException("There are no triangles to measure.");
+                using var sorting = new Sorting(source, count);
+                var nodes = sorting.Build();
+                var sorted = new Triangle[count];
+                Point[] lows = new Point[count], highs = new Point[count];
+                Parallel.For(0, count, i =>
+                {
+                    int face = sorting.Order[i];
+                    (sorted[i], lows[i], highs[i]) = (source[face], sorting.Lows[face], sorting.Highs[face]);
+                });
+                return (nodes, sorted, lows, highs);
+            }
+
+            // Moving whole faces around takes most of the time, so sort their numbers and move each face once.
+            sealed class Sorting : IDisposable
+            {
+                readonly int count;
+                internal readonly int[] Order;
+                internal readonly Point[] Lows, Highs;
+                readonly int[] pieces;
+                // The sum of the corners along each axis.
+                readonly double[][] sums;
+                // A tree of n faces has less than 2n nodes. The first of its slots is the node itself, then come those of both halves.
+                readonly Node[] made;
+
+                internal Sorting(Triangle[] source, int count)
+                {
+                    this.count = count;
+                    (Order, pieces) = (Scratch<int>.Rent(count), Scratch<int>.Rent(count));
+                    (Lows, Highs) = (Scratch<Point>.Rent(count), Scratch<Point>.Rent(count));
+                    sums = new[] { Scratch<double>.Rent(count), Scratch<double>.Rent(count), Scratch<double>.Rent(count) };
+                    made = Scratch<Node>.Rent(2 * count);
+                    Parallel.For(0, count, i =>
                     {
-                        int corner = (index + j) % 3;
-                        var point = faces[index / 3].Corner(corner).World;
-                        if (!boundary.Contains(point) && seen.Add(point))
-                            vertexCones[index / 3] |= (byte)(1 << corner);
+                        ref readonly var face = ref source[i];
+                        Order[i] = i;
+                        pieces[i] = face.Piece;
+                        Lows[i] = face.Min;
+                        Highs[i] = face.Max;
+                        var sum = face.A + face.B + face.C;
+                        for (int axis = 0; axis < 3; axis++) sums[axis][i] = sum[axis];
+                    });
+                }
+
+                public void Dispose()
+                {
+                    Scratch<int>.Return(Order);
+                    Scratch<int>.Return(pieces);
+                    Scratch<Point>.Return(Lows);
+                    Scratch<Point>.Return(Highs);
+                    foreach (var sum in sums) Scratch<double>.Return(sum);
+                    Scratch<Node>.Return(made);
+                }
+
+                internal Node[] Build()
+                {
+                    int most = Build(0, 0, count), next = 0;
+                    var nodes = new Node[most];
+                    Move(0);
+                    return nodes;
+
+                    void Move(int from)
+                    {
+                        ref readonly var node = ref made[from];
+                        int at = next++;
+                        if (node.Right != 0) Move(from + 1);
+                        nodes[at] = new Node(node.Min, node.Max, node.Right == 0 ? 0 : next, node.Start, node.End, node.Piece);
+                        if (node.Right != 0) Move(node.Right);
                     }
                 }
+
+                // Returns how many nodes it made.
+                int Build(int slot, int start, int end)
+                {
+                    const int part = 8192;
+                    Point min, max;
+                    int piece;
+                    if (end - start < 2 * part) (min, max, piece) = Around(start, end);
+                    else
+                    {
+                        var around = new (Point Min, Point Max, int Piece)[(end - start + part - 1) / part];
+                        Parallel.For(0, around.Length, k => around[k] = Around(start + k * part, Math.Min(end, start + (k + 1) * part)));
+                        (min, max, piece) = around[0];
+                        foreach (var box in around) (min, max, piece) = (Point.Min(min, box.Min), Point.Max(max, box.Max), piece == box.Piece ? piece : -1);
+                    }
+                    int right = 0, left = 0, second = 0;
+                    if (end - start > 6)
+                    {
+                        int axis = (max - min).Longest, cut = start;
+                        double limit = 3 * ((max[axis] + min[axis]) * .5);
+                        var order = Order;
+                        var sum = sums[axis];
+                        for (int i = start; i < end; i++)
+                        {
+                            int face = order[i];
+                            if (sum[face] >= limit) continue;
+                            order[i] = order[cut];
+                            order[cut++] = face;
+                        }
+                        if (cut == start || cut == end) cut = (start + end) / 2;
+                        right = slot + 2 * (cut - start);
+                        if (end - start < 4000) (left, second) = (Build(slot + 1, start, cut), Build(right, cut, end));
+                        else Parallel.Invoke(() => left = Build(slot + 1, start, cut), () => second = Build(right, cut, end));
+                    }
+                    made[slot] = new Node(min, max, right, start, end, piece);
+                    return left + second + 1;
+                }
+
+                // The box around these faces, and the piece they all belong to or -1.
+                (Point Min, Point Max, int Piece) Around(int start, int end)
+                {
+                    var (min, max) = Point.Around(Lows, Highs, Order, start, end);
+                    int piece = pieces[Order[start]];
+                    for (int i = start + 1; i < end && piece != -1; i++) if (pieces[Order[i]] != piece) piece = -1;
+                    return (min, max, piece);
+                }
             }
 
-            Node Build(int start, int end)
+            void Search(int at, in Triangle part, in Point min, in Point max, ref Gap gap)
             {
-                var node = new Node { Min = faces[start].Min, Max = faces[start].Max, Start = start, End = end, Piece = faces[start].Piece };
-                for (int i = start + 1; i < end; i++)
-                {
-                    if (node.Piece != faces[i].Piece) node.Piece = -1;
-                    node.Min = Point.Min(node.Min, faces[i].Min);
-                    node.Max = Point.Max(node.Max, faces[i].Max);
-                }
-                if (end - start <= 6) return node;
-                int axis = (node.Max - node.Min).Longest;
-                double mid = (node.Max[axis] + node.Min[axis]) * .5;
-                int cut = start;
-                for (int i = start; i < end; i++)
-                {
-                    var f = faces[i];
-                    if (f.A[axis] + f.B[axis] + f.C[axis] >= 3 * mid) continue;
-                    faces[i] = faces[cut];
-                    faces[cut++] = f;
-                }
-                if (cut == start || cut == end) cut = (start + end) / 2;
-                node.Left = Build(start, cut);
-                node.Right = Build(cut, end);
-                return node;
-            }
-
-            void Search(Node node, in Triangle part, Point min, Point max, bool point, ref Gap gap)
-            {
-                if (node.Left == null)
+                ref readonly var node = ref nodes[at];
+                if (node.Right == 0)
                 {
                     for (int i = node.Start; i < node.End; i++)
                     {
                         double previous = gap.Squared;
-                        if (point) gap.Consider(part.A, faces[i].Closest(part.A));
-                        else gap.Check(part, faces[i]);
+                        if (Point.Between(lows[i], highs[i], min, max) > Rounded(previous)) continue;
+                        gap.Check(part, faces[i]);
                         if (gap.Squared < previous) gap.Face = i;
                     }
                     return;
                 }
-                var first = node.Left;
-                var second = node.Right;
-                double a = first.Distance(min, max), b = second.Distance(min, max);
+                int first = at + 1, second = node.Right;
+                double a = nodes[first].Distance(min, max), b = nodes[second].Distance(min, max);
                 if (a > b)
                 {
                     (a, b) = (b, a);
                     (first, second) = (second, first);
                 }
-                if (a < gap.Squared) Search(first, part, min, max, point, ref gap);
-                if (b < gap.Squared) Search(second, part, min, max, point, ref gap);
+                if (a < gap.Squared) Search(first, part, min, max, ref gap);
+                if (b < gap.Squared) Search(second, part, min, max, ref gap);
             }
 
-            Gap Closest(Point p)
+            // A face at the very edge of its box can be measured a little closer than the box.
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            static double Rounded(double squared) => squared * 1.000001 + 1e-20;
+
+            // The same for a single point.
+            void Search(int at, in Point point, ref Gap gap)
             {
-                var result = new Gap { Squared = double.PositiveInfinity };
-                Search(root, new Triangle(p, p, p), p, p, true, ref result);
+                ref readonly var node = ref nodes[at];
+                if (node.Right == 0)
+                {
+                    for (int i = node.Start; i < node.End; i++)
+                    {
+                        if (Point.Between(lows[i], highs[i], point, point) > Rounded(gap.Squared)) continue;
+                        var closest = faces[i].Closest(point);
+                        double squared = (point - closest).Squared;
+                        if (squared >= gap.Squared) continue;
+                        gap.Squared = squared;
+                        gap.Surface = closest;
+                        gap.Face = i;
+                    }
+                    return;
+                }
+                int first = at + 1, second = node.Right;
+                double a = nodes[first].Distance(point, point), b = nodes[second].Distance(point, point);
+                if (a > b)
+                {
+                    (a, b) = (b, a);
+                    (first, second) = (second, first);
+                }
+                if (a < gap.Squared) Search(first, point, ref gap);
+                if (b < gap.Squared) Search(second, point, ref gap);
+            }
+
+            Gap Closest(in Point p)
+            {
+                var result = new Gap { Squared = double.PositiveInfinity, Outside = p };
+                Search(0, p, ref result);
                 return result;
+            }
+
+            /// <summary>The same when a face at this squared distance is known already. That leaves out most of the tree.</summary>
+            Gap Closest(in Point p, double known)
+            {
+                // Leave some room for rounding.
+                var result = new Gap { Face = -1, Squared = known * 1.000001 + 1e-18, Outside = p };
+                Search(0, p, ref result);
+                return result.Face < 0 ? Closest(p) : result;
             }
 
             // Count oriented crossings of the positive X ray. Half-open
             // projected edges count a shared diagonal once even if the
             // closest feature is a ridge with two different normal signs.
-            int Winding(Node node, Point p)
+            int Winding(int at, Point p)
             {
+                ref readonly var node = ref nodes[at];
                 if (p[0] > node.Max[0] || p[1] < node.Min[1] || p[1] > node.Max[1] ||
                     p[2] < node.Min[2] || p[2] > node.Max[2]) return 0;
-                if (node.Left != null) return Winding(node.Left, p) + Winding(node.Right, p);
+                if (node.Right != 0) return Winding(at + 1, p) + Winding(node.Right, p);
 
                 int hits = 0;
                 for (int i = node.Start; i < node.End; i++)
@@ -363,10 +581,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (solids != null)
                 {
                     foreach (var solid in solids)
-                        if (solid.Winding(solid.root, gap.Outside) != 0) return true;
+                        if (solid.Winding(0, gap.Outside) != 0) return true;
                     return false;
                 }
-                if (Closed) return Winding(root, gap.Outside) != 0;
+                if (Closed) return Winding(0, gap.Outside) != 0;
                 var face = faces[gap.Face];
                 var offset = gap.Outside - gap.Surface;
                 if (face.ContainsProjection(gap.Outside)) return offset.Dot(face.Normal) < 0;
@@ -379,7 +597,10 @@ namespace Jabulba.AvatarAccessoryFitter
                     var nearest = gap.Outside.ProjectToSegment(a, b);
                     if ((nearest - gap.Surface).Squared != 0) continue;
                     if ((nearest - a).Squared == 0 || (nearest - b).Squared == 0)
-                        return vertexNormals.TryGetValue(nearest.World, out var normal) && offset.Dot(normal) < 0;
+                    {
+                        int place = places[3 * gap.Face + ((nearest - a).Squared == 0 ? i : (i + 1) % 3)];
+                        return !boundary[place] && offset.Dot(vertexNormals[place]) < 0;
+                    }
                     int adjacent = folds[3 * gap.Face + i] - 1;
                     return adjacent >= 0 && offset.Dot(face.Normal) < 0 &&
                         offset.Dot(faces[adjacent].Normal) < 0;
@@ -411,7 +632,7 @@ namespace Jabulba.AvatarAccessoryFitter
             double DepthLimit(Point min, Point max)
             {
                 if (!Closed) return double.PositiveInfinity;
-                var span = root.Max - root.Min;
+                var span = Root.Max - Root.Min;
                 double width = Math.Min(Math.Min(span[0], span[1]), span[2]);
                 if (solids != null)
                     for (int i = 0; i < 3; i++)
@@ -420,7 +641,7 @@ namespace Jabulba.AvatarAccessoryFitter
                         double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
                         foreach (var solid in solids)
                         {
-                            var box = solid.root;
+                            ref readonly var box = ref solid.Root;
                             if (min[u] > box.Max[u] || max[u] < box.Min[u] ||
                                 min[v] > box.Max[v] || max[v] < box.Min[v]) continue;
                             lo = Math.Min(lo, box.Min[i]);
@@ -431,64 +652,121 @@ namespace Jabulba.AvatarAccessoryFitter
                 return width * .5;
             }
 
-            internal ClearanceReading Measure(in Triangle part, float request)
+            /// <summary>The surface closest to a corner of the part. Its faces share their corners, so look once for each.</summary>
+            internal readonly struct Corner
+            {
+                internal readonly Gap Gap;
+                internal readonly bool Inside;
+                internal Corner(in Gap gap, bool inside) => (Gap, Inside) = (gap, inside);
+            }
+
+            internal Corner CornerAt(in Point point)
+            {
+                var gap = Closest(point);
+                return new Corner(gap, Inside(gap));
+            }
+
+            /// <param name="most">Null comes back for a part that is farther away than this many millimeters.</param>
+            internal ClearanceReading? Measure(in Triangle part, in Corner a, in Corner b, in Corner c, float request, double most = double.PositiveInfinity)
             {
                 var overlap = new Overlap { Maximum = DepthLimit(part.Min, part.Max) };
                 // Distance to a fixed convex triangle bounds distance to
                 // the entire layer. Only faces within this radius can win.
                 double limit = double.PositiveInfinity;
-                for (int i = 0; i < 3; i++)
-                {
-                    var corner = Closest(part.Corner(i));
-                    if (corner.Squared > overlap.Depth * overlap.Depth && Inside(corner))
-                    {
-                        overlap.Depth = Math.Sqrt(corner.Squared);
-                        overlap.Outside = corner.Outside;
-                        overlap.Surface = corner.Surface;
-                        overlap.Normal = (corner.Surface - corner.Outside) * (1 / overlap.Depth);
-                    }
-                    overlap.Remember(corner.Face);
-                    var rival = faces[corner.Face];
-                    limit = Math.Min(limit, Math.Max((rival.Closest(part.A) - part.A).Squared,
-                        Math.Max((rival.Closest(part.B) - part.B).Squared, (rival.Closest(part.C) - part.C).Squared)));
-                }
-                ClearanceReading best = default;
+                Start(a, part);
+                Start(b, part);
+                Start(c, part);
+                ClearanceReading? best = null;
                 // The gap matters only outside. Deep inside, most of the surface is about equally far and searching it is slow.
+                if (Closed && overlap.Depth == 0)
+                {
+                    best = Outside(part, a, b, c, out bool front);
+                    if (front) return best;
+                }
+                // Nearly every part is outside, and it is faster to first find out just that.
+                bool outside = false;
                 if (overlap.Depth == 0)
                 {
-                    var gap = new Gap { Squared = double.PositiveInfinity };
-                    Search(root, part, part.Min, part.Max, false, ref gap);
-                    var face = faces[gap.Face];
-                    best = new ClearanceReading(gap.Outside.World, gap.Surface.World, face.Unit.World, Math.Sqrt(gap.Squared), request);
-                    if (Closed && (gap.Outside - gap.Surface).Dot(face.Normal) > 0) return best;
+                    var trial = new Overlap { Maximum = overlap.Maximum, Trial = true };
+                    trial.Remember(a.Gap.Face);
+                    trial.Remember(b.Gap.Face);
+                    trial.Remember(c.Gap.Face);
+                    Examine(0, part, part.Min, part.Max, limit, ref trial);
+                    outside = trial.Depth == 0;
                 }
-                if (Math.Sqrt(limit) > overlap.Depth)
-                    Examine(root, part, part.Min, part.Max, limit, ref overlap);
+                if (!outside && Math.Sqrt(limit) > overlap.Depth)
+                    Examine(0, part, part.Min, part.Max, limit, ref overlap);
                 if (overlap.Depth > 0)
                     return new ClearanceReading(overlap.Outside.World, overlap.Surface.World,
                         overlap.Normal.World, -overlap.Depth, request);
-                return best;
+                if (best.HasValue) return best;
+                // No point of the part can be closer to the surface than a corner is, minus the way to that corner.
+                double ab = (part.A - part.B).Squared, bc = (part.B - part.C).Squared, ca = (part.C - part.A).Squared;
+                double least = Math.Max(Math.Sqrt(a.Gap.Squared) - Math.Sqrt(Math.Max(ab, ca)),
+                    Math.Max(Math.Sqrt(b.Gap.Squared) - Math.Sqrt(Math.Max(ab, bc)), Math.Sqrt(c.Gap.Squared) - Math.Sqrt(Math.Max(bc, ca))));
+                if (least * 1000 > most + .000001) return null;
+                return Outside(part, a, b, c, out _);
+
+                void Start(in Corner corner, in Triangle part)
+                {
+                    ref readonly var gap = ref corner.Gap;
+                    if (gap.Squared > overlap.Depth * overlap.Depth && corner.Inside)
+                    {
+                        overlap.Depth = Math.Sqrt(gap.Squared);
+                        overlap.Outside = gap.Outside;
+                        overlap.Surface = gap.Surface;
+                        overlap.Normal = (gap.Surface - gap.Outside) * (1 / overlap.Depth);
+                    }
+                    overlap.Remember(gap.Face);
+                    ref readonly var rival = ref faces[gap.Face];
+                    limit = Math.Min(limit, Math.Max((rival.Closest(part.A) - part.A).Squared,
+                        Math.Max((rival.Closest(part.B) - part.B).Squared, (rival.Closest(part.C) - part.C).Squared)));
+                }
+
+                ClearanceReading Outside(in Triangle part, in Corner a, in Corner b, in Corner c, out bool front)
+                {
+                    // The part is at least as close as its closest corner. Leave some room for rounding.
+                    var gap = new Gap { Face = -1, Squared = Math.Min(a.Gap.Squared, Math.Min(b.Gap.Squared, c.Gap.Squared)) * 1.000001 + 1e-18 };
+                    Search(0, part, part.Min, part.Max, ref gap);
+                    if (gap.Face < 0)
+                    {
+                        gap = new Gap { Squared = double.PositiveInfinity };
+                        Search(0, part, part.Min, part.Max, ref gap);
+                    }
+                    ref readonly var face = ref faces[gap.Face];
+                    front = (gap.Outside - gap.Surface).Dot(face.Normal) > 0;
+                    return new ClearanceReading(gap.Outside.World, gap.Surface.World, face.Unit.World, Math.Sqrt(gap.Squared), request);
+                }
             }
 
-            void Examine(Node node, in Triangle part, Point min, Point max, double radiusSquared, ref Overlap overlap)
+            // Nothing of the part is behind this plane, so there is nothing to clip.
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            static bool InFront(in Triangle part, in Point origin, in Point normal) =>
+                (part.A - origin).Dot(normal) > 0 && (part.B - origin).Dot(normal) > 0 && (part.C - origin).Dot(normal) > 0;
+
+            void Examine(int at, in Triangle part, in Point min, in Point max, double radiusSquared, ref Overlap overlap)
             {
-                if (node.Distance(min, max) > radiusSquared) return;
-                if (node.Left != null)
+                ref readonly var node = ref nodes[at];
+                if (overlap.Trial && overlap.Depth > 0 || node.Distance(min, max) > radiusSquared) return;
+                if (node.Right != 0)
                 {
-                    Examine(node.Left, part, min, max, radiusSquared, ref overlap);
+                    Examine(at + 1, part, min, max, radiusSquared, ref overlap);
                     Examine(node.Right, part, min, max, radiusSquared, ref overlap);
                     return;
                 }
                 for (int i = node.Start; i < node.End; i++)
                 {
-                    overlap.CheckFace(part, faces[i], this);
+                    bool front = InFront(part, faces[i].A, faces[i].Normal);
+                    if (front && vertexCones[i] == 0) continue;
+                    if (!front) overlap.CheckFace(part, faces[i], this);
                     for (int j = 0; j < 3; j++)
                     {
                         if ((vertexCones[i] & (1 << j)) != 0)
-                            overlap.CheckVertex(part, faces[i], j, this);
+                            overlap.CheckVertex(part, i, j, this);
+                        if (front) continue;
                         int adjacent = folds[3 * i + j] - 1;
                         if (adjacent > i) overlap.CheckEdge(part, faces[i], j, this, faces[adjacent].Normal);
-                        else if (solids != null && rim.Contains((faces[i].Corner(j).World, faces[i].Corner((j + 1) % 3).World)))
+                        else if (solids != null && rim[3 * i + j])
                             overlap.CheckEdge(part, faces[i], j, this);
                     }
                 }
@@ -498,6 +776,8 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 internal double Depth, Maximum;
                 internal Point Outside, Surface, Normal;
+                /// <summary>Only find out whether anything is inside, not how deep.</summary>
+                internal bool Trial;
 
                 static int Behind(Span<Point> polygon, in Triangle part, Point origin, Point normal)
                 {
@@ -523,11 +803,13 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (count > 0) Deepest(polygon.Slice(0, count), face, layer);
                 }
 
-                internal void CheckVertex(in Triangle part, in Triangle face, int corner, Layer layer)
+                internal void CheckVertex(in Triangle part, int index, int corner, Layer layer)
                 {
+                    ref readonly var face = ref layer.faces[index];
                     Span<Point> polygon = stackalloc Point[6];
                     var vertex = face.Corner(corner);
-                    var normal = layer.Closed ? face.Normal : layer.vertexNormals[vertex.World];
+                    var normal = layer.Closed ? face.Normal : layer.vertexNormals[layer.places[3 * index + corner]];
+                    if (InFront(part, vertex, normal)) return;
                     int count = Behind(polygon, part, vertex, normal);
                     count = Clip(polygon, count, vertex, vertex - face.Corner((corner + 1) % 3));
                     count = Clip(polygon, count, vertex, vertex - face.Corner((corner + 2) % 3));
@@ -633,14 +915,17 @@ namespace Jabulba.AvatarAccessoryFitter
                         var n = (origin - a) * (1 / depth);
                         // A known face will do if it shows that this corner is not deeper than the best so far.
                         int closer = -1;
+                        double least = squared;
                         for (int i = 0; i < rivals.Count && closer < 0; i++)
                         {
                             ref readonly var known = ref layer.faces[rivals[i]];
-                            if ((a - known.Closest(a)).Squared <= Depth * Depth && Closer(a, origin, n, known)) closer = rivals[i];
+                            double away = (a - known.Closest(a)).Squared;
+                            least = Math.Min(least, away);
+                            if (away <= Depth * Depth && Closer(a, origin, n, known)) closer = rivals[i];
                         }
                         if (closer < 0)
                         {
-                            var nearest = layer.Closest(a);
+                            var nearest = layer.Closest(a, least);
                             if (depth <= Math.Sqrt(nearest.Squared))
                             {
                                 Depth = depth;
@@ -700,7 +985,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     }
                 }
 
-                static bool Closer(Point p, Point origin, Point n, in Triangle rival)
+                static bool Closer(in Point p, in Point origin, in Point n, in Triangle rival)
                 {
                     double depth = (origin - p).Dot(n);
                     return depth > 0 && (p - rival.Closest(p)).Squared < depth * depth;
@@ -741,22 +1026,90 @@ namespace Jabulba.AvatarAccessoryFitter
         internal float[] Probe(IReadOnlyList<Vector3> points)
         {
             var result = new float[points.Count];
-            System.Threading.Tasks.Parallel.For(0, result.Length, i => result[i] = (float)source.Nearest(points[i]).MeasuredMm);
+            Parallel.For(0, result.Length, i => result[i] = (float)source.Nearest(points[i]).MeasuredMm);
             return result;
         }
 
         internal ClearanceReading Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices,
             float request, out ClearanceReading[] readings)
         {
-            var layer = exposed = source.ForPart(vertices, indices);
-            var results = new ClearanceReading[indices.Count / 3];
-            System.Threading.Tasks.Parallel.For(0, results.Length, i => results[i] = layer.Measure(
-                new Triangle(vertices[indices[3 * i]], vertices[indices[3 * i + 1]], vertices[indices[3 * i + 2]]), request));
-            readings = results;
-            int worst = 0;
-            for (int i = 1; i < readings.Length; i++)
-                if (readings[i].MeasuredMm < readings[worst].MeasuredMm) worst = i;
-            return readings[worst];
+            var measured = Measure(vertices, indices, request);
+            readings = measured.Faces;
+            return measured.Least;
+        }
+
+        internal Measurement Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices, float request) =>
+            new(exposed = source.ForPart(vertices, indices), vertices, indices, request);
+
+        /// <summary>The exact gap of a part. The closest face takes a fraction of the time that all of them do, so those wait until someone asks.</summary>
+        internal sealed class Measurement
+        {
+            readonly Layer layer;
+            readonly IReadOnlyList<Vector3> vertices;
+            readonly IReadOnlyList<int> indices;
+            readonly float request;
+            readonly Layer.Corner[] corners;
+            readonly ClearanceReading?[] readings;
+            ClearanceReading[] faces;
+            IReadOnlyList<ClearanceReading> listed;
+            double least = double.PositiveInfinity;
+
+            internal ClearanceReading Least { get; }
+            internal IEnumerable<FittingSurfaceTriangle> ExposedTriangles => layer.Triangles;
+
+            internal ClearanceReading[] Faces
+            {
+                get
+                {
+                    if (faces != null) return faces;
+                    Parallel.For(0, readings.Length, i => readings[i] ??= Read(i, double.PositiveInfinity));
+                    return faces = Array.ConvertAll(readings, reading => reading.Value);
+                }
+            }
+
+            /// <summary>The same for everyone else. It is always the same list, so that drawings of it can be kept.</summary>
+            internal IReadOnlyList<ClearanceReading> Readings => listed ??= Array.AsReadOnly(Faces);
+
+            internal Measurement(Layer layer, IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices, float request)
+            {
+                (this.layer, this.vertices, this.indices, this.request) = (layer, vertices, indices, request);
+                readings = new ClearanceReading?[indices.Count / 3];
+                corners = new Layer.Corner[vertices.Count];
+                var used = new bool[corners.Length];
+                for (int i = 0; i < indices.Count; i++) used[indices[i]] = true;
+                Parallel.For(0, used.Length, i => { if (used[i]) corners[i] = layer.CornerAt(vertices[i]); });
+
+                // Start with the face that has the closest corner. Most others are then too far away to matter.
+                int worst = 0;
+                double closest = double.PositiveInfinity;
+                for (int i = 0; i < 3 * readings.Length; i++)
+                {
+                    ref readonly var corner = ref corners[indices[i]];
+                    double distance = corner.Inside ? -corner.Gap.Squared : corner.Gap.Squared;
+                    if (distance < closest) (closest, worst) = (distance, i / 3);
+                }
+                Compare(worst);
+                Parallel.For(0, readings.Length, i => { if (!readings[i].HasValue) Compare(i); });
+                for (int i = 0; i < readings.Length; i++)
+                    if (readings[i] is { } reading && reading.MeasuredMm == least)
+                    {
+                        Least = reading;
+                        break;
+                    }
+            }
+
+            void Compare(int i)
+            {
+                var reading = readings[i] = Read(i, System.Threading.Volatile.Read(ref least));
+                if (!(reading?.MeasuredMm < System.Threading.Volatile.Read(ref least))) return;
+                lock (readings) least = Math.Min(least, reading.Value.MeasuredMm);
+            }
+
+            ClearanceReading? Read(int i, double most)
+            {
+                int a = indices[3 * i], b = indices[3 * i + 1], c = indices[3 * i + 2];
+                return layer.Measure(new Triangle(vertices[a], vertices[b], vertices[c]), corners[a], corners[b], corners[c], request, most);
+            }
         }
     }
 }

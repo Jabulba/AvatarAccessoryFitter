@@ -8,6 +8,8 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         FrontHandle? draggingFront;
         public CordFitPreview FrontDragPreview { get; private set; }
+        /// <summary>The rough fit in view while a slider moves, and after that until the exact one is ready.</summary>
+        CordFitPreview Moving => FrontDragPreview ?? (stale ? letGo : null);
         CordFitPreview dragBaseline;
         float dragStartMm, dragTargetMm;
 
@@ -43,8 +45,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
         public void EndFrontDrag()
         {
+            var last = FrontDragPreview;
             if (draggingFront is FrontHandle handle) CommitFront(handle, dragTargetMm);
             CancelFrontDrag();
+            letGo = last;
         }
 
         float? gapDraft;
@@ -63,8 +67,10 @@ namespace Jabulba.AvatarAccessoryFitter
         public void EndCordClearanceDrag()
         {
             if (gapDraft is not float gap) return;
+            var last = FrontDragPreview;
             CancelFrontDrag();
             CommitCordClearance(gap);
+            letGo = last;
         }
 
         (GameObject Source, bool Pendant, float Amount)? furDraft;
@@ -83,8 +89,10 @@ namespace Jabulba.AvatarAccessoryFitter
         public void EndFurDrag()
         {
             if (furDraft is not var (source, pendant, amount)) return;
+            var last = FrontDragPreview;
             CancelFrontDrag();
             CommitFur(amount, source, pendant);
+            letGo = last;
         }
 
         void CommitFur(float amount, GameObject source, bool pendant)
@@ -108,7 +116,7 @@ namespace Jabulba.AvatarAccessoryFitter
             draggingFront = null;
             gapDraft = null;
             furDraft = null;
-            FrontDragPreview = dragBaseline = null;
+            FrontDragPreview = dragBaseline = letGo = null;
             Refresh();
         }
     }

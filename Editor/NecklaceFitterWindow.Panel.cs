@@ -153,6 +153,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 return;
             }
             preferredAvatar = chosen;
+            // A click that still waits was meant for the avatar before.
+            afterwards = null;
             suggestedFor = fitter.Necklace;
             if (fitter.Necklace) fitter.SelectAvatar(chosen);
             nearNeck = null;
@@ -187,23 +189,39 @@ namespace Jabulba.AvatarAccessoryFitter
             stale = false;
             syncedAt = EditorApplication.timeSinceStartup;
             if (draggingFront != null || gapDraft != null || furDraft != null) return;
-            if (step == FitStep.Choose)
+            letGo = null;
+            try
             {
-                SuggestWearer();
-                showAutomaticFit = false;
-                // The avatar was filled in for the user.
-                if (ChosenAvatar != shownAvatar) ShowAvatar(ChosenAvatar);
-                avatarChoices = NecklaceFitter.AvatarsInScene();
-                suggested = fitter.Necklace ? fitter.SuggestAvatar(null) : avatarChoices.Count == 1 ? avatarChoices[0] : null;
+                // While the window redraws, there can be no progress window.
+                using (Event.current == null ? Progress.Begin("Fitting the necklace…") : default) BringUpToDate();
             }
+            finally { ready = true; }
+            syncTook = EditorApplication.timeSinceStartup - syncedAt;
+        }
+
+        void ReadChoices()
+        {
+            SuggestWearer();
+            showAutomaticFit = false;
+            // The avatar was filled in for the user.
+            if (ChosenAvatar != shownAvatar) ShowAvatar(ChosenAvatar);
+            avatarChoices = NecklaceFitter.AvatarsInScene();
+            suggested = fitter.Necklace ? fitter.SuggestAvatar(null) : avatarChoices.Count == 1 ? avatarChoices[0] : null;
+        }
+
+        void BringUpToDate()
+        {
+            if (step == FitStep.Choose) ReadChoices();
             else ContinueSetup();
             pathProblem = fitter.PathProblem;
             var surface = fitter.CaptureFittingSurface();
             if (!surface.Same(displayedSurface)) displayedSurface = surface;
             if (!displayedSurface.HasUsableSurface || fitter.AutomaticFitProblem != null || placement != Placement.None)
                 showAutomaticFit = false;
-            displayedFit = showAutomaticFit ? fitter.PreviewEditedFit(fitter.PreviewAutomaticFit(displayedSurface)) : null;
+            automaticFit = showAutomaticFit ? fitter.PreviewAutomaticFit(displayedSurface) : null;
+            displayedFit = fitter.PreviewEditedFit(automaticFit);
             TryOn();
+            Progress.Report(.5f);
             if (expectBaked && displayedFit != null)
             {
                 bakedFit = displayedFit;
@@ -222,13 +240,16 @@ namespace Jabulba.AvatarAccessoryFitter
             else if (!Dragging)
             {
                 inTheWay = fitter.ClothingInTheWay(displayedFit, NearNeck);
+                Progress.Report(.6f);
                 status = fitter.ReviewBake(displayedFit, NecklaceFitter.CanFitOnUpload);
                 offered = status.FailedChecks.Count > 0 ? FixFor(status.FailedChecks[0]) : default;
                 needsSceneSave = status.HardStop != null && fitter.NeedsSceneSave;
                 // This also finds fur right under the necklace, so the slider stays once the necklace lies on top.
                 onFur = fitter.OnFur(displayedFit, fitter.FurAtBack);
                 onFurAtBack = onFur || fitter.OnFur(displayedFit, true);
+                Progress.Report(.75f);
                 FindCoveringFur();
+                Progress.Report(.9f);
             }
             if (displayedFit != null && reachOf != fitter)
             {
@@ -271,11 +292,12 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void OnInspectorUpdate()
         {
-            if (EditorApplication.timeSinceStartup - syncedAt >= .5) LookForChanges();
+            if (EditorApplication.timeSinceStartup - syncedAt >= .5 && !waiting && !Progress.Active) LookForChanges(false);
         }
 
         /// <summary>Work out the fit again if something in the scene has changed. This happens twice a second while the window is open.</summary>
-        public void LookForChanges()
+        /// <param name="atOnce">Finish before returning. Otherwise what takes a moment happens in the background, see <see cref="IsWorking"/>.</param>
+        public void LookForChanges(bool atOnce = true)
         {
             if (Playing || !fitter || !fitter.Necklace || Dragging) return;
             if (!stale && !triesSoon && (displayedFit == null && AlreadyFitted || !fitter.SceneChanged()))
@@ -293,7 +315,9 @@ namespace Jabulba.AvatarAccessoryFitter
             var fit = displayedFit ?? triedOn;
             var review = status;
             bool save = needsSceneSave;
-            Sync();
+            stale = true;
+            if (atOnce) Sync();
+            else if (!CatchUp()) return;
             if (fit == (displayedFit ?? triedOn) && review?.Problem == status?.Problem && save == needsSceneSave) return;
             Repaint();
             SceneView.RepaintAll();
@@ -328,14 +352,19 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (Event.current.type == EventType.Layout)
             {
-                if (stale || displayedSurface == null) Sync();
-                UpdateSolidPreview();
+                CatchUp();
+                if (!Progress.Active) UpdateSolidPreview();
             }
-            scroll = EditorGUILayout.BeginScrollView(scroll);
-            using (new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(8, 8, 8, 8) }))
-                DrawSteps();
-            EditorGUILayout.EndScrollView();
-            PointAtMesh();
+            if (GettingReady) DrawGettingReady();
+            else
+            {
+                scroll = EditorGUILayout.BeginScrollView(scroll);
+                using (new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(8, 8, 8, 8) }))
+                    DrawSteps();
+                EditorGUILayout.EndScrollView();
+                PointAtMesh();
+            }
+            DrawWaiting();
 
             // A slider lets go of the mouse only after its own event.
             if (panelDrag && GUIUtility.hotControl == 0) EndPanelDrag();

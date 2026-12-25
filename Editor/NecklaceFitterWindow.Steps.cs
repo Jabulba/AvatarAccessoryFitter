@@ -66,12 +66,6 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!AlreadyFitted) Open(FitStep.Adjust);
         }
 
-        // Dialogs and progress bars redraw the window. Unity loses track of the layout if that happens inside a click.
-        void Later(System.Action action) => EditorApplication.delayCall += () =>
-        {
-            if (this && !Playing) action();
-        };
-
         void DrawSteps()
         {
             if (Header(FitStep.Choose, "Choose", ChoiceSummary(), true)) DrawChoose();
@@ -160,12 +154,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!avatar) Whisper(avatarChoices.Count == 0 ? "Drag your avatar from the Hierarchy to this field." : "Choose your avatar above, or drag it to this field.");
             Gap();
             if (GoButton(avatar && fitter.Necklace ? $"Fit It on {avatar.name}" : "Fit It", CanFit))
-                Later(() =>
+                WhenReady(() =>
                 {
                     StartFitting();
                     // The view may already be right, or the user turned it on purpose.
                     if (displayedFit != null && (shownAvatar != fitter.Avatar || !InView(displayedFit.Front))) ShowNecklace();
-                });
+                }, "Fitting the necklace…");
 
             void Pick(GameObject choice)
             {
@@ -250,13 +244,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     if (GUILayout.Button("Apply Anyway", GUILayout.Height(24)))
                         Later(() => Apply(current =>
-                            EditorUtility.DisplayDialog("Apply with these problems?", current.Problem, "Apply Anyway", "Go Back")));
+                            Progress.Ask("Apply with these problems?", current.Problem, "Apply Anyway", "Go Back")), "Applying the fit…");
                 }
             else if (GoButton(save ? "Save the Scene and Apply" : "Apply the Fit", !stopped && !Dragging))
                 Later(() =>
                 {
                     if (!save || EditorSceneManager.SaveScene(fitter.Necklace.scene)) Apply();
-                });
+                }, "Applying the fit…");
             if (!string.IsNullOrEmpty(fitter.LastBakeError) && fitter.LastBakeError != status?.Problem) Notice(fitter.LastBakeError, Mood.Problem);
             Whisper(NecklaceFitter.CanFitOnUpload ? "The necklace takes this shape when you upload or press Play. In your scene it only moves to its place."
                 : "The necklace takes this shape and is saved in your project.");
@@ -335,8 +329,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     if (fitter.NeedsSceneSave && !EditorSceneManager.SaveScene(fitter.Necklace.scene)) return;
                     if (fitter.ReviewBake(displayedFit).FailedChecks.Count == 0) Bake();
-                    else BakeAnyway(current => EditorUtility.DisplayDialog("Apply with these problems?", current.Problem, "Apply Anyway", "Go Back"));
-                });
+                    else BakeAnyway(current => Progress.Ask("Apply with these problems?", current.Problem, "Apply Anyway", "Go Back"));
+                }, "Changing the necklace…");
         }
 
         bool Section(ref bool open, string title)

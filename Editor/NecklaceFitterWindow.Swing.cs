@@ -79,7 +79,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (changed) StopSwing();
                 if (draft.own == OwnSwing.Keep)
                 {
-                    if (GoButton("Keep Them")) Later(() => { if (swings) SetUpSwing(Wanted(false)); else SkipSwing(); });
+                    if (GoButton("Keep Them")) Later(() => { if (swings) SetUpSwing(Wanted(false)); else SkipSwing(); }, "Setting up the swing…");
                     return;
                 }
                 limits = draft.own == OwnSwing.FixLimits;
@@ -103,7 +103,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (GUILayout.Toggle(PlaysSwing, new GUIContent(PlaysSwing ? "Stop" : "Show", "Watch in the Scene view how far it can swing."), EditorStyles.miniButton, GUILayout.Width(44)) != PlaysSwing)
                 {
                     if (PlaysSwing) Later(StopSwing);
-                    else Later(PlaySwing);
+                    else Later(PlaySwing, "Working out the swing…");
                 }
             }
             if (PlaysSwing)
@@ -141,10 +141,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 EditorApplication.delayCall += PlaySwing;
             }
             if (!string.IsNullOrEmpty(fitter.SwingError)) Notice(fitter.SwingError, Mood.Problem);
-            if (GoButton(swings ? "Update the Swing" : limits ? "Fix the Limits" : swingAdvice != null ? "Replace the PhysBones" : "Add the Swing")) Later(() => SetUpSwing(Wanted(true)));
+            if (GoButton(swings ? "Update the Swing" : limits ? "Fix the Limits" : swingAdvice != null ? "Replace the PhysBones" : "Add the Swing")) Later(() => SetUpSwing(Wanted(true)), "Setting up the swing…");
             if (swings && Link("Don’t change anything")) Later(SkipSwing);
             else if (!swings && swingAdvice == null && Link("Skip this, the necklace stays still")) Later(SkipSwing);
-            if (swings && swingAdvice == null && Link("Remove the swing")) Later(() => SetUpSwing(Wanted(false)));
+            if (swings && swingAdvice == null && Link("Remove the swing")) Later(() => SetUpSwing(Wanted(false)), "Setting up the swing…");
 
             SwingSettings Wanted(bool on)
             {
@@ -189,6 +189,7 @@ namespace Jabulba.AvatarAccessoryFitter
             float moment = goesOn ? SwingMoment : 0;
             if (swingMeasure == null || !swingMeasure.Fits(displayedFit, swingDraft, swingAdvice))
                 swingMeasure = new NecklaceFitter.SwingMeasure(fitter, displayedFit, swingDraft, swingAdvice);
+            Progress.Report(.6f);
             var plan = swingMeasure.Plan(swingDraft);
             if (!goesOn || !swinging.Take(plan))
             {
