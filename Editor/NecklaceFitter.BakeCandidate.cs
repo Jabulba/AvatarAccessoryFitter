@@ -197,7 +197,8 @@ namespace Jabulba.AvatarAccessoryFitter
             bool SeatedAt(float degrees) => Connected(swing *
                 Matrix4x4.Rotate(Quaternion.AngleAxis(-degrees, swingAxis)) * swing.inverse);
             if (!attached || Vector3.Distance(position, intended.MultiplyPoint3x4(Vector3.zero)) > .0001f ||
-                Vector3.Angle(swing.MultiplyVector(swingAxis), intended.MultiplyVector(swingAxis)) > .01f ||
+                // A hundredth of a degree. Vector3.Angle cannot measure that, it gives twice as much for a rounding error.
+                Vector3.Distance(swing.MultiplyVector(swingAxis).normalized, intended.MultiplyVector(swingAxis).normalized) > .00017f ||
                 angle > 0 && (!SeatedAt(angle) || !SeatedAt(-angle)))
                 review.Fail(name, "swing", $"{location} · swing pivot at {Where(position)}. Swing may separate from the cord or rotate off axis. Check the pivot offset, parent scale and hanging loop.");
         }
