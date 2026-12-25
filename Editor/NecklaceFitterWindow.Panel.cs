@@ -228,6 +228,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 // This also finds fur right under the necklace, so the slider stays once the necklace lies on top.
                 onFur = fitter.OnFur(displayedFit, fitter.FurAtBack);
                 onFurAtBack = onFur || fitter.OnFur(displayedFit, true);
+                FindCoveringFur();
             }
             if (displayedFit != null && reachOf != fitter)
             {
@@ -240,6 +241,9 @@ namespace Jabulba.AvatarAccessoryFitter
             // A necklace that cannot be fitted stays that way until something changes too.
             fitter.RememberScene();
             FitChecks++;
+            // Stay in place while the necklace moves off the fur and back.
+            nearFur = NecklaceFitter.CanFitOnUpload && displayedFit != null && (fitter.PressesFur || covering != null || onFur || onFurAtBack || NearNeck.Any(mesh => mesh.IsFur)) &&
+                AvatarNeck.Find(new[] { fitter.Avatar }) != null;
             ReadAttachment();
             ReadSwing();
             shown = FindStep();
@@ -417,6 +421,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (onFur && displayedFit.Pendant != null)
                         FurRow("Pendant on fur", "The same for the pendant only. It follows Lie on fur until you change it.",
                             fitter.PendantFur, fitter.OverridePendantFur ? null : fitter.PendantFur, pendant: true);
+                    if (nearFur) DrawPressFur();
                     if (onFur || onFurAtBack)
                     {
                         bool back = EditorGUILayout.ToggleLeft(new GUIContent("Also lie on fur at the back",
@@ -525,6 +530,43 @@ namespace Jabulba.AvatarAccessoryFitter
             GUILayout.FlexibleSpace();
             GUILayout.Label("on top", EditorStyles.centeredGreyMiniLabel, GUILayout.ExpandWidth(false));
             GUILayout.Space(94);
+        }
+
+        // Fur that covers the shown fit, and what it was found for.
+        PressedFur covering;
+        CordFitPreview furFit;
+        List<AvatarMesh> furMeshes;
+        bool furBack;
+        // Fur is only told apart from the body on an avatar with a neck.
+        bool nearFur;
+
+        PressedFur PressedNow => fitter.PressesFur ? covering : null;
+
+        /// <summary>There is fur over the necklace that can be pressed under it.</summary>
+        public bool CanPressFur => displayedFit != null && covering?.Coats.Count > 0;
+
+        void FindCoveringFur()
+        {
+            if (furFit == displayedFit && furMeshes == NearNeck && furBack == fitter.FurAtBack) return;
+            (furFit, furMeshes, furBack) = (displayedFit, NearNeck, fitter.FurAtBack);
+            covering = NecklaceFitter.CanFitOnUpload ? fitter.FurOver(displayedFit, NearNeck) : null;
+        }
+
+        void DrawPressFur()
+        {
+            bool press = EditorGUILayout.ToggleLeft(new GUIContent("Press fur under the necklace",
+                "Tips that cover the necklace go under it. This happens on the uploaded copy, so your avatar does not change. " +
+                "A VRCFury toggle that hides the necklace also lets the fur spring back."), fitter.PressesFur);
+            if (press != fitter.PressesFur)
+            {
+                fitter.SetPressFur(press);
+                Refresh();
+            }
+            // Say what was found, so that nobody has to guess why nothing changes.
+            if (Dragging) return;
+            if (covering == null) Whisper(fitter.FurAtBack ? "No fur covers the necklace right now." : "No fur covers the front of the necklace right now.");
+            else if (covering.Coats.Count == 0) Whisper("The fur over the necklace is too thick to press and stays as it is.");
+            else if (covering.TooThick) Whisper("Some fur is too thick to press and stays as it is.");
         }
 
         void EndPanelDrag()

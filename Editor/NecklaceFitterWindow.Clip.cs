@@ -15,6 +15,7 @@ namespace Jabulba.AvatarAccessoryFitter
         static Material clipMaterial;
         readonly List<TrimmedMesh> trimmed = new();
         Hash128 trimmedSurface;
+        PressedFur trimmedFur;
 
         int ClippedParts => SurfaceChoices.Sum(choice => choice.Pieces.Count(piece => !piece.Included));
 
@@ -131,16 +132,17 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // Show the body without the parts the necklace may pass through.
-        void UpdateTrimmed(bool hide)
+        void UpdateTrimmed(bool hide, PressedFur fur = null)
         {
             hide &= displayedSurface != null && ClippedParts > 0;
-            if (hide && trimmed.Count > 0 && trimmedSurface == displayedSurface.Signature && trimmed.All(mesh => mesh.Alive)) return;
+            if (hide && trimmed.Count > 0 && trimmedSurface == displayedSurface.Signature && trimmedFur == fur && trimmed.All(mesh => mesh.Alive)) return;
             foreach (var mesh in trimmed) mesh.Dispose();
             trimmed.Clear();
             if (!hide) return;
             trimmedSurface = displayedSurface.Signature;
+            trimmedFur = fur;
             foreach (var choice in displayedSurface.Selections)
-                if (choice.Source && choice.Pieces.Any(piece => !piece.Included)) trimmed.Add(new TrimmedMesh(choice));
+                if (choice.Source && choice.Pieces.Any(piece => !piece.Included)) trimmed.Add(new TrimmedMesh(choice, fur));
         }
 
         /// <summary>A hidden copy of a posed mesh without its excluded pieces. The original is not drawn meanwhile.</summary>
@@ -153,7 +155,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             internal bool Alive => source && copy && source.forceRenderingOff;
 
-            internal TrimmedMesh(FittingSurfaceSelection choice)
+            internal TrimmedMesh(FittingSurfaceSelection choice, PressedFur fur)
             {
                 source = choice.Source.GetComponent<Renderer>();
                 if (source is SkinnedMeshRenderer skin)
@@ -186,7 +188,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 // A copy outside the avatar cannot always repeat its scale, so store world positions.
                 var world = source.transform.localToWorldMatrix;
                 var turn = world.inverse.transpose;
-                mesh.vertices = System.Array.ConvertAll(mesh.vertices, vertex => world.MultiplyPoint3x4(vertex));
+                var points = System.Array.ConvertAll(mesh.vertices, vertex => world.MultiplyPoint3x4(vertex));
+                if (fur?.Coats.Find(coat => coat.Skin == source) is PressedFur.Coat pressed)
+                    foreach (var (i, move) in pressed.Moves) points[i] += move;
+                mesh.vertices = points;
                 mesh.normals = System.Array.ConvertAll(mesh.normals, normal => turn.MultiplyVector(normal).normalized);
                 mesh.tangents = System.Array.ConvertAll(mesh.tangents, tangent =>
                 {

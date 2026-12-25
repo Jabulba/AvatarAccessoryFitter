@@ -120,11 +120,14 @@ namespace Jabulba.AvatarAccessoryFitter
 
         float Ahead(Vector3 world) => Vector3.Dot(world - frame.Neck, frame.Forward);
 
+        /// <summary>Fur counts here. Behind the neck it only does when asked.</summary>
+        internal bool Holds(Vector3 point, bool back) => Beside(Ahead(point), back) > .5f;
+
         /// <summary>Any of these points would be lifted if the necklace lay on top of this fur.</summary>
         internal bool Lifts(Fur fur, IEnumerable<Vector3> points, bool back)
         {
             foreach (var point in points)
-                if (Beside(Ahead(point), back) > .5f &&
+                if (Holds(point, back) &&
                     Distance(point, body) - Distance(point, fur.Distance) > cell) return true;
             return false;
         }

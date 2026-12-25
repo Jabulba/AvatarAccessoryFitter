@@ -291,6 +291,7 @@ namespace Jabulba.AvatarAccessoryFitter
             furAtBack = version.furAtBack;
             overridePendantFur = version.overridePendantFur;
             pendantFur = version.pendantFur;
+            pressFur = version.pressFur;
             rightShoulderSpan = version.rightShoulderSpan;
             leftShoulderSpan = version.leftShoulderSpan;
             rightShoulderLiftMm = version.rightShoulderLiftMm;

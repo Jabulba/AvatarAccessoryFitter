@@ -184,7 +184,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 RemoveSwingPreview();
                 // Both draw the necklace.
                 RemoveSolidPreview();
-                swinging = new NecklaceFitter.SwingPreview(fitter, displayedFit, plan);
+                swinging = new NecklaceFitter.SwingPreview(fitter, displayedFit, plan, furFit == displayedFit ? PressedNow : null);
             }
             swingStarted = EditorApplication.timeSinceStartup - Mathf.Clamp(moment, 0, .5f) * SwingSeconds;
             if (!goesOn) EditorApplication.update += MoveSwing;
