@@ -109,7 +109,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         CordFitPreview Hang(BodyVolume body, BodyVolume under, CordSections sections, FittingSurfacePreview support,
             IReadOnlyList<int> indices, IReadOnlyList<int> triangles, Vector3[] marks, PendantPlacement pendant,
-            float dropMm, float shiftMm, Vector3[] points = null, bool rough = false, float nudge = 0, bool newFur = false)
+            float dropMm, float shiftMm, Vector3[] points = null, bool rough = false, float nudge = 0, bool newFur = false, IReadOnlyList<Charm> charms = null)
         {
             var frame = body.Frame;
             var source = sections.SourcePath;
@@ -120,6 +120,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             // Hang the pendant by its attachment, whatever pose the necklace was left in.
             points ??= pendant?.OriginalPoints(Samples);
+            charms ??= SourceCharms(source);
             var up = Vector3.up;
             if (points != null)
             {
@@ -131,11 +132,13 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 // The marks lie on the loop. Its plane shows which way is up.
                 var normal = Vector3.Cross(marks[(int)CordLandmark.RightShoulder] - marks[(int)CordLandmark.LeftShoulder], origin - back).normalized;
-                if (normal != Vector3.zero) up = normal.y < 0 ? -normal : normal;
+                if (normal != Vector3.zero) up = UpFrom(charms, normal.y < 0 ? -normal : normal);
             }
             var ahead = Vector3.ProjectOnPlane(origin - back, up);
             if (ahead == Vector3.zero) ahead = Vector3.ProjectOnPlane(frame.Forward, up);
             var facing = Quaternion.LookRotation(frame.Forward, Vector3.up) * Quaternion.Inverse(Quaternion.LookRotation(ahead, up));
+
+            foreach (var charm in charms) charm.Hangs = HangsDown(charm, Quaternion.Inverse(facing) * Vector3.down);
 
             float height = drape.NeckCenter.y - DefaultDrop(drape, source, facing) - dropMm * .001f;
             // Stay on the chest, even for an extreme request.
@@ -248,9 +251,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 Forward = frame.Forward,
                 Facing = facing,
                 EndTurn = endTurn,
+                Charms = charms,
+                Under = under,
+                CharmRoom = new float[charms.Count],
+                UnderSurface = pendant?.Surface ?? lastBody?.PendantSupport ?? support,
                 Drag = (drop, shift, fur) => Hang(fur?.cord ?? body, fur?.pendant ?? under, sections, support, indices, triangles, marks,
                     PendantAt(marks[(int)CordLandmark.Front], pendant?.Surface ?? support, FindSwingPivot()), drop, shift, points, true,
-                    fur == null ? nudge : 0, fur != null)
+                    fur == null ? nudge : 0, fur != null, charms)
             };
 
             // The volume is accurate to a fraction of a cell. Measure the exact surface,
@@ -258,6 +265,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // While the amount of fur changes, only the volume is up to date.
             var index = newFur ? null : support.ClearanceIndex;
             var known = new KnownGaps();
+            var knownCharms = charms.Select(_ => new KnownGaps()).ToArray();
             (Vector3[] vertices, ClearanceReading least, ClearanceReading[] faces)? measured = null;
             var edges = CordEdges(sections, triangles, fitted);
             var claspPoints = barrel == null ? null : Samples(barrel, place);
@@ -289,7 +297,30 @@ namespace Jabulba.AvatarAccessoryFitter
                             missing[near] = Mathf.Max(missing[near], shortfall);
                     }
                 }
-                if (missing.All(m => m < Margin * .5f))
+                // A charm leans farther where the exact surface is closer than the volume. Only what leaning cannot solve pushes the cord.
+                var held = new float[fitted.Length];
+                bool leans = false;
+                for (int c = 0; c < charms.Count; c++)
+                {
+                    var charm = charms[c];
+                    var move = MoveCharm(charm, source, fitted, layout, c, out float stuck);
+                    float shortfall = RequestedPendantClearanceMm + Margin - Gaps(under, newFur ? null : layout.UnderSurface.ClearanceIndex,
+                        Array.ConvertAll(rough ? charm.Outline : charm.Points, move.MultiplyPoint3x4), RequestedPendantClearanceMm, knownCharms[c]).Min();
+                    if (shortfall <= Margin * .5f) continue;
+                    if (charm.Hangs && layout.CharmRoom[c] < under.Cell * 1000)
+                    {
+                        layout.CharmRoom[c] += shortfall;
+                        leans = true;
+                        shortfall = Mathf.Min(shortfall, stuck);
+                    }
+                    if (shortfall <= 0) continue;
+                    var (anchor, _) = On(charm, fitted, OpenCord);
+                    if (charm.At.t < 1) held[charm.At.a] = Mathf.Max(held[charm.At.a], shortfall);
+                    if (charm.At.t > 0) held[charm.At.b] = Mathf.Max(held[charm.At.b], shortfall);
+                    for (int i = 0; i < fitted.Length; i++)
+                        if (Vector3.Distance(fitted[i], anchor) < .004f) held[i] = Mathf.Max(held[i], shortfall);
+                }
+                if (!leans && missing.All(m => m < Margin * .5f) && held.All(m => m < Margin * .5f))
                 {
                     if (rough) break;
                     // A sharp ridge can still reach the middle of a face. Only the exact measurement sees that.
@@ -310,9 +341,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 // The front of the cord is held by the pendant. If it stays short, only moving both out can help.
                 if (pendant != null && pass > 2)
                 {
-                    float held = EndsAtPendant ? Mathf.Max(missing[0], missing[^1]) : missing[front];
-                    attachment += frame.Forward * (held * .001f);
-                    nudge += held * .001f;
+                    float wedged = EndsAtPendant ? Mathf.Max(missing[0], missing[^1]) : missing[front];
+                    attachment += frame.Forward * (wedged * .001f);
+                    nudge += wedged * .001f;
                     loop[0] = attachment;
                 }
 
@@ -325,17 +356,17 @@ namespace Jabulba.AvatarAccessoryFitter
                     float push = 0, share = 0;
                     for (int i = 0; i < missing.Length; i++)
                     {
-                        float distance = missing[i] == 0 ? ease : Vector3.Distance(loop[j], fitted[i]);
+                        float distance = missing[i] == 0 && held[i] == 0 ? ease : Vector3.Distance(loop[j], fitted[i]);
                         if (distance >= ease) continue;
                         float near = Mathf.SmoothStep(1, 0, distance / ease);
-                        push = Mathf.Max(push, missing[i] * near);
+                        push = Mathf.Max(push, Mathf.Max(missing[i] * effort, held[i] * .001f) * near);
                         share = Mathf.Max(share, near);
                     }
                     if (share == 0) continue;
                     // Where the cord hangs free of the volume, start from the cord. A push below it would move nothing.
                     float slack = Mathf.Max(0, body.Distance(loop[j]) - Offset((float)j / extra.Length));
                     // The drape is already close. A long push means there is no way out here.
-                    extra[j] = Mathf.Min(extra[j] + slack * share + push * effort, body.Cell * 4);
+                    extra[j] = Mathf.Min(extra[j] + slack * share + push, body.Cell * 4);
                 }
                 drape.Relax(loop, Offset, 60);
                 fitted = Follow();

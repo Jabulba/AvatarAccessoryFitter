@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -131,8 +132,11 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (GUILayout.Button(fitComparisonVisible ? "Close comparison" : "Compare with automatic fit"))
                 SetFitComparisonVisible(!fitComparisonVisible);
-            DrawRigidControls("Pendant", displayedFit.Pendant, fitter.OverridePendantClearance,
+            // Charms use the clearance of the pendant. Show the one that comes closest to the limit.
+            var charm = displayedFit.Charms.SelectMany(item => item.Parts).OrderBy(part => part.Clearance.MeasuredMm - part.Clearance.RequestedMm).FirstOrDefault();
+            DrawRigidControls(displayedFit.Pendant != null ? "Pendant" : "Charm", displayedFit.Pendant ?? charm, fitter.OverridePendantClearance,
                 fitter.RequestedPendantClearanceMm, CommitPendantClearance);
+            if (displayedFit.Pendant != null && charm != null) EditorGUILayout.LabelField("Charm  " + charm.Clearance.Label, EditorStyles.wordWrappedLabel);
             DrawRigidControls("Clasp", displayedFit.Clasp, fitter.OverrideClaspClearance,
                 fitter.RequestedClaspClearanceMm, CommitClaspClearance);
             DrawLiftSpan(CordLandmark.LeftShoulder);
@@ -203,6 +207,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     HandleUtility.GetHandleSize(pivot) * .04f);
             }
             DrawClaspFit(fit);
+            foreach (var charm in fit.Charms.SelectMany(charm => charm.Parts)) DrawRigidPart("Charm", charm);
             DrawFaces(fit.Vertices, fit.Triangles, fit.FaceClearances);
         }
 

@@ -69,16 +69,19 @@ namespace Jabulba.AvatarAccessoryFitter
                     var mesh = Keep(Instantiate(fitter.SourceMesh(fitter.cord)));
                     var placed = fitter.PlaceCord(fit);
                     fitter.ShapeCord(mesh, fit, placed);
+                    var others = fitter.ShapeOthers(fit);
                     if (breath != null && fitter.cord is SkinnedMeshRenderer) fitter.AddCordShapes(mesh, breath, placed);
                     fitter.PlaceParts(fit, pose.Copy);
-                    fitter.Rebind(mesh, placed, pose.Copy);
+                    fitter.Rebind(fitter.cord, mesh, placed, pose.Copy);
+                    foreach (var shaped in others) fitter.Rebind(shaped.Renderer, Keep(shaped.Mesh), shaped.Placed, pose.Copy);
                     var parts = breath == null ? Array.Empty<Renderer>() : fitter.BreathingParts(fit);
                     foreach (var renderer in RenderersOf(fitter.necklace).ToArray())
                     {
                         if (!Draws(renderer) || renderer.forceRenderingOff || !Shown(renderer.transform)) continue;
                         bool moves = parts.Contains(renderer);
-                        var shown = pose.Show(renderer, renderer == fitter.cord ? mesh : SharedMesh(renderer), moves);
-                        if (moves) ((SkinnedMeshRenderer)shown).sharedMesh = Keep(fitter.BreathMesh(renderer, shown, mesh, breath, placed));
+                        var shape = renderer == fitter.cord ? mesh : ShapeOf(renderer, others);
+                        var shown = pose.Show(renderer, shape, moves);
+                        if (moves) ((SkinnedMeshRenderer)shown).sharedMesh = Keep(fitter.BreathMesh(renderer, shown, shape, breath, placed));
                         if (moves || breath != null && renderer == fitter.cord)
                         {
                             var skin = (SkinnedMeshRenderer)shown;

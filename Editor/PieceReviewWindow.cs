@@ -85,6 +85,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 PieceRole.Pendant => VisibleFit?.Pendant,
                 PieceRole.Clasp => VisibleFit?.Clasp,
+                PieceRole.Charm => VisibleFit?.Charms.Where(charm => charm.Source.Pieces.Contains(piece)).SelectMany(charm => charm.Parts).FirstOrDefault(part => part.Renderer == piece.Renderer),
                 _ => null
             };
             return part?.RendererToWorld ?? piece.Renderer.transform.localToWorldMatrix;

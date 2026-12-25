@@ -43,7 +43,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     Add(chosen.Source, chosen.Pieces.Where(piece => piece.Included && piece.Usable).SelectMany(piece => piece.SourceFaces));
             // Fur on the chest can be too low to be near the neck, but still cover the pendant.
             var around = new Bounds(fit.Vertices[0], Vector3.zero);
-            foreach (var point in fit.Pendant == null ? fit.Vertices : fit.Vertices.Concat(fit.Pendant.Vertices)) around.Encapsulate(point);
+            foreach (var point in fit.Vertices.Concat(fit.RigidParts.SelectMany(part => part.Vertices))) around.Encapsulate(point);
             around.Expand(body.Frame.Shoulders);
             foreach (var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>())
                 if (AvatarMesh.IsNamedLikeFur(skin.name) && skin.sharedMesh && !RestsOn(skin.gameObject) && !skin.transform.IsChildOf(necklace.transform) &&

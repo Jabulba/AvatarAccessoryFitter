@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
@@ -86,7 +87,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (fit == null || lastBody?.Bare is not BodyVolume body) return false;
             var measured = lastBody.Fur ??= body.Measure(lastBody.Skin);
-            return body.Lifts(measured, fit.Path, back) || fit.Pendant != null && body.Lifts(measured, fit.Pendant.Vertices, back);
+            return body.Lifts(measured, fit.Path, back) || fit.RigidParts.Any(part => part != fit.Clasp && body.Lifts(measured, part.Vertices, back));
         }
 
         /// <summary>Show this fit roughly with another amount of fur, without choosing it.</summary>

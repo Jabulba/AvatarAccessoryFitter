@@ -63,33 +63,43 @@ namespace Jabulba.AvatarAccessoryFitter
         internal BakeReview ReviewFit(CordFitPreview preview)
         {
             Mesh mesh = null;
+            ShapedMesh[] others = null;
             try
             {
                 mesh = Instantiate(SourceMesh(cord));
                 var placed = PlaceCord(preview);
                 ShapeCord(mesh, preview, placed);
+                others = ShapeOthers(preview);
                 using var candidate = new CandidatePose();
                 PlaceParts(preview, candidate.Copy);
-                Rebind(mesh, placed, candidate.Copy);
-                return MeasureOutput(preview, candidate.Pose(cord, mesh), candidate, out _);
+                Rebind(cord, mesh, placed, candidate.Copy);
+                foreach (var shaped in others) Rebind(shaped.Renderer, shaped.Mesh, shaped.Placed, candidate.Copy);
+                return MeasureOutput(preview, candidate.Pose(cord, mesh), candidate, others, out _);
             }
             catch (Exception error)
             {
                 return new BakeReview { HardStop = "Cannot generate a usable mesh. " + error.Message };
             }
-            finally { if (mesh) DestroyImmediate(mesh); }
+            finally
+            {
+                if (mesh) DestroyImmediate(mesh);
+                Discard(others);
+            }
         }
 
         // Measure the candidate before consent, then the live assignment
         // independently. Only the second report belongs to the saved version.
-        BakeReview MeasureOutput(CordFitPreview preview, Vector3[] pose, CandidatePose candidate, out double measuredMm)
+        BakeReview MeasureOutput(CordFitPreview preview, Vector3[] pose, CandidatePose candidate, ShapedMesh[] others, out double measuredMm)
         {
-            var review = new BakeReview();
+            BakeReview result = new(), review = result;
             Transform Node(Transform node) => candidate == null ? node : candidate.Copy(node);
             var world = preview.SourceIndices.Select(i => Node(cord.transform).TransformPoint(pose[i])).ToArray();
             CheckCordShape(preview, world, review);
             if (review.HardStop != null) throw new InvalidOperationException(review.HardStop);
-            ClearanceSurface surface = preview.ClearanceIndex, under = preview.Pendant?.ClearanceIndex;
+            var charms = preview.Charms.SelectMany(charm => charm.Parts).ToArray();
+            // Several parts can share one mesh.
+            var poses = new Dictionary<Renderer, Vector3[]>();
+            ClearanceSurface surface = preview.ClearanceIndex, under = (preview.Pendant ?? charms.FirstOrDefault())?.ClearanceIndex;
             bool sameBody = true;
             if (candidate == null)
             {
@@ -104,7 +114,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var (support, pendantSupport) = SupportFor(live);
                 surface = support.ClearanceIndex;
                 under = pendantSupport.ClearanceIndex;
-                sameBody = preview.RestsOn(support) && preview.Pendant?.RestsOn(pendantSupport) != false;
+                sameBody = preview.RestsOn(support) && (preview.Pendant ?? charms.FirstOrDefault())?.RestsOn(pendantSupport) != false;
             }
             // The result should be the preview up to rounding, on the same body. Then one measurement is enough for all of them.
             var reading = sameBody && Matches(world, preview.Vertices) ? preview.Clearance
@@ -115,22 +125,42 @@ namespace Jabulba.AvatarAccessoryFitter
             CheckPath(path, review);
             CheckPart("Clasp", preview.Clasp);
             CheckPart("Pendant", preview.Pendant);
+            // Each charm can have the same problem. One message about the worst of them is enough.
+            var problems = new BakeReview();
+            foreach (var charm in charms) CheckPart("Charm", charm, problems);
+            review = result;
+            foreach (var same in problems.FailedChecks.GroupBy(failure => failure.Check))
+                review.Fail(same.OrderByDescending(failure => Math.Abs(failure.MeasuredMm - failure.RequestedMm)).First());
             return review;
 
-            void CheckPart(string name, RigidFitPreview part)
+            Vector3[] PoseOf(Renderer renderer)
+            {
+                if (renderer == cord) return pose;
+                if (others.FirstOrDefault(shaped => shaped.Renderer == renderer).Mesh is Mesh shape && shape)
+                {
+                    using var still = candidate == null ? new CandidatePose() : null;
+                    return (candidate ?? still).Pose(renderer, shape);
+                }
+                return candidate != null ? candidate.Pose(renderer, SharedMesh(renderer)) : PosedVertices(renderer);
+            }
+
+            void CheckPart(string name, RigidFitPreview part, BakeReview problems = null)
             {
                 if (part == null) return;
+                review = problems ?? result;
                 var renderer = part.Renderer;
-                var local = renderer == cord ? pose : candidate != null ? candidate.Pose(renderer, SharedMesh(renderer)) : PosedVertices(renderer);
+                if (!poses.TryGetValue(renderer, out var local)) poses[renderer] = local = PoseOf(renderer);
                 var node = Node(renderer.transform);
                 var points = part.SourceIndices.Select(i => node.TransformPoint(local[i])).ToArray();
                 if (points.Any(point => !float.IsFinite(point.sqrMagnitude)))
                     throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
                 CheckRigidShape(name, part, points, review);
-                bool pendant = part == preview.Pendant;
+                bool pendant = part == preview.Pendant || problems != null;
                 review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? part.Clearance
                     : (pendant ? under : surface).Measure(points, part.Triangles, part.RequestedMm, out _));
 
+                // A charm keeps its distance to the cord by how it is placed.
+                if (problems != null) return;
                 var role = pendant ? PieceRole.Pendant : PieceRole.Clasp;
                 var assembly = pieces.Where(piece => piece.Role == role).Select(piece => piece.Posed(local)).ToArray();
                 CheckConnection(path, name, part, points, assembly, node.localToWorldMatrix,

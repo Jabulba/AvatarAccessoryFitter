@@ -4,7 +4,7 @@ Fit a necklace to your VRChat avatar in the Unity Editor. Choose the necklace an
 
 ![The same necklace before and after fitting](Documentation~/images/before-after.png)
 
-The cord changes length to suit thin and thick necks. Its thickness and the pendant keep their size, and the pendant keeps its swing. Your original files are never changed.
+The cord changes length to suit thin and thick necks. Its thickness, the pendant and the charms keep their size, and the pendant keeps its swing. Your original files are never changed.
 
 ## What you need
 
@@ -26,7 +26,7 @@ Drag the necklace and the avatar into the scene, select both and open **Tools â†
 
 1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. The Scene view shows the necklace on your avatar. Then press **Fit It**. It doesnâ€™t matter where the necklace was standing.
 2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Apply the Fit** when you like it. The necklace in your scene then moves to its place on your avatar and keeps its old shape there. It [gets the new shape](#see-the-finished-necklace) when you upload or press Play.
-3. **Swing** is optional. It lets the pendant and the front of the cord move with a PhysBone. The step appears when the VRChat Avatars SDK is in your project.
+3. **Swing** is optional. It lets the pendant, the charms and the front of the cord move with a PhysBone. The step appears when the VRChat Avatars SDK is in your project.
 4. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
 
 The window says **Your necklace is ready** when nothing is left to do. Save the scene and upload as usual.
@@ -66,7 +66,7 @@ The window tells you when the necklace goes through a piece of clothing. Press *
 
 Under **More** you find three extras:
 
-- **Pendant on fur** is the same for the pendant only. A pendant cannot bend, so on high fur it tilts or stands off the chest. It follows the first slider until you change it.
+- **Pendant on fur** is the same, but only for the pendant and the charms. They cannot bend, so on high fur they tilt or stand off the chest. It follows the first slider until you change it. Without a pendant it is called **Charms on fur**.
 - **Press fur under the necklace** pushes tips that still cover the necklace under it. Only the copy that is uploaded or played changes. The [advanced guide](Documentation~/advanced.md#press-fur-under-the-necklace) explains which fur it can press.
 - **Also lie on fur at the back** puts the necklace on top of a mane behind the neck. Otherwise it goes under it.
 
@@ -92,9 +92,9 @@ The necklace follows the same blend shapes as the body, so it stays in step howe
 
 ### Let the necklace swing
 
-The tool can add a PhysBone that is worked out for your avatar. The pendant turns around the place where the cord passes through, and the front of the cord lifts and sways a little. Both stop before they go into the body. The necklace needs no bones for this, and the pendant can share one mesh with the cord.
+The tool can add a PhysBone that is worked out for your avatar. The pendant and every hanging charm turn around the place where the cord passes through, and the front of the cord lifts and sways a little. All of them stop before they go into the body. The necklace needs no bones for this, and everything can be in one mesh.
 
-Move the slider between **Heavy** and **Light**. The Scene view shows how far the necklace can swing. Press **Show** to see it again. **More** has separate sliders for **Pendant**, **Cord**, **Bounce** and **Gravity**, and lets you choose whether hands can push or grab the pendant. Then press **Add the Swing**, or **Skip this** if the necklace should stay still.
+Move the slider between **Heavy** and **Light**. The Scene view shows how far the necklace can swing. Press **Show** to see it again. **More** has separate sliders for **Pendant**, **Charms**, **Cord**, **Bounce** and **Gravity**, and lets you choose whether hands can push or grab the pendant and charms. Then press **Add the Swing**, or **Skip this** if the necklace should stay still.
 
 When you change the fit later, the swing is worked out again with the same settings. Click the **Swing** step to change or remove it.
 

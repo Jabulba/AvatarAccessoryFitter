@@ -15,10 +15,11 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>What each bone does to the mesh now, within the renderer.</summary>
-        internal static Matrix4x4[] Joints(SkinnedMeshRenderer renderer, Mesh mesh)
+        /// <param name="binds">How the mesh is tied to its bones, when that is not what the renderer holds. A copy can wear the fit instead.</param>
+        internal static Matrix4x4[] Joints(SkinnedMeshRenderer renderer, Mesh mesh, Matrix4x4[] binds = null)
         {
             var bones = renderer.bones;
-            var transforms = Binds(renderer, mesh);
+            var transforms = (Matrix4x4[])(binds ?? Binds(renderer, mesh)).Clone();
             var toLocal = renderer.transform.worldToLocalMatrix;
             for (int i = 0; i < transforms.Length; ++i)
                 // A bone can be deleted after baking. The original must still be recoverable then.
@@ -28,10 +29,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // Map a displacement in the editable base mesh to the posed renderer.
         // BakeMesh has already applied all active frames to the source pose.
-        internal static Matrix4x4[] Matrices(SkinnedMeshRenderer renderer, Mesh mesh)
+        internal static Matrix4x4[] Matrices(SkinnedMeshRenderer renderer, Mesh mesh, Matrix4x4[] binds = null)
         {
             if (mesh.bindposeCount == 0) return null;
-            var transforms = Joints(renderer, mesh);
+            var transforms = Joints(renderer, mesh, binds);
             using var counts = mesh.GetBonesPerVertex();
             using var weights = mesh.GetAllBoneWeights();
             var result = new Matrix4x4[mesh.vertexCount];

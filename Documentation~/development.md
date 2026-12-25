@@ -7,14 +7,14 @@ The package targets Unity 6000.0. The code is in `Editor`. `Runtime` only holds 
 1. `AvatarNeck` finds the neck, head, shoulders and hips from the humanoid rig.
 2. `BodyVolume` turns the chosen meshes into a solid body around the neck. Thin loose geometry such as fur tufts is shaved off. `BodyVolume.With` puts fur back on up to the height that the user chose, less and less beside the neck, and reuses the shaved body for that. Separate fur meshes that the necklace sinks into are added there too.
 3. `NecklaceDrape` lays a loop of cord over that body.
-4. `NecklaceFitter.Hang` moves the necklace’s own cord, clasp and pendant onto the loop.
+4. `NecklaceFitter.Hang` moves the necklace’s own cord, clasp, pendant and charms onto the loop. A charm keeps its place between two sections of the cord (`NecklaceFitter.Charms.cs`).
 5. `NecklaceFitter.Breathe` repeats the last step for every key of the breathing animation, moving the loop with the skin under it.
 
 `NecklaceFitter.Bones.cs` moves the bones inside the necklace along with the part they belong to. The fitted mesh gets new bind poses for that, so the original mesh is always posed with those of the mesh in use, see `CordSkin.Binds`.
 
-`NecklaceFitter.OwnSwing.cs` checks the PhysBones that the necklace came with. `NecklaceFitter.Swing.cs` adds movement to a fit. `PlanSwing` uses `NecklaceFitter.SwingSpace.cs` to find the cones in which the cord and the pendant stay off the body. `SwingMeasure` keeps what does not depend on the sliders, so that they move smoothly. `SwingMesh` makes a copy of the mesh that hangs from the added bones. The result is saved with the fit version, so switching between fits brings it back. The package also works without the VRChat SDK: the PhysBone type is found by name and filled in through `SerializedObject`, and the code between `#if AAF_VRCHAT` is only compiled when the SDK is there.
+`NecklaceFitter.OwnSwing.cs` checks the PhysBones that the necklace came with. `NecklaceFitter.Swing.cs` adds movement to a fit. `PlanSwing` uses `NecklaceFitter.SwingSpace.cs` to find the cones in which the cord, the pendant and the charms stay off the body. `SwingMeasure` keeps what does not depend on the sliders, so that they move smoothly. `SwingMesh` makes a copy of the mesh that hangs from the added bones. One PhysBone reads its limits at how deep a bone is, so with charms the cord is on the first level, the pendant on the second and the charms on the third. A bone with several children stays still, which holds the levels in place (`WearSwing`). All of them share one end point, so each bone is turned and scaled to its part. The result is saved with the fit version, so switching between fits brings it back. The package also works without the VRChat SDK: the PhysBone type is found by name and filled in through `SerializedObject`, and the code between `#if AAF_VRCHAT` is only compiled when the SDK is there.
 
-Applying a fit first moves the whole necklace, in `NecklaceFitter.Place`. The cord’s mesh, the pendant and the clasp only make up for what is left.
+Applying a fit first moves the whole necklace, in `NecklaceFitter.Place`. The cord’s mesh, the pendant, the clasp and the charms only make up for what is left. A mesh besides the cord with parts that go to different places, such as beads in one object, is reshaped like the cord and drawn by a copy (`MeshesToShape`).
 
 ## How a fit gets into the upload
 
@@ -47,7 +47,7 @@ In a project you can throw away, with the Unity Test Framework installed, add th
 
 Then run the EditMode tests in **Window → General → Test Runner**.
 
-The test necklaces in `Tests/Editor/Necklaces` are made in Blender with `Source~/make_necklaces.py` and checked with `Source~/check_necklaces.py`.
+The test necklaces in `Tests/Editor/Necklaces` are made in Blender with `Source~/make_necklaces.py` and checked with `Source~/check_necklaces.py`. The checks leave out the models with charms and the tassel.
 
 Some tests skip themselves unless these files are present:
 

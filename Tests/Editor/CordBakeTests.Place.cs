@@ -71,7 +71,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             return (root, cord.GetComponent<Renderer>(), charm);
         }
 
-        static float Apart(Vector3[] a, Vector3[] b) => a.Zip(b, Vector3.Distance).Max();
+        static float Apart(Vector3[] a, Vector3[] b)
+        {
+            Assert.That(a.Length, Is.EqualTo(b.Length), "Something is missing or drawn twice.");
+            return a.Zip(b, Vector3.Distance).Max();
+        }
 
         static void AssertWorn(CordFitPreview fit, Renderer cord)
         {

@@ -16,6 +16,8 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal OwnSwing suggested;
         [SerializeField] internal string reason;
         [SerializeField] internal bool canFixLimits;
+        /// <summary>None of the PhysBones moves the pendant, or none of them moves a charm.</summary>
+        [SerializeField] internal bool leavesPendant, leavesCharms;
 
         public OwnSwing Suggested => suggested;
         public string Reason => reason;
@@ -78,11 +80,11 @@ namespace Jabulba.AvatarAccessoryFitter
             return values.FindProperty("rootTransform").objectReferenceValue is Transform root && root ? root : bone.transform;
         }
 
-        // Charms and other details keep whatever moves them.
+        // Other details keep whatever moves them.
         IEnumerable<Component> OwnPhysBones()
         {
             if (!HasPhysBones || !necklace || !cord) return Enumerable.Empty<Component>();
-            var moved = pieces.Where(piece => piece.Role is PieceRole.Cord or PieceRole.Pendant).Select(piece => (piece.Renderer, piece.Role)).Distinct()
+            var moved = pieces.Where(piece => piece.Role is PieceRole.Cord or PieceRole.Pendant or PieceRole.Charm).Select(piece => (piece.Renderer, piece.Role)).Distinct()
                 .SelectMany(part => BonesOf(part.Renderer, part.Role) is { Length: > 0 } bones ? bones : new[] { part.Renderer.transform }).Distinct().ToArray();
             return necklace.GetComponentsInChildren(PhysBone, true).Where(bone => !AddedByUs(bone.transform) && RootOf(bone) is var root && moved.Any(node => node.IsChildOf(root)));
         }
@@ -101,31 +103,58 @@ namespace Jabulba.AvatarAccessoryFitter
             static SwingAdvice Say(OwnSwing suggested, string reason, bool limits = false) => new() { suggested = suggested, reason = reason, canFixLimits = limits };
 
             if (own.Any(MovesCord) && CordFollowsWrongBones()) return Say(OwnSwing.Replace, "Some spots of the cord follow the wrong bone, so the cord would tear.");
-            if (fit.Pendant == null)
+            var body = BodyFor(CaptureFittingSurface());
+            var parts = HangingParts(fit, body).ToArray();
+            var carried = parts.Where(part => own.Any(bone => Carries(RootOf(bone), part))).ToArray();
+            // What nothing moves can be meant that way, but the pendant cannot stay behind when the cord moves.
+            var hanging = parts.Where(part => carried.Contains(part) || part.IsPendant && (carried.Length == 0 || own.Any(bone => MovesCord(bone) || Holds(bone, part)))).ToArray();
+            if (hanging.Length == 0)
                 return own.Any(bone => ReadLimits(bone).type == NoLimit) ? Say(OwnSwing.Replace, "Nothing stops the cord before it goes into the body.") : Say(OwnSwing.Keep, Several);
-            var renderer = fit.Pendant.Renderer;
-            var drivers = own.Where(bone => Carries(RootOf(bone), renderer, PieceRole.Pendant)).ToArray();
-            if (drivers.Length == 0)
-                return BonesOf(renderer, PieceRole.Pendant).Any(bone => own.Any(item => bone.IsChildOf(RootOf(item))))
-                    ? Say(OwnSwing.Replace, "Part of the pendant follows another bone, so the pendant would bend.")
-                    : Say(OwnSwing.Replace, "Its PhysBones do not move the pendant.");
-            var driver = drivers.OrderByDescending(bone => Depth(RootOf(bone))).First();
             using var pose = PoseIn(fit);
-            var node = pose.Copy(RootOf(driver));
-            var space = new SwingSpace(this, fit, BodyFor(CaptureFittingSurface()), node.position, DirectionOf(driver, pose));
-            float away = Vector3.Distance(node.position, fit.Front);
-            var limits = ReadLimits(driver).AtStart();
-            if (LimitedBone(fit) != driver)
-                return limits.type == NoLimit ? Say(OwnSwing.Replace, "Nothing stops the pendant before it goes into the body.")
-                    : Say(OwnSwing.Keep, Several);
-            if (away > Mathf.Max(.002f, space.Length * .1f))
-                return Say(OwnSwing.Replace, $"The pendant would turn around a point {away * 1000:0} mm away from the cord.");
-            if (limits.type == NoLimit) return Say(OwnSwing.FixLimits, "Nothing stops the pendant before it goes into the body.", true);
-            var frame = node.rotation * Quaternion.FromToRotation(Vector3.up, node.InverseTransformDirection(space.Hang)) * LimitTurn(limits.turn);
-            float deep = -(limits.type == Hinge ? space.HingeSpare(frame * Vector3.forward, limits.x) : space.ConeSpare(frame * Vector3.up, limits.x));
-            return deep > .5f ? Say(OwnSwing.FixLimits, $"The pendant can swing {deep:0} mm too far towards the body.", true)
-                : Say(OwnSwing.Keep, "It turns around the right place and stops before the body.", true);
+            var all = hanging.Select(About).ToArray();
+            // The worst of them decides.
+            var advice = all.OrderByDescending(item => item.suggested).First();
+            advice.canFixLimits = all.All(item => item.canFixLimits);
+            if (advice.suggested == OwnSwing.FixLimits && !advice.canFixLimits) advice.suggested = OwnSwing.Replace;
+            (advice.leavesPendant, advice.leavesCharms) = (hanging.All(part => !part.IsPendant), hanging.All(part => part.IsPendant));
+            return advice;
+
+            bool Holds(Component bone, HangingPart part) => part.Parts.SelectMany(BonesOf).Any(node => node.IsChildOf(RootOf(bone)));
+
+            SwingAdvice About(HangingPart part)
+            {
+                var drivers = own.Where(bone => Carries(RootOf(bone), part)).ToArray();
+                if (drivers.Length == 0)
+                    return own.Any(bone => Holds(bone, part))
+                        ? Say(OwnSwing.Replace, "Part of the pendant follows another bone, so the pendant would bend.")
+                        : Say(OwnSwing.Replace, "Its PhysBones do not move the pendant.");
+                var driver = drivers.OrderByDescending(bone => Depth(RootOf(bone))).First();
+                var node = pose.Copy(RootOf(driver));
+                var space = new SwingSpace(this, part, body, node.position, DirectionOf(driver, pose));
+                float away = Vector3.Distance(node.position, part.Pivot);
+                // The cord goes through a charm for a few millimeters, and each of them is a good place to turn around.
+                if (!part.IsPendant && away < space.Length * .3f)
+                {
+                    Polyline.Locate(fit.Path, node.position, fit.OpenCord, out float squared);
+                    away = Mathf.Sqrt(squared);
+                }
+                var limits = ReadLimits(driver).AtStart();
+                string free = $"Nothing stops {(part.IsPendant ? "the pendant" : "a charm")} before it goes into the body.";
+                // One limit cannot fit two parts that hang from different places.
+                if (LimitedBone(part) != driver || hanging.Any(other => other != part && Carries(RootOf(driver), other)))
+                    return limits.type == NoLimit ? Say(OwnSwing.Replace, free) : Say(OwnSwing.Keep, Several);
+                if (away > Mathf.Max(.002f, space.Length * .1f))
+                    return Say(OwnSwing.Replace, $"{part.Name} would turn around a point {away * 1000:0} mm away from the cord.");
+                if (limits.type == NoLimit) return Say(OwnSwing.FixLimits, free, true);
+                var frame = node.rotation * Quaternion.FromToRotation(Vector3.up, node.InverseTransformDirection(space.Hang)) * LimitTurn(limits.turn);
+                float deep = -(limits.type == Hinge ? space.HingeSpare(frame * Vector3.forward, limits.x) : space.ConeSpare(frame * Vector3.up, limits.x));
+                return deep > .5f ? Say(OwnSwing.FixLimits, $"{part.Name} can swing {deep:0} mm too far towards the body.", true)
+                    : Say(OwnSwing.Keep, "It turns around the right place and stops before the body.", true);
+            }
         }
+
+        bool Carries(Transform node, HangingPart part) => part.Parts.All(item =>
+            BonesOf(item) is { Length: > 0 } bones ? bones.All(bone => bone.IsChildOf(node)) : item.Renderer.transform.IsChildOf(node));
 
         bool MovesCord(Component bone) => RootOf(bone) is var root && (cord.transform.IsChildOf(root) || BonesOf(cord, PieceRole.Cord).Any(node => node.IsChildOf(root)));
 
@@ -161,9 +190,9 @@ namespace Jabulba.AvatarAccessoryFitter
             return end != Vector3.zero || Next(next[0]).Length > 0 ? Vector3.zero : (At(next[0]).position - At(node).position).normalized;
         }
 
-        /// <summary>The pendant's own PhysBone, when it is the only thing between the pendant and the cord.</summary>
-        Component LimitedBone(CordFitPreview fit) => fit.Pendant == null ? null : OwnPhysBones()
-            .Where(bone => Carries(RootOf(bone), fit.Pendant.Renderer, PieceRole.Pendant) && !MovesCord(bone) && DirectionOf(bone) != Vector3.zero)
+        /// <summary>The own PhysBone of the pendant or a charm, when it is the only thing between it and the cord.</summary>
+        Component LimitedBone(HangingPart part) => OwnPhysBones()
+            .Where(bone => Carries(RootOf(bone), part) && !MovesCord(bone) && DirectionOf(bone) != Vector3.zero)
             .OrderByDescending(bone => Depth(RootOf(bone))).FirstOrDefault();
 
         void RemoveOwn(SavedSwing saved)

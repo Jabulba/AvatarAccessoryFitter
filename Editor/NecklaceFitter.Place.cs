@@ -34,7 +34,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         sealed partial class CandidatePose
         {
-            internal PlacedCord Placed(Renderer cord, Mesh mesh)
+            internal PlacedCord Placed(Renderer cord, Mesh mesh, Matrix4x4[] fitted = null)
             {
                 var node = Copy(cord.transform);
                 var result = new PlacedCord { ToWorld = node.localToWorldMatrix, ToLocal = node.worldToLocalMatrix };
@@ -43,7 +43,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     var original = Instantiate(mesh);
                     try
                     {
-                        var binds = CordSkin.Binds(skin, mesh);
+                        var binds = fitted ?? CordSkin.Binds(skin, mesh);
                         if (binds.Length > 0) original.bindposes = binds;
                         var copy = CopySkin(skin, original);
                         copy.enabled = false;
@@ -62,21 +62,25 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        PlacedCord PlaceCord(CordFitPreview fit)
+        PlacedCord PlaceCord(CordFitPreview fit) => PlaceMesh(cord, fit);
+
+        PlacedCord PlaceMesh(Renderer renderer, CordFitPreview fit)
         {
-            var mesh = SourceMesh(cord);
-            if (cord is SkinnedMeshRenderer renderer && mesh.bindposeCount > 0)
+            var mesh = renderer == cord ? SourceMesh(cord) : SharedMesh(renderer);
+            if (renderer is SkinnedMeshRenderer skin && mesh.bindposeCount > 0)
             {
-                var bones = renderer.bones;
+                var bones = skin.bones;
                 if (bones.Length < mesh.bindposeCount || bones.Take(mesh.bindposeCount).Any(b => !b))
-                    throw new InvalidOperationException("Restore the missing cord bones before fitting.");
+                    throw new InvalidOperationException("Restore the missing bones of the necklace before fitting.");
             }
             // The cord's bones move along with the necklace.
             using var candidate = new CandidatePose();
             var (position, rotation) = RootPose(fit);
-            MoveRoot(candidate.Copy(necklace.transform), position, rotation);
-            var placed = candidate.Placed(cord, mesh);
-            placed.Turn = rotation * Quaternion.Inverse(necklace.transform.rotation);
+            // A mesh without bones goes where its object goes, which can be inside another part.
+            if (renderer != cord && !HasBones(renderer)) PlaceParts(fit, candidate.Copy);
+            else MoveRoot(candidate.Copy(necklace.transform), position, rotation);
+            var placed = candidate.Placed(renderer, mesh, FittedBinds(renderer));
+            placed.Turn = candidate.Copy(renderer.transform).rotation * Quaternion.Inverse(renderer.transform.rotation);
             return placed;
         }
 
@@ -125,7 +129,7 @@ namespace Jabulba.AvatarAccessoryFitter
             root.position = position;
         }
 
-        /// <summary>Move the necklace, its pendant and its clasp, or the copies that <paramref name="copy"/> returns for them.</summary>
+        /// <summary>Move the necklace, its pendant, its clasp and its charms, or the copies that <paramref name="copy"/> returns for them.</summary>
         void PlaceParts(CordFitPreview fit, Func<Transform, Transform> copy = null)
         {
             const float still = 1e-12f;
@@ -140,6 +144,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var hang = fit.Pendant?.Displacement ?? Matrix4x4.identity;
             var hangAt = pendant ? hang.MultiplyPoint3x4(pendant.position) : default;
             var hangTurn = pendant ? hang.rotation * pendant.rotation : default;
+            var charms = CharmRoots(fit).Reverse().Select(item => (item.node, at: item.part.Displacement.MultiplyPoint3x4(item.node.position),
+                turn: item.part.Displacement.rotation * item.node.rotation)).ToArray();
 
             if (turns || position != root.position) Change(root, node => MoveRoot(node, position, rotation));
             foreach (var (bone, at, turn) in bones)
@@ -162,6 +168,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var pose = ClaspPose(node, fit.Clasp);
                 node.SetLocalPositionAndRotation(pose.position, pose.rotation);
             });
+            foreach (var (charm, at, turn) in charms) Change(charm, node => node.SetPositionAndRotation(at, turn));
 
             void Change(Transform node, Action<Transform> place)
             {

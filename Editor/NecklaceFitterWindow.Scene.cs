@@ -107,7 +107,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (var issue in status.FailedChecks)
                 {
                     if (issue.Check != "clearance") continue;
-                    var worst = issue.Part == "Cord" ? fit.Clearance : (issue.Part == "Pendant" ? fit.Pendant : fit.Clasp)?.Clearance;
+                    var worst = issue.Part == "Cord" ? fit.Clearance : fit.PartNamed(issue.Part)?.Clearance;
                     if (worst is not ClearanceReading reading) continue;
                     Handles.color = IssueColor;
                     Callout(reading.OutsidePoint, $"!  {Math.Max(reading.ShortfallMm, .01):0.0#} mm too close");
@@ -152,7 +152,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     if (issue.Check != "clearance") continue;
                     if (issue.Part == "Cord") Add(fit.Vertices, fit.Triangles, fit.FaceClearances);
-                    else if ((issue.Part == "Pendant" ? fit.Pendant : fit.Clasp) is RigidFitPreview part) Add(part.Vertices, part.Triangles, part.FaceClearances);
+                    else if (issue.Part == "Charm") foreach (var charm in fit.Charms.SelectMany(charm => charm.Parts)) Add(charm.Vertices, charm.Triangles, charm.FaceClearances);
+                    else if (fit.PartNamed(issue.Part) is RigidFitPreview part) Add(part.Vertices, part.Triangles, part.FaceClearances);
                 }
                 Shape(ref problemShape, points);
 

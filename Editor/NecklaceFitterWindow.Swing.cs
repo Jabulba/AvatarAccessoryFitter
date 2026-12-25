@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -67,7 +68,7 @@ namespace Jabulba.AvatarAccessoryFitter
             using var inset = new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(4, 4, 0, 10) });
             Question("How should the necklace swing?");
             var draft = swingDraft;
-            bool changed = false, limits = false;
+            bool changed = false, limits = false, hasPendant = displayedFit?.Pendant != null, hasCharms = displayedFit != null && displayedFit.Charms.Any(charm => charm.Hangs);
             if (swingAdvice != null)
             {
                 Say("This necklace came with its own PhysBones.");
@@ -83,11 +84,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 limits = draft.own == OwnSwing.FixLimits;
             }
-            else Say("This step is optional. The pendant and the front of the cord get a PhysBone that stops before the body.");
+            else Say($"This step is optional. {(!hasCharms ? "The pendant" : hasPendant ? "The pendant, the charms" : "The charms")} and the front of the cord get a PhysBone that stops before the body.");
+            // A PhysBone of the necklace only has limits for what it moves.
+            bool limitsPendant = limits && hasPendant && !swingAdvice.leavesPendant, limitsCharms = limits && hasCharms && !swingAdvice.leavesCharms;
             Gap(4);
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (limits) changed |= HowFar();
+                if (limitsPendant) changed |= HowFar();
+                else if (limits) changed |= HowFarCharms();
                 else
                 {
                     GUILayout.Label(new GUIContent("Heavy", "Moves little and settles quickly"), GUILayout.Width(42));
@@ -107,22 +111,27 @@ namespace Jabulba.AvatarAccessoryFitter
                 var plan = swinging.Plan;
                 if (plan.Pendant is { } pendant && pendant.Degrees < draft.Degrees - 1)
                     Whisper(pendant.Degrees <= NecklaceFitter.LeastPendantDegrees ? "The pendant has almost no room on this avatar." : $"The pendant only has room for {pendant.Degrees:0}° on this avatar.");
+                if (plan.Charms.Count > 0 && plan.Charms.Min(charm => charm.room.Degrees) is var least && least < draft.CharmDegrees - 1) Whisper(limits && plan.Charms.Count > 1 ? $"The tightest charm only has room for {least:0}° on this avatar." : $"The charms only have room for {least:0}° on this avatar.");
+                if (plan.StillCharms > 0 && draft.CharmDegrees > 0) Whisper(plan.Charms.Count == 0 ? "The charms have no room to swing." : plan.StillCharms == 1 ? "One charm has too little room, so it stays still." : $"{plan.StillCharms} charms have too little room, so they stay still.");
                 if (plan.CordProblem != null && draft.CordDegrees > 0) Whisper($"The cord stays still, because {plan.CordProblem}.");
                 else if (plan.Cord is { } front && front.Degrees < draft.CordDegrees * .8f) Whisper($"The cord only has room for {front.Degrees:0.0}° on this avatar.");
             }
+            if (limitsPendant && limitsCharms) changed |= HowFarCharms();
             if (!limits) showSwingMore = Bar(showSwingMore, "More");
             if (showSwingMore && !limits)
                 using (Inset())
                 {
-                    if (displayedFit?.Pendant != null) changed |= HowFar();
+                    if (hasPendant) changed |= HowFar();
+                    if (hasCharms) changed |= HowFarCharms();
                     changed |= Own("Cord", "How far the front of the cord can swing. 0 keeps it still.", ref draft.ownCordDegrees, ref draft.cordDegrees, draft.CordDegrees, 0, 15, "°", 1);
                     // These two do not change how far it swings, which is all that the Scene view shows.
                     Own("Bounce", "How long it keeps swinging", ref draft.ownBounce, ref draft.bounce, draft.Bounce, 0, 100, "%", 100);
                     Own("Gravity", "How much it hangs down when the avatar leans or lies down", ref draft.ownGravity, ref draft.gravity, draft.Gravity, 0, 100, "%", 100);
-                    if (displayedFit?.Pendant != null)
+                    if (hasPendant || hasCharms)
                     {
-                        draft.touch = EditorGUILayout.ToggleLeft("Hands can push the pendant", draft.touch);
-                        draft.grab = EditorGUILayout.ToggleLeft("Hands can grab the pendant", draft.grab);
+                        string what = !hasCharms ? "the pendant" : hasPendant ? "the pendant and charms" : "the charms";
+                        draft.touch = EditorGUILayout.ToggleLeft($"Hands can push {what}", draft.touch);
+                        draft.grab = EditorGUILayout.ToggleLeft($"Hands can grab {what}", draft.grab);
                     }
                 }
             if (changed)
@@ -152,6 +161,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (suggested) using (Inset()) Whisper(swingAdvice.Reason);
                 return picked;
             }
+
+            bool HowFarCharms() => Own("Charms", "How far each charm can swing to each side. Charms that hang close together swing less.", ref draft.ownCharmDegrees, ref draft.charmDegrees, draft.CharmDegrees, 0, 80, "°", 1);
 
             bool HowFar() => Own("Pendant", "How far the pendant can swing to each side", ref draft.ownDegrees, ref draft.degrees, draft.Degrees, 5, 80, "°", 1);
 

@@ -73,23 +73,29 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         /// <summary>The PhysBone of a necklace that came with one: which bone it moves, how, and how far.</summary>
-        static string OwnBone(GameObject necklace)
+        static string OwnBone(GameObject necklace) => string.Join("\n", PhysBones(necklace).Select(OwnBone).OrderBy(text => text));
+
+        static string OwnBone(Component bone)
         {
-            using var values = new SerializedObject(PhysBones(necklace).Single());
+            using var values = new SerializedObject(bone);
             var moves = values.FindProperty("rootTransform").objectReferenceValue as Transform;
-            return $"{moves?.name} {moves && moves.IsChildOf(necklace.transform)} {values.FindProperty("pull").floatValue} {values.FindProperty("limitType").intValue} " +
+            return $"{moves?.name} {moves && moves.IsChildOf(bone.transform)} {values.FindProperty("pull").floatValue} {values.FindProperty("limitType").intValue} " +
                 $"{values.FindProperty("maxAngleX").floatValue} {values.FindProperty("maxAngleZ").floatValue} {values.FindProperty("limitRotation").vector3Value}";
         }
 
-        GameObject WithOwnBone(GameObject loose)
+        GameObject WithOwnBone(GameObject loose) => WithOwnBones(loose, "PendantBone");
+
+        GameObject WithOwnBones(GameObject loose, params string[] names)
         {
             var type = System.AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType("VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone")).First(found => found != null);
-            var pendant = loose.GetComponentsInChildren<Transform>().Single(node => node.name == "PendantBone");
-            using var values = new SerializedObject(loose.AddComponent(type));
-            values.FindProperty("rootTransform").objectReferenceValue = pendant;
-            values.FindProperty("endpointPosition").vector3Value = pendant.InverseTransformPoint(pendant.position + Vector3.down * .02f);
-            values.FindProperty("pull").floatValue = .33f;
-            values.ApplyModifiedPropertiesWithoutUndo();
+            foreach (var moved in loose.GetComponentsInChildren<Transform>().Where(node => names.Contains(node.name)))
+            {
+                using var values = new SerializedObject(loose.AddComponent(type));
+                values.FindProperty("rootTransform").objectReferenceValue = moved;
+                values.FindProperty("endpointPosition").vector3Value = moved.InverseTransformPoint(moved.position + Vector3.down * .02f);
+                values.FindProperty("pull").floatValue = .33f;
+                values.ApplyModifiedPropertiesWithoutUndo();
+            }
             PrefabUtility.SaveAsPrefabAssetAndConnect(loose, folder + "/Own.prefab", InteractionMode.AutomatedAction);
             return loose;
         }

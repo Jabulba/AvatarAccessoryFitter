@@ -51,6 +51,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 "Clasp" => "Check the back mark or override the clasp clearance.",
                 "Pendant" => "Change the front drop or override the pendant clearance.",
+                "Charm" => "Change the front drop or override the clearance of the pendant and charms.",
                 _ => "Lift the affected section or adjust cord clearance."
             };
             Fail(part, "clearance", $"{part} clearance · {reading.Label}. {consequence} {correction}",

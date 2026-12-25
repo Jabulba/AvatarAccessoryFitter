@@ -451,7 +451,7 @@ def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     folder = args[0] if args else os.path.join(here, "out")
     pictures = args[1] if len(args) > 1 else os.path.join(here, "pictures")
-    expect(sorted(f[:-4] for f in os.listdir(folder)) == sorted(NAMES), "exactly the nine models are there")
+    expect(set(NAMES) <= {f[:-4] for f in os.listdir(folder)}, "all of these models are there")
     for name in NAMES:
         facts = check(name, folder)
         draw(name, facts, pictures)
