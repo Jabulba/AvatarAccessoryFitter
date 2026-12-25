@@ -1,0 +1,11 @@
+{
+  "name": "Jabulba.AvatarAccessoryFitter",
+  "rootNamespace": "Jabulba.AvatarAccessoryFitter",
+  "versionDefines": [
+    {
+      "name": "com.vrchat.avatars",
+      "expression": "",
+      "define": "AAF_VRCHAT"
+    }
+  ]
+}

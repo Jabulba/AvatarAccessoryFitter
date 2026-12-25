@@ -13,12 +13,23 @@ namespace Jabulba.AvatarAccessoryFitter
         public IReadOnlyList<string> HistoryConflicts { get; private set; } = System.Array.Empty<string>();
 
         public bool SwitchToFit(FitVersion version, bool overwriteEdits = false) =>
-            ChangeFit(version, SetupAction.Switch, overwriteEdits);
+            WithoutPlan("Switch necklace fit", () => ChangeFit(version, SetupAction.Switch, overwriteEdits));
 
-        public bool RestoreOriginal(bool overwriteEdits = false) => ChangeFit(null, SetupAction.Restore, overwriteEdits);
+        public bool RestoreOriginal(bool overwriteEdits = false)
+        {
+            if (!PlanHolder) return ChangeFit(null, SetupAction.Restore, overwriteEdits);
+            HistoryProblem = null;
+            HistoryConflicts = System.Array.Empty<string>();
+            return WithoutPlan("Restore original necklace", () =>
+            {
+                Undo.RegisterCompleteObjectUndo(this, "Restore original necklace");
+                swing = new SwingSettings();
+                return true;
+            });
+        }
 
         public bool Refit(FitVersion version, bool overwriteEdits = false) =>
-            ChangeFit(version, SetupAction.Refit, overwriteEdits);
+            WithoutPlan("Refit necklace", () => ChangeFit(version, SetupAction.Refit, overwriteEdits));
 
         enum SetupAction { Switch, Restore, Refit }
 
@@ -289,14 +300,13 @@ namespace Jabulba.AvatarAccessoryFitter
             swing = version.swing?.settings.Copy() ?? new SwingSettings();
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 
-            if (refitSource && !SameTopology(refitSource, version)) return;
+            if (refitSource && version.Mesh && !SameTopology(refitSource, version)) return;
 
             // Island sizes and display order can change with the sliders.
             var unmatched = version.pieces.ToList();
             foreach (var piece in pieces)
             {
-                string id = Id(piece.Renderer);
-                var match = version.pieces.FirstOrDefault(p => Same(p.rendererId, id) && p.firstIndex == piece.SourceIndices[0]);
+                var match = version.pieces.FirstOrDefault(p => p.Is(piece));
                 piece.Role = match?.role ?? PieceRole.Unknown;
                 unmatched.Remove(match);
             }

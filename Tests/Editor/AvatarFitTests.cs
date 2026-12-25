@@ -929,10 +929,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
             Assert.That(window.VisibleSceneClearance, Is.Not.Null);
             Assert.That(window.CanLieOnFur, Is.False, "A smooth body has no fur.");
-            window.AcceptFit();
-            Assert.That(window.Step, Is.EqualTo(FitStep.Apply));
-            window.ChangeFit();
-            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
         }
 
         // Working out a fit stutters the Scene view. It must not happen again and again, least of all while the user looks for a problem.

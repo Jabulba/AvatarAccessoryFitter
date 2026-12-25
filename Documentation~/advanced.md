@@ -50,7 +50,7 @@ The body breathes with blend shapes. The tool measures the skin under the neckla
 - A clasp that is a separate object stays still, because the neck hardly moves.
 - The body’s breathing shapes must be at 0 while you fit.
 
-**Restore Original** removes the shapes, the copy and the link again.
+All of this is added to the copy that is uploaded or played.
 
 ## How the swing works
 
@@ -61,10 +61,9 @@ The body breathes with blend shapes. The tool measures the skin under the neckla
 - The limits are measured in the pose you fitted in. When the avatar bends far forward or lies down, the body can still come closer than that.
 - Standing upright, the necklace hangs exactly as it was fitted. Gravity only pulls once the avatar leans.
 - The swing adds one PhysBone that moves both the cord and the pendant. Its curves hold the two limits, so do not flatten them. VRChat on mobile removes all PhysBones of an avatar that has too many.
-- You can change the added PhysBone, for example to give it a parameter. Setting up the swing or applying a fit writes it again. When you open a fitted necklace later, the tool asks before it replaces your changes.
+- The PhysBone is made during the upload. To change it by hand, for example to give it a parameter, [change the necklace for good](#change-the-necklace-for-good) first.
 - Bones and PhysBones that came with the necklace move along with the fit. **Replace them** removes the PhysBones that move the cord or the pendant and remembers them. PhysBones on other details, such as charms, always stay.
 
-**Restore Original** takes all of it away again and brings back what the necklace came with.
 
 ## Measurements
 
@@ -84,9 +83,23 @@ The symbols mean:
 | Red **X** | The cord passes through itself. |
 | Amber **~** | An overlap you allowed, or a sharp bend. Check that you like how it looks. |
 
+## Change the necklace for good
+
+**Advanced options → Change the necklace for good** puts the finished fit on the necklace in your scene, with its new meshes, copies, link and PhysBone. The upload then has nothing left to do. Use it
+
+- to change the added PhysBone or its copies by hand,
+- to share the avatar with someone who does not have this tool,
+- if another tool needs to see the finished necklace in the scene.
+
+The meshes are saved in `Assets/AvatarAccessoryFitter`. Keep that folder in your project. **Restore Original** still brings the necklace back, together with the PhysBones it came with. If you change the added PhysBone, setting up the swing or applying a fit writes it again, and the tool asks before it replaces your changes.
+
+Applying another fit brings the original back into the scene, and the fit is made during the upload again.
+
+Without the VRChat Avatars SDK nothing is uploaded, so there **Apply** always changes the necklace itself.
+
 ## Saved fits
 
-Every fit you apply is kept. Each one starts from the original necklace, so applying again never wears the shape down. **Advanced options → Saved fits** lists them.
+Every fit that changed the necklace for good is kept. Each one starts from the original necklace, so applying again never wears the shape down. **Advanced options → Saved fits** lists them.
 
 - **Switch to fit** puts that version back on the necklace.
 - **Refit** starts a new fit from its settings.

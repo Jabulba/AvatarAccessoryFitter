@@ -110,8 +110,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     ? Say(OwnSwing.Replace, "Part of the pendant follows another bone, so the pendant would bend.")
                     : Say(OwnSwing.Replace, "Its PhysBones do not move the pendant.");
             var driver = drivers.OrderByDescending(bone => Depth(RootOf(bone))).First();
-            var node = RootOf(driver);
-            var space = new SwingSpace(this, fit, BodyFor(CaptureFittingSurface()), node.position, DirectionOf(driver));
+            using var pose = PoseIn(fit);
+            var node = pose.Copy(RootOf(driver));
+            var space = new SwingSpace(this, fit, BodyFor(CaptureFittingSurface()), node.position, DirectionOf(driver, pose));
             float away = Vector3.Distance(node.position, fit.Front);
             var limits = ReadLimits(driver).AtStart();
             if (LimitedBone(fit) != driver)
@@ -144,19 +145,20 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>The world direction of the one joint that swings, or zero when there are none or several.</summary>
-        static Vector3 DirectionOf(Component bone)
+        static Vector3 DirectionOf(Component bone, CandidatePose pose = null)
         {
             using var values = new SerializedObject(bone);
             var ignored = values.FindProperty("ignoreTransforms");
             var skipped = Enumerable.Range(0, ignored.arraySize).Select(i => ignored.GetArrayElementAtIndex(i).objectReferenceValue).ToHashSet();
             var end = values.FindProperty("endpointPosition").vector3Value;
+            Transform At(Transform item) => pose == null ? item : pose.Copy(item);
             var node = RootOf(bone);
             Transform[] Next(Transform from) => from.Cast<Transform>().Where(child => !skipped.Contains(child) && !(child.TryGetComponent(out Renderer shown) && IsBreathCopy(shown))).ToArray();
             var next = Next(node);
             if (next.Length > 1) return Vector3.zero;
-            if (next.Length == 0) return end == Vector3.zero ? Vector3.zero : node.TransformVector(end).normalized;
+            if (next.Length == 0) return end == Vector3.zero ? Vector3.zero : At(node).TransformVector(end).normalized;
             // With an endpoint the last bone of a chain swings too.
-            return end != Vector3.zero || Next(next[0]).Length > 0 ? Vector3.zero : (next[0].position - node.position).normalized;
+            return end != Vector3.zero || Next(next[0]).Length > 0 ? Vector3.zero : (At(next[0]).position - At(node).position).normalized;
         }
 
         /// <summary>The pendant's own PhysBone, when it is the only thing between the pendant and the cord.</summary>
@@ -176,7 +178,7 @@ namespace Jabulba.AvatarAccessoryFitter
                         if (property.propertyType == SerializedPropertyType.ObjectReference && !property.propertyPath.StartsWith("m_"))
                             links.Add(new RemovedBone.Link { path = property.propertyPath, id = property.objectReferenceValue ? NecklaceHistory.Id(property.objectReferenceValue) : null });
                 removed.links = links.ToArray();
-                Undo.DestroyObjectImmediate(bone);
+                SceneEdit.Destroy(bone);
                 return removed;
             }).ToArray();
         }
@@ -202,8 +204,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     gone.Revert(InteractionMode.UserAction);
                     bone = node.GetComponents(PhysBone).Except(before).FirstOrDefault();
                 }
-                if (!bone) bone = Undo.AddComponent(node.gameObject, PhysBone);
-                Undo.RecordObject(bone, "Bring back PhysBone");
+                if (!bone) bone = SceneEdit.Add(node.gameObject, PhysBone);
+                SceneEdit.Record(bone, "Bring back PhysBone");
                 EditorJsonUtility.FromJsonOverwrite(removed.values, bone);
                 using (var values = new SerializedObject(bone))
                 {
@@ -233,7 +235,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         static void WriteLimits(Component bone, SavedLimits limits)
         {
-            Undo.RecordObject(bone, "Set up swing");
+            SceneEdit.Record(bone, "Set up swing");
             using var values = new SerializedObject(bone);
             values.FindProperty("limitType").intValue = limits.type;
             values.FindProperty("maxAngleX").floatValue = limits.x;

@@ -22,7 +22,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void ReadAttachment()
         {
-            wearer = fitter.Necklace && fitter.BakedVersion != null ? fitter.AttachmentAvatar : null;
+            wearer = fitter.Necklace && fitter.CurrentFit != null ? fitter.AttachmentAvatar : null;
             attachment = null;
             if (!wearer) return;
             attachment = fitter.FindAttachment();

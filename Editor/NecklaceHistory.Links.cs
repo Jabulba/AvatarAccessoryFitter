@@ -78,6 +78,21 @@ namespace Jabulba.AvatarAccessoryFitter
         // Lead from the cord to everything named here, for a copy that outlives the first necklace.
         [SerializeField] List<Route> routes = new();
 
+        /// <summary>A fit is being made on a copy of the avatar. Its objects have no ids of their own and only live until the copy is gone.</summary>
+        internal static bool Building { get; private set; }
+        const string Live = "Live-";
+
+        internal readonly struct BuildScope : IDisposable
+        {
+            internal static BuildScope Begin()
+            {
+                Building = true;
+                return default;
+            }
+
+            public void Dispose() => Building = false;
+        }
+
         static bool InScene(string id, out GlobalObjectId key) => GlobalObjectId.TryParse(id, out key) && key.identifierType == 2;
 
         /// <summary>The id an object gets once every prefab around it is unpacked. It is the same before, during and after.</summary>
@@ -95,6 +110,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal static T Resolve<T>(string id) where T : Object
         {
             if (string.IsNullOrEmpty(id)) return null;
+            if (id.StartsWith(Live)) return EditorUtility.InstanceIDToObject(int.Parse(id[Live.Length..])) as T;
             if (resolved.TryGetValue(id, out var known) && known) return known as T;
             if (!GlobalObjectId.TryParse(id, out var key)) return null;
             var found = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(key);
@@ -148,7 +164,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         internal static NecklaceHistory For(Renderer renderer)
         {
-            if (!renderer || string.IsNullOrEmpty(renderer.gameObject.scene.path)) return null;
+            if (Building || !renderer || string.IsNullOrEmpty(renderer.gameObject.scene.path)) return null;
             string id = Id(renderer);
             var saved = AssetDatabase.LoadAssetAtPath<NecklaceHistory>(PathFor(id));
             if (saved || File.Exists(PathFor(id)) || !InScene(id, out var key)) return saved;
@@ -161,6 +177,7 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>The saved fits of this necklace. A copy of a baked necklace gets its own record of them.</summary>
         internal static NecklaceHistory ForNecklaceOrCopy(Renderer renderer)
         {
+            if (Building) return null;
             var saved = For(renderer);
             if (saved || !renderer || string.IsNullOrEmpty(renderer.gameObject.scene.path) ||
                 EditorApplication.isPlayingOrWillChangePlaymode || File.Exists(PathFor(Id(renderer)))) return saved;

@@ -180,7 +180,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var place = first.transform.position;
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             Assert.That(first.transform.position, Is.EqualTo(place), "The next fit starts from here.");
-            Assert.That(window.Step, Is.Not.EqualTo(FitStep.Apply));
+            Assert.That(window.Step, Is.Not.EqualTo(FitStep.Adjust));
         }
 
         [Test]

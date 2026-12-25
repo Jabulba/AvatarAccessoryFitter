@@ -83,6 +83,8 @@ namespace Jabulba.AvatarAccessoryFitter
             var around = new List<GameObject>();
             for (var node = part.transform; node && !IsBody(node.gameObject, avatar); node = node.parent) around.Add(node.gameObject);
             foreach (var node in around)
+                if (node.GetComponent<FittedNecklace>()) return node;
+            foreach (var node in around)
                 if (NecklaceFitter.RenderersOf(node).Any(renderer => NecklaceHistory.ForNecklaceOrCopy(renderer) is { } saved && saved &&
                         NecklaceHistory.Resolve<GameObject>(saved.rootId) == node)) return node;
             // Looking into a large group of objects would take long.
@@ -93,6 +95,7 @@ namespace Jabulba.AvatarAccessoryFitter
         GameObject ResolveNecklace(GameObject selection)
         {
             if (!selection || !selection.scene.isLoaded) return selection;
+            if (selection.GetComponentInParent<FittedNecklace>(true) is { } planned && planned) return planned.gameObject;
             var renderer = selection.GetComponent<Renderer>();
             if (renderer && NecklaceHistory.ForNecklaceOrCopy(renderer) is { } saved && saved)
             {

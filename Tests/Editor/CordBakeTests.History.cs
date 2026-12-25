@@ -59,8 +59,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.ChangeFit();
             Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
             Fitter.SetFrontDrop(4);
-            window.AcceptFit();
-            Assert.That(window.Step, Is.EqualTo(FitStep.Apply), "The new shape still has to be applied.");
+            Assert.That(window.ShowsWornFit, Is.False, "The new shape still has to be applied.");
         }
 
         [Test]
@@ -76,11 +75,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             avatar.transform.SetPositionAndRotation(new Vector3(1.3f, 0, .7f), Quaternion.Euler(0, 35, 0));
             Assert.That(window.Step, Is.EqualTo(FitStep.Done));
             Fitter.SetFrontDrop(1);
-            Assert.That(window.Step, Is.EqualTo(FitStep.Apply), "The user asked for another shape.");
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust), "The user asked for another shape.");
             Fitter.SetFrontDrop(0);
             Assert.That(window.Step, Is.EqualTo(FitStep.Done));
             first.transform.position += Vector3.up * .05f;
-            Assert.That(window.Step, Is.EqualTo(FitStep.Apply), "The necklace no longer lies where it was applied.");
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust), "The necklace no longer lies where it was applied.");
         }
 
         [Test]

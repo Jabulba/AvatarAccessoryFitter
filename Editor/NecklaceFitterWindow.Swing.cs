@@ -25,8 +25,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void ReadSwing()
         {
-            swingProblem = fitter.BakedVersion != null ? fitter.SwingProblem : null;
-            canSwing = fitter.BakedVersion != null && swingProblem == null;
+            swingProblem = fitter.CurrentFit != null ? fitter.SwingProblem : null;
+            canSwing = fitter.CurrentFit != null && swingProblem == null;
             swings = canSwing && fitter.Swings;
             ownSwing = canSwing && !swings && fitter.HasOwnSwing;
             swingAdvice = canSwing && step == FitStep.Swing && wearsFit ? fitter.AdviseSwing(displayedFit) : null;
@@ -182,7 +182,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!goesOn || !swinging.Take(plan))
             {
                 RemoveSwingPreview();
-                swinging = new NecklaceFitter.SwingPreview(fitter, plan);
+                // Both draw the necklace.
+                RemoveSolidPreview();
+                swinging = new NecklaceFitter.SwingPreview(fitter, displayedFit, plan);
             }
             swingStarted = EditorApplication.timeSinceStartup - Mathf.Clamp(moment, 0, .5f) * SwingSeconds;
             if (!goesOn) EditorApplication.update += MoveSwing;
