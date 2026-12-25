@@ -100,5 +100,96 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Upload(avatar, first.name, (_, _) => true).uploads, Is.False);
             AssetDatabase.DeleteAsset(Temporary);
         }
+
+        [Test]
+        public void FurIsPressedOnlyOnTheUploadedCopy()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("The VRChat SDK is not installed in this project.");
+            var used = new List<Object>();
+            var (avatar, humanoid) = AvatarFitTests.BuildAvatar(.06f, used);
+            var necklace = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
+            necklace.transform.SetParent(avatar.transform);
+            necklace.GetComponent<MeshFilter>().sharedMesh = CordPathTests.PlainLoop(96, 8);
+            window.ChooseNecklace(necklace);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
+            Assert.That(window.CanPressFur, Is.False, "There is no fur.");
+
+            // A tip that hangs over the front of the cord.
+            var cord = Fitter.PreviewEditedFit().Front;
+            var tuft = new GameObject("Tuft", typeof(SkinnedMeshRenderer)).GetComponent<SkinnedMeshRenderer>();
+            tuft.transform.SetParent(avatar.transform);
+            var shape = new Mesh();
+            shape.vertices = new[] { new Vector3(-.01f, .012f, 0), new Vector3(.01f, .012f, 0), new Vector3(0, -.012f, 0) };
+            shape.triangles = new[] { 0, 2, 1, 0, 1, 2 };
+            shape.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, 3).ToArray();
+            shape.bindposes = new[] { Matrix4x4.identity };
+            // The bone turns the mesh, so that a move in the world is another one in the mesh.
+            var bone = new GameObject("Bone").transform;
+            bone.SetParent(avatar.transform);
+            shape.vertices = System.Array.ConvertAll(shape.vertices, point => Quaternion.Euler(0, -90, 0) * point);
+            bone.rotation = Quaternion.Euler(0, 90, 0);
+            (tuft.sharedMesh, tuft.bones, tuft.rootBone) = (shape, new[] { bone }, bone);
+            void Hang(float away)
+            {
+                bone.position = cord + Vector3.forward * away;
+                window.ChooseAvatar(null);
+                window.ChooseAvatar(avatar);
+                window.StartFitting();
+                _ = window.Step;
+            }
+            Hang(.05f);
+            Assert.That(window.CanPressFur, Is.False, "This is too far to press it.");
+            // Clothing in the same place stays as it is.
+            var collar = Object.Instantiate(tuft, avatar.transform);
+            collar.name = "Collar";
+            Hang(.008f);
+            Assert.That(window.CanPressFur, Is.True);
+
+            Fitter.SetPressFur(true);
+            Assert.That(Fitter.FitOnUpload(), Is.True, Fitter.LastBakeError);
+            (float weight, float front, GameObject copy) Uploaded()
+            {
+                var fur = Upload(avatar, "Tuft").necklace.GetComponent<SkinnedMeshRenderer>();
+                var copy = fur.transform.parent.gameObject;
+                Assert.That(fur.sharedMesh.blendShapeCount, Is.EqualTo(1));
+                Assert.That(AssetDatabase.Contains(fur.sharedMesh), "VRChat can only upload files.");
+                Assert.That(copy.transform.Find("Collar").GetComponent<SkinnedMeshRenderer>().sharedMesh, Is.SameAs(shape));
+                var posed = new Mesh();
+                fur.BakeMesh(posed, true);
+                // The cord runs halfway between the root and the tip.
+                var points = posed.vertices;
+                float front = fur.transform.TransformPoint((points[0] + points[2]) * .5f).z;
+                Object.DestroyImmediate(posed);
+                return (fur.GetBlendShapeWeight(0), front, copy);
+            }
+            var worn = Uploaded();
+            Assert.That(worn.weight, Is.EqualTo(100));
+            Assert.That(worn.front, Is.LessThan(cord.z), "The fur still covers the cord.");
+            Assert.That((tuft.sharedMesh, shape.blendShapeCount), Is.EqualTo((shape, 0)));
+
+            // A toggle that turns the necklace on starts without it.
+            if (NecklaceFitter.HasVRCFury)
+            {
+                var toggle = System.Type.GetType("com.vrcfury.api.FuryComponents, com.vrcfury.api").GetMethod("CreateToggle").Invoke(null, new object[] { avatar });
+                var actions = toggle.GetType().GetMethod("GetActions").Invoke(toggle, null);
+                actions.GetType().GetMethod("AddTurnOn").Invoke(actions, new object[] { necklace });
+                var hidden = Uploaded();
+                Assert.That(hidden.weight, Is.Zero);
+                Assert.That(hidden.front, Is.EqualTo(cord.z + .008f).Within(.0001f));
+                // Turning it on presses the fur.
+                var pressed = hidden.copy.GetComponents<MonoBehaviour>().Where(item => item.GetType().Name == "VRCFury").SelectMany(item =>
+                {
+                    var found = new List<(string, float)>();
+                    for (var part = new SerializedObject(item).GetIterator(); part.Next(true);)
+                        if (part.name == "blendShape") found.Add((part.stringValue, part.serializedObject.FindProperty(part.propertyPath + "Value").floatValue));
+                    return found;
+                });
+                Assert.That(pressed, Is.EqualTo(new[] { ("Fur under Loop", 100f) }));
+            }
+            AssetDatabase.DeleteAsset(Temporary);
+            foreach (var item in used.Append(humanoid).Append(shape)) Object.DestroyImmediate(item);
+        }
     }
 }

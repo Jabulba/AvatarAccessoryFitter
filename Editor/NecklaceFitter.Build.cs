@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -22,6 +23,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public static bool FitForUpload(GameObject avatar, Func<string, string, bool> goOn = null)
         {
             var waiting = avatar.GetComponentsInChildren<FittedNecklace>(true);
+            // Every necklace is fitted to the avatar as it is, so the fur moves last.
+            var pressed = new List<(GameObject necklace, PressedFur fur)>();
             for (int i = 0; i < waiting.Length; i++)
             {
                 string name = waiting[i].name;
@@ -29,7 +32,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     if (LeftOut(waiting[i].transform)) continue;
                     EditorUtility.DisplayProgressBar("Necklace Fitter", $"Fitting “{name}” to the avatar…", (i + .5f) / waiting.Length);
-                    var (stop, warning) = Fit(waiting[i]);
+                    var (stop, warning) = Fit(waiting[i], out var fur);
+                    if (fur != null) pressed.Add((waiting[i].gameObject, fur));
                     EditorUtility.ClearProgressBar();
                     if (stop != null)
                     {
@@ -53,6 +57,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (waiting[i]) DestroyImmediate(waiting[i]);
                 }
             }
+            foreach (var (necklace, fur) in pressed) TryPress(necklace.name, () => Press(avatar, necklace, fur));
             return true;
 
             static bool Ask(string title, string message)
@@ -72,8 +77,20 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        static (string stop, string warning) Fit(FittedNecklace waiting)
+        // Fur over the necklace is no reason to stop an upload.
+        static void TryPress(string necklace, Action press)
         {
+            try { press(); }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Debug.LogWarning($"The fur over “{necklace}” could not be pressed under it.");
+            }
+        }
+
+        static (string stop, string warning) Fit(FittedNecklace waiting, out PressedFur fur)
+        {
+            fur = null;
             if (waiting.plan is not PlannedFit plan) return ("Its saved fit cannot be read.", null);
             using var building = NecklaceHistory.BuildScope.Begin();
             var fitter = CreateInstance<NecklaceFitter>();
@@ -86,7 +103,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 var accepted = new BakeReview();
                 foreach (var failure in plan.choices.FailedChecks) accepted.Fail(failure);
                 string warning = accepted.Includes(review) ? null : review.Problem;
+                PressedFur over = null;
+                if (fitter.pressFur) TryPress(waiting.name, () => over = fitter.FurOver(fitter.PreviewEditedFit()));
                 if (fitter.Bake(review.Failures.Count > 0 ? _ => true : null) == null) return (fitter.LastBakeError, null);
+                fur = over;
                 return (null, fitter.SwingError == null ? warning : $"{warning}\n{fitter.SwingError}".Trim());
             }
             catch (Exception error)

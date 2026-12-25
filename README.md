@@ -64,9 +64,10 @@ The window tells you when the necklace goes through a piece of clothing. Press *
 
 **Lie on fur** decides what happens to fur that is part of the body. It starts in the middle: small tufts end up under the necklace, higher ones may still poke through. Slide it to **on top** to rise above higher fur too, or to **sinks in** to stay close to the body.
 
-Under **More** you find two extras:
+Under **More** you find three extras:
 
 - **Pendant on fur** is the same for the pendant only. A pendant cannot bend, so on high fur it tilts or stands off the chest. It follows the first slider until you change it.
+- **Press fur under the necklace** pushes tips that still cover the necklace under it. Only the copy that is uploaded or played changes. The [advanced guide](Documentation~/advanced.md#press-fur-under-the-necklace) explains which fur it can press.
 - **Also lie on fur at the back** puts the necklace on top of a mane behind the neck. Otherwise it goes under it.
 
 Separate fur meshes, such as a mane or hair, do not hold the necklace. Tick one under **The necklace lies over**, behind **Show fur and hair**, to put the necklace on top. **Lie on it** then lets the necklace sink into it a little.

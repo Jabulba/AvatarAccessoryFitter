@@ -272,7 +272,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal LiftSpan rightShoulderSpan, leftShoulderSpan;
         // Fits from before the necklace could lie on fur have none of these, and sink in.
         [SerializeField] internal float fur, pendantFur;
-        [SerializeField] internal bool furAtBack, overridePendantFur;
+        [SerializeField] internal bool furAtBack, overridePendantFur, pressFur;
         [SerializeField] internal double measuredClearanceMm;
         [SerializeField] internal bool manual;
         [SerializeField] internal Vector3[] landmarks, guides;
@@ -424,6 +424,7 @@ namespace Jabulba.AvatarAccessoryFitter
             furAtBack = furAtBack,
             overridePendantFur = overridePendantFur,
             pendantFur = pendantFur,
+            pressFur = pressFur,
             horizontalShiftMm = horizontalShiftMm,
             rightShoulderSpan = rightShoulderSpan,
             leftShoulderSpan = leftShoulderSpan,

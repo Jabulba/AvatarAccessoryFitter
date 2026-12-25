@@ -25,6 +25,8 @@ Applying a fit adds a `FittedNecklace` component with a `PlannedFit`: the user�
 - The objects of a copy have no permanent ids. While `NecklaceHistory.Building` is on, ids name the live objects instead, and nothing is written to the history or to Undo (`SceneEdit`).
 - The meshes go to `Assets/AvatarAccessoryFitter/Temporary`, because VRChat can only upload files. The folder is deleted afterwards.
 
+`NecklaceFitter.Press.cs` finds the fur over each fit and presses it after the last one. `PressedFur` looks for faces above the necklace, as seen from outside, and moves their corners just far enough for the necklace to lie on top. Faces that touch each other are pressed together or not at all. The moves become a blend shape on a copy of the avatar’s mesh. Every VRCFury action that switches the necklace, or an object around it, gets a second action for that shape. This has to happen before VRCFury runs.
+
 “Change the necklace for good” calls `Bake` on the necklace in the scene. So does **Apply** in a project without the VRChat SDK.
 
 ## Fits without a rig

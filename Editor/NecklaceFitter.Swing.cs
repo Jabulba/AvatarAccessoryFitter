@@ -502,10 +502,10 @@ namespace Jabulba.AvatarAccessoryFitter
             Transform cordBone, bone;
             internal SwingPlan Plan { get; private set; }
 
-            internal SwingPreview(NecklaceFitter fitter, CordFitPreview fit, SwingPlan plan)
+            internal SwingPreview(NecklaceFitter fitter, CordFitPreview fit, SwingPlan plan, PressedFur fur = null)
             {
                 Plan = plan;
-                try { Build(fitter, fit, plan); }
+                try { Build(fitter, fit, plan, fur); }
                 catch
                 {
                     Dispose();
@@ -513,7 +513,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
 
-            void Build(NecklaceFitter fitter, CordFitPreview fit, SwingPlan plan)
+            void Build(NecklaceFitter fitter, CordFitPreview fit, SwingPlan plan, PressedFur fur)
             {
                 cordBone = Node(plan.Cord?.Pivot ?? Vector3.zero);
                 bone = Node(plan.Pendant?.Pivot ?? Vector3.zero);
@@ -544,6 +544,12 @@ namespace Jabulba.AvatarAccessoryFitter
                     }
                     Hide(part);
                     if (BreathCopyOf(part) is SkinnedMeshRenderer worn && worn) Hide(worn);
+                }
+                foreach (var coat in fur?.Coats ?? new())
+                {
+                    if (!coat.Skin || coat.Skin.forceRenderingOff) continue;
+                    Keep(pose.Show(coat).mesh);
+                    Hide(coat.Skin);
                 }
                 foreach (var root in pose.Roots) SceneVisibilityManager.instance.DisablePicking(root, true);
 

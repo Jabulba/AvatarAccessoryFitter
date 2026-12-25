@@ -60,13 +60,13 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>This is fur that is separate from the body, so <see cref="SetFurOn"/> makes a difference.</summary>
         internal bool CanSinkInto(AvatarMesh mesh) => mesh.IsFur && lastBody?.Bare != null && lastBody.Body != mesh.Source;
 
-        bool HasFurChoices => fur != DefaultFur || furAtBack || overridePendantFur || surfaceChoices.Exists(choice => choice.sink != 0);
+        bool HasFurChoices => fur != DefaultFur || furAtBack || pressFur || overridePendantFur || surfaceChoices.Exists(choice => choice.sink != 0);
 
         void ResetFur()
         {
             fur = DefaultFur;
             pendantFur = 0;
-            furAtBack = overridePendantFur = false;
+            furAtBack = overridePendantFur = pressFur = false;
             foreach (var choice in surfaceChoices) choice.sink = 0;
         }
 

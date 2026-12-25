@@ -14,6 +14,8 @@ namespace Jabulba.AvatarAccessoryFitter
         NecklaceFitter.SolidPreview solid;
         CordFitPreview solidFit;
         BreathFit solidBreath;
+        PressedFur solidFur;
+        bool solidHides;
 
         // Comparing two fits or explaining a measurement needs the technical overlay.
         bool ShowsMeasurements => showMeasurements || fitComparisonVisible;
@@ -27,17 +29,20 @@ namespace Jabulba.AvatarAccessoryFitter
                 wanted = FrontDragPreview ?? displayedFit;
             else if (shown == FitStep.Choose && !Playing) wanted = triedOn;
             var breath = wanted != null && playing?.Rest == wanted ? playing : null;
-            // The copies belong to the scene that was open and can vanish with it.
-            bool keep = wanted == solidFit && breath == solidBreath && (solid == null || solid.Alive);
+            var fur = wanted != null && wanted == furFit ? PressedNow : null;
+            // The copies belong to the scene that was open and can vanish with it. Hidden fur has no copy.
+            bool keep = wanted == solidFit && breath == solidBreath && fur == solidFur && (fur == null || hide == solidHides) && (solid == null || solid.Alive);
             if (!keep) RemoveSolidPreview();
             // The whole body breathes, including the parts that the necklace may pass through.
-            UpdateTrimmed(hide && !clipping && breath == null);
+            UpdateTrimmed(hide && !clipping && breath == null, fur);
             UpdateCovering(hide);
             if (keep) return;
             solidFit = wanted;
             solidBreath = breath;
+            solidFur = fur;
+            solidHides = hide;
             if (wanted == null) return;
-            try { solid = new NecklaceFitter.SolidPreview(fitter, wanted, breath); }
+            try { solid = new NecklaceFitter.SolidPreview(fitter, wanted, breath, fur); }
             // The bake review explains a fit that cannot become a mesh. Keep the window usable.
             catch (InvalidOperationException) { solid = null; }
         }
@@ -70,6 +75,7 @@ namespace Jabulba.AvatarAccessoryFitter
             solid = null;
             solidFit = null;
             solidBreath = null;
+            solidFur = null;
         }
 
         void OnBecameInvisible() => RestoreScene();

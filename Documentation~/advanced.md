@@ -40,6 +40,17 @@ The list **The necklace lies over** in the **Adjust** step shows the meshes near
 
 The necklace is fitted to the pose the avatar is in right now, so pose it first.
 
+## Press fur under the necklace
+
+**More → Press fur under the necklace** in the **Adjust** step takes care of tips that still cover the cord or pendant. The tool finds the fur and tells you if there is none, and the preview shows the result. Apply the fit again after you change this.
+
+Only the copy that is uploaded or played gets the pressed fur, as one more blend shape on every mesh that is pressed. Your avatar does not change. That is why **Change the necklace for good** does not press any fur.
+
+- A thick mane or ruff stays as it is, because pressing it would tear it open. Use **Lie on fur** for those, or tick the mane under **The necklace lies over**.
+- Other fur meshes are pressed even if they are not ticked. Clothing and fur that you let clip through stay as they are.
+- Fur behind the neck is only pressed with **Also lie on fur at the back**.
+- If a VRCFury toggle hides the necklace, the fur springs back. If you hide the necklace in another way, the fur stays pressed. It also stays pressed if one toggle shows the necklace while another one hides the object around it.
+
 ## How breathing works
 
 The body breathes with blend shapes. The tool measures the skin under the necklace at every key of the animation and gives the necklace a blend shape of the same name, with one step for each key. A VRCFury Blendshape Link then copies the weight of the body’s shape to the necklace when you upload. It links only the breathing, never the necklace’s own sliders.

@@ -60,6 +60,10 @@ The surface the creator chooses for the accessory to follow in the **fit pose**.
 
 How far the accessory rises out of fur, from sinking in, where it rests on the body underneath, to lying on top. The fur itself does not change.
 
+**Press fur**
+
+Move tips of fur that still cover the accessory underneath it, on the copy of the avatar that is uploaded or played. Fur that is too thick stays as it is.
+
 **Clearance**
 
 The signed distance from the outside of an accessory part to the **fitting surface**. Positive values mean a gap, zero means contact and negative values mean overlap.

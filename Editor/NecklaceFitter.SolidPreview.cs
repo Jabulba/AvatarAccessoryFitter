@@ -62,7 +62,7 @@ namespace Jabulba.AvatarAccessoryFitter
             readonly List<Mesh> meshes = new();
             readonly List<(SkinnedMeshRenderer skin, int index, AnimationCurve curve)> moving = new();
 
-            internal SolidPreview(NecklaceFitter fitter, CordFitPreview fit, BreathFit breath = null)
+            internal SolidPreview(NecklaceFitter fitter, CordFitPreview fit, BreathFit breath = null, PressedFur fur = null)
             {
                 try
                 {
@@ -88,14 +88,26 @@ namespace Jabulba.AvatarAccessoryFitter
                         Hide(renderer);
                         if (BreathCopyOf(renderer) is SkinnedMeshRenderer baked && baked) Hide(baked);
                     }
-                    // Let copies of the body breathe too. The avatar itself does not change.
+                    // Press the fur of copies, and let them breathe too. The avatar itself does not change.
+                    var bodies = new Dictionary<SkinnedMeshRenderer, SkinnedMeshRenderer>();
+                    foreach (var coat in fur?.Coats ?? new())
+                    {
+                        if (!coat.Skin || coat.Skin.forceRenderingOff) continue;
+                        var (shown, pressed) = pose.Show(coat, breath?.Clip.Shapes.Any(shape => shape.Skins.Contains(coat.Skin)) == true);
+                        Keep(pressed);
+                        if (shown is SkinnedMeshRenderer moves) bodies[coat.Skin] = moves;
+                        Hide(coat.Skin);
+                    }
                     foreach (var skin in breath?.Clip.Shapes.SelectMany(shape => shape.Skins).Distinct() ?? Array.Empty<SkinnedMeshRenderer>())
                     {
-                        if (!skin.enabled || skin.forceRenderingOff || !skin.gameObject.activeInHierarchy) continue;
-                        var copy = (SkinnedMeshRenderer)pose.Show(skin, skin.sharedMesh);
+                        if (!bodies.TryGetValue(skin, out var copy))
+                        {
+                            if (!skin.enabled || skin.forceRenderingOff || !skin.gameObject.activeInHierarchy) continue;
+                            copy = (SkinnedMeshRenderer)pose.Show(skin, skin.sharedMesh);
+                            Hide(skin);
+                        }
                         foreach (var shape in breath.Clip.Shapes)
                             if (shape.Skins.Contains(skin)) moving.Add((copy, skin.sharedMesh.GetBlendShapeIndex(shape.Name), shape.Curve));
-                        Hide(skin);
                     }
                     foreach (var root in pose.Roots) SceneVisibilityManager.instance.DisablePicking(root, true);
                 }

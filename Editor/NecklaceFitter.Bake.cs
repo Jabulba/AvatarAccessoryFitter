@@ -53,7 +53,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (float value in new[] { requestedClearanceMm, claspClearanceMm, pendantClearanceMm, frontDropMm, drapeWidthMm,
                     horizontalShiftMm, rightShoulderLiftMm, leftShoulderLiftMm, fur, pendantFur }) choices.Append(value);
                 foreach (int value in new[] { overrideClaspClearance ? 1 : 0, overridePendantClearance ? 1 : 0, manual ? 1 : 0,
-                    (int)rightShoulderSpan, (int)leftShoulderSpan, furAtBack ? 1 : 0, overridePendantFur ? 1 : 0 }) choices.Append(value);
+                    (int)rightShoulderSpan, (int)leftShoulderSpan, furAtBack ? 1 : 0, overridePendantFur ? 1 : 0,
+                    pressFur ? 1 : 0 }) choices.Append(value);
                 foreach (var mark in landmarks.Concat(guides)) choices.Append(mark.ToString("R"));
                 foreach (var piece in pieces) choices.Append((int)piece.Role);
                 foreach (var choice in surfaceChoices) choices.Append(JsonUtility.ToJson(choice));
