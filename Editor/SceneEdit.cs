@@ -15,6 +15,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (Undoable) Undo.RecordObject(item, action);
         }
 
+        /// <summary>For something that changes more than once in one step. Redo mixes up the order of two <see cref="Record"/> calls.</summary>
+        internal static void RecordWhole(Object item, string action)
+        {
+            if (Undoable) Undo.RegisterCompleteObjectUndo(item, action);
+        }
+
         internal static void Created(Object item, string action)
         {
             if (Undoable) Undo.RegisterCreatedObjectUndo(item, action);

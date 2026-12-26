@@ -296,7 +296,7 @@ namespace Jabulba.AvatarAccessoryFitter
             copy.localBounds = Grown(copy.localBounds, copy.rootBone ? copy.rootBone : copy.transform, travelMm);
             SceneEdit.Created(node, "Apply necklace fit");
             if (!part.enabled) return copy;
-            SceneEdit.Record(part, "Apply necklace fit");
+            SceneEdit.RecordWhole(part, "Apply necklace fit");
             part.enabled = false;
             KeepOverride(part);
             return copy;

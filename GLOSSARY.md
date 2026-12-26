@@ -50,7 +50,7 @@ The point around which the **pendant** swings. It can coincide with the **attach
 
 **Swing**
 
-The movement that a PhysBone gives the **pendant** around its **swing pivot**, each hanging **charm** around its **attachment point** and the front of the **cord** around the middle between the shoulders. Each ends at a limit that keeps it out of the **fitting surface**.
+The movement that a PhysBone gives the **pendant** around its **swing pivot**, each hanging **charm** around its **attachment point** and the front of the **cord** in two halves, the upper one around the middle between the shoulders. The sides of the cord can also move on their own. Each ends at a limit that keeps it out of the **fitting surface**.
 
 **Resting orientation**
 

@@ -41,7 +41,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.StartFitting();
             // A fit from before, which changed the necklace itself.
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
-            if (swings) Assert.That(window.SetUpSwing(new SwingSettings { on = true }), Is.True, Fitter.SwingError);
+            if (swings) Assert.That(window.SetUpSwing(new SwingSettings { on = true, looseSides = true }), Is.True, Fitter.SwingError);
             var expected = Drawn(necklace);
             var files = AssetDatabase.GetAllAssetPaths();
 
@@ -50,6 +50,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(holder, Is.Not.Null);
             Assert.That(Parts(necklace).Replace($"\n{name} FittedNecklace 0 True ", ""), Is.EqualTo(original));
             Assert.That(Vector3.Distance(necklace.transform.position, place), Is.GreaterThan(.01f), "It is not in its place.");
+            bool fromEarlierVersion = swings && model == "GoodRig";
+            if (fromEarlierVersion)
+            {
+                using var values = new SerializedObject(holder);
+                values.FindProperty("plan.choices.swing.settings.bends").boolValue = false;
+                values.ApplyModifiedPropertiesWithoutUndo();
+            }
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
 
             // The choices are read from the necklace.
@@ -59,11 +66,21 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
             Assert.That(window.ShowsWornFit, Is.True);
             Assert.That(Fitter.Swings, Is.EqualTo(swings));
+            if (swings)
+            {
+                // The scene does not have this fit yet, so the preview has to make its own.
+                window.OpenSwing();
+                window.PlaySwing();
+                Assert.That(window.PlaysSwing, Is.True);
+                window.StopSwing();
+                window.SkipSwing();
+            }
 
             var (uploads, worn) = Upload(avatar, name);
             Assert.That(uploads, Is.True);
             Assert.That(worn.GetComponent<FittedNecklace>(), Is.Null);
             Assert.That(PhysBones(worn).Length, Is.EqualTo(swings ? 1 : 0));
+            if (swings) Assert.That(worn.GetComponentsInChildren<Transform>().Any(node => node.name == "Left Swing"), Is.EqualTo(!fromEarlierVersion), "Only an update gives an old swing other bones.");
             Assert.That(Apart(Drawn(worn), expected), Is.LessThan(.0001f));
             Assert.That(worn.GetComponentsInChildren<Renderer>().Any(part => part.enabled && part.name.StartsWith("Bell")), Is.False);
             Assert.That(worn.GetComponentsInChildren<SkinnedMeshRenderer>().Where(skin => skin.enabled).All(skin => AssetDatabase.Contains(skin.sharedMesh)), Is.True);
