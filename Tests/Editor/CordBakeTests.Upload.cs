@@ -51,12 +51,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Parts(necklace).Replace($"\n{name} FittedNecklace 0 True ", ""), Is.EqualTo(original));
             Assert.That(Vector3.Distance(necklace.transform.position, place), Is.GreaterThan(.01f), "It is not in its place.");
             bool fromEarlierVersion = swings && model == "GoodRig";
-            if (fromEarlierVersion)
+            void MakeOlder(bool bends)
             {
-                using var values = new SerializedObject(holder);
-                values.FindProperty("plan.choices.swing.settings.bends").boolValue = false;
+                using var values = new SerializedObject(necklace.GetComponent<FittedNecklace>());
+                values.FindProperty("plan.choices.swing.settings.bends").boolValue = bends;
+                values.FindProperty("plan.choices.swing.settings.falls").boolValue = false;
                 values.ApplyModifiedPropertiesWithoutUndo();
             }
+            if (fromEarlierVersion) MakeOlder(false);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
 
             // The choices are read from the necklace.
@@ -80,7 +82,20 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(uploads, Is.True);
             Assert.That(worn.GetComponent<FittedNecklace>(), Is.Null);
             Assert.That(PhysBones(worn).Length, Is.EqualTo(swings ? 1 : 0));
-            if (swings) Assert.That(worn.GetComponentsInChildren<Transform>().Any(node => node.name == "Left Swing"), Is.EqualTo(!fromEarlierVersion), "Only an update gives an old swing other bones.");
+            void AssertSwing(bool bends, int limits)
+            {
+                Assert.That(worn.GetComponentsInChildren<Transform>().Any(node => node.name == "Front Swing"), Is.EqualTo(bends), "Only an update gives an old swing other bones.");
+                using var values = new SerializedObject(PhysBones(worn).Single());
+                Assert.That(values.FindProperty("limitType").intValue, Is.EqualTo(limits), "Only an update gives an old swing other limits.");
+            }
+            if (swings) AssertSwing(!fromEarlierVersion, fromEarlierVersion ? 1 : 3);
+            if (fromEarlierVersion)
+            {
+                // From when the cord could bend, but not fall away from the chest.
+                MakeOlder(true);
+                (_, worn) = Upload(avatar, name);
+                AssertSwing(true, 1);
+            }
             Assert.That(Apart(Drawn(worn), expected), Is.LessThan(.0001f));
             Assert.That(worn.GetComponentsInChildren<Renderer>().Any(part => part.enabled && part.name.StartsWith("Bell")), Is.False);
             Assert.That(worn.GetComponentsInChildren<SkinnedMeshRenderer>().Where(skin => skin.enabled).All(skin => AssetDatabase.Contains(skin.sharedMesh)), Is.True);

@@ -9,7 +9,36 @@ namespace Jabulba.AvatarAccessoryFitter
     public sealed partial class NecklaceFitter
     {
         // What a PhysBone calls its limit types.
-        const int NoLimit = 0, Cone = 1, Hinge = 2;
+        const int NoLimit = 0, Cone = 1, Hinge = 2, Polar = 3;
+
+        /// <summary>What a limit looks like around the place where a part rests.</summary>
+        internal enum LimitShape
+        {
+            /// <summary>Round. The body beside a part makes it narrow, and then the part cannot swing up either.</summary>
+            Cone,
+            /// <summary>A square that stands on its corner. The farther a part lifts off the body, the farther it can go to the side.</summary>
+            Corner,
+            /// <summary>Upright, and just as wide at the bottom. For a little room to the side without lifting.</summary>
+            Box
+        }
+
+        /// <summary>The square limit of a bone that points down and has the body behind it. The PhysBone turns it that way for every bone.</summary>
+        /// <param name="degrees">From the middle of the limit to its lowest place.</param>
+        /// <param name="side">From the middle of a box to each side.</param>
+        /// <param name="lean">How far the middle leans away from the body.</param>
+        static SavedLimits SquareOf(LimitShape shape, float degrees, float side, float lean)
+        {
+            var turn = Quaternion.AngleAxis(-lean, Vector3.right);
+            if (shape == LimitShape.Box) return new SavedLimits { type = Polar, x = degrees, z = side, turn = LimitAngles(turn) };
+            // Its corners are farther away than its sides, and not at 45 degrees because the square is on a ball.
+            float half = Mathf.Acos(Mathf.Sqrt(Mathf.Clamp01(Mathf.Cos(degrees * Mathf.Deg2Rad))));
+            turn *= Quaternion.AngleAxis(Mathf.Atan(1 / Mathf.Max(1e-6f, Mathf.Cos(half))) * Mathf.Rad2Deg, Vector3.up);
+            return new SavedLimits { type = Polar, x = half * Mathf.Rad2Deg, z = half * Mathf.Rad2Deg, turn = LimitAngles(turn) };
+        }
+
+        /// <summary>The direction in a square limit that is turned this far up and to the side.</summary>
+        static Vector3 InSquare(float up, float side) =>
+            new(Mathf.Sin(side * Mathf.Deg2Rad), -Mathf.Cos(side * Mathf.Deg2Rad) * Mathf.Cos(up * Mathf.Deg2Rad), -Mathf.Cos(side * Mathf.Deg2Rad) * Mathf.Sin(up * Mathf.Deg2Rad));
 
         /// <summary>A cone around the given direction, as a PhysBone understands it.</summary>
         static SavedLimits ConeOf(Transform node, Vector3 end, Vector3 worldAxis, float degrees)
@@ -23,6 +52,13 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>The rotation of a limit. A PhysBone turns around x first, then y, then z, which is not Unity's order.</summary>
         static Quaternion LimitTurn(Vector3 degrees) =>
             Quaternion.AngleAxis(degrees.z, Vector3.forward) * Quaternion.AngleAxis(degrees.y, Vector3.up) * Quaternion.AngleAxis(degrees.x, Vector3.right);
+
+        /// <summary>The same the other way around.</summary>
+        static Vector3 LimitAngles(Quaternion turn)
+        {
+            var m = Matrix4x4.Rotate(turn);
+            return new Vector3(Mathf.Atan2(m.m21, m.m22), Mathf.Asin(Mathf.Clamp(-m.m20, -1, 1)), Mathf.Atan2(m.m10, m.m00)) * Mathf.Rad2Deg;
+        }
 
         /// <summary>A part of the necklace around a point it turns on, next to the body.</summary>
         sealed class SwingSpace
@@ -129,24 +165,32 @@ namespace Jabulba.AvatarAccessoryFitter
                 Mathf.Min(Spare(Quaternion.AngleAxis(degrees, axis), false), Spare(Quaternion.AngleAxis(-degrees, axis), false));
 
             /// <summary>The widest limit up to the wanted angle that keeps this part off the body. It leans away from the body.</summary>
-            internal SwingRoom Widest(float wanted, float least)
+            internal SwingRoom Widest(float wanted, float least, LimitShape shape = LimitShape.Cone)
             {
                 for (float degrees = wanted; degrees > Mathf.Max(least, .7f); degrees *= .85f)
-                    if (Clear(degrees, degrees)) return Room(degrees, LeanFor(degrees));
-                return Room(least, least);
+                    if (Clear(degrees, degrees, shape)) return Room(degrees, LeanFor(degrees, shape), shape);
+                return Room(least, least, shape);
             }
 
-            internal SwingRoom Room(float degrees, float lean) => new(Pivot, Hang, Lean(lean), degrees);
+            internal SwingRoom Room(float degrees, float lean, LimitShape shape = LimitShape.Cone) =>
+                shape == LimitShape.Cone ? new(Pivot, Hang, Lean(lean), degrees) : new(Pivot, Hang, outward, shape, degrees, 0, lean);
 
-            internal bool Clear(float degrees, float lean) => ConeSpare(Lean(lean), degrees, true) >= 0;
+            internal bool Clear(float degrees, float lean, LimitShape shape = LimitShape.Cone)
+            {
+                if (shape == LimitShape.Cone) return ConeSpare(Lean(lean), degrees, true) >= 0;
+                var room = Room(degrees, lean, shape);
+                for (int i = 0; i < 24; i++)
+                    if (Spare(Quaternion.FromToRotation(Hang, room.Edge(i / 24f)), true) < 0) return false;
+                return true;
+            }
 
             /// <summary>Lean no more than needed, so that it can also swing back a little.</summary>
-            internal float LeanFor(float degrees)
+            internal float LeanFor(float degrees, LimitShape shape = LimitShape.Cone)
             {
                 float low = 0, high = degrees;
                 // Without a body to measure, lean the whole limit away from it.
                 for (int i = 0; i < 5 && groups.Count > 0; i++)
-                    if (Clear(degrees, (low + high) / 2)) high = (low + high) / 2;
+                    if (Clear(degrees, (low + high) / 2, shape)) high = (low + high) / 2;
                     else low = (low + high) / 2;
                 return high;
             }
