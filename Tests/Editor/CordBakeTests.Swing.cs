@@ -161,7 +161,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
             // A pendant that already turns around the right point needs no bone of its own, unless the cord moves too.
-            bool cordStill = model == "OpenCord", cameWithOne = model == "BadWeights";
+            bool cordStill = model == "OpenCord", cameWithOne = model == "BadWeights", looseSides = cameWithOne;
             var necklace = Wear(model, cameWithOne ? WithOwnBone : null);
             void AssertAsItCame(GameObject root)
             {
@@ -177,16 +177,20 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var still = Drawn(necklace);
             window.PlaySwing();
             Assert.That(window.PlaysSwing, Is.True);
-            Assert.That(window.SetUpSwing(new SwingSettings { on = true, lightness = 1, ownCordDegrees = cordStill, own = cameWithOne ? OwnSwing.Replace : OwnSwing.Keep }), Is.True, Fitter.SwingError);
+            var chosen = new SwingSettings { on = true, lightness = 1, ownCordDegrees = cordStill, looseSides = looseSides, own = cameWithOne ? OwnSwing.Replace : OwnSwing.Keep };
+            Assert.That(window.SetUpSwing(chosen), Is.True, Fitter.SwingError);
             Assert.That(window.PlaysSwing, Is.False);
             Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
             var physBone = PhysBones(necklace).Single();
-            // One PhysBone moves both. The pendant hangs from the front of the cord.
-            var bones = cordStill ? new[] { physBone.transform } : new[] { physBone.transform, physBone.transform.GetChild(0) };
+            // One PhysBone moves everything. The pendant hangs from the front of the cord.
+            Transform[] BonesOf() => cordStill ? new[] { physBone.transform } : physBone.GetComponentsInChildren<Transform>().Where(bone => bone.name != "Still").ToArray();
+            var bones = BonesOf();
+            Assert.That(bones, Has.Length.EqualTo(cordStill ? 1 : looseSides ? 5 : 3));
+            var pendant = cordStill ? bones[0] : bones.Single(bone => bone.name == "Pendant Swing");
             var resting = Drawn(necklace);
             Assert.That(Apart(resting, still), Is.LessThan(.00002f), "The necklace moved.");
             var front = Fitter.PreviewEditedFit().Front;
-            Assert.That(Vector3.Distance(bones[^1].position, front), Is.LessThan(.003f));
+            Assert.That(Vector3.Distance(pendant.position, front), Is.LessThan(.003f));
 
             float Depth(IEnumerable<Vector3> points) => points.Min(point =>
             {
@@ -194,36 +198,61 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 return new Vector3(chest.x / .18f, chest.y / .28f, chest.z / .12f).magnitude - 1;
             }) * .12f;
             float before = Depth(resting);
-            foreach (var bone in bones)
+            using (var values = new SerializedObject(physBone))
             {
-                // Turn it all around its limit, the way a PhysBone does.
-                using var values = new SerializedObject(physBone);
-                float At(string name)
+                Assert.That(values.FindProperty("version").intValue, Is.EqualTo(1), "Unity makes older PhysBones in Play mode.");
+                var end = values.FindProperty("endpointPosition").vector3Value;
+                int LevelOf(Transform bone) => bone == physBone.transform ? 0 : LevelOf(bone.parent) + 1;
+                int deepest = bones.Max(LevelOf);
+                // Turn a bone to the edge of its limit, the way a PhysBone does.
+                void Turn(Transform bone, float around)
                 {
-                    var curve = values.FindProperty(name.Replace(".x", "X").Replace(".y", "Y").Replace(".z", "Z") + "Curve").animationCurveValue;
-                    return values.FindProperty(name).floatValue * (curve.length == 0 ? 1 : curve.Evaluate(bone == bones[0] ? 0 : 1));
+                    float At(string name)
+                    {
+                        var curve = values.FindProperty(name.Replace(".x", "X").Replace(".y", "Y").Replace(".z", "Z") + "Curve").animationCurveValue;
+                        return values.FindProperty(name).floatValue * (curve.length == 0 ? 1 : curve.Evaluate((float)LevelOf(bone) / Mathf.Max(1, deepest)));
+                    }
+                    var axis = Quaternion.FromToRotation(Vector3.up, end) * LimitTurn(At("limitRotation.x"), At("limitRotation.y"), At("limitRotation.z")) * Vector3.up;
+                    float degrees = At("maxAngleX");
+                    Assert.That(Vector3.Angle(end, axis), Is.LessThanOrEqualTo(degrees + .01f), "The limit has to include the resting pose.");
+                    bone.localRotation *= Quaternion.FromToRotation(end, Quaternion.AngleAxis(around, axis) * (Quaternion.AngleAxis(degrees, Vector3.Cross(axis, Vector3.right)) * axis));
                 }
-                var end = bone == bones[^1] ? values.FindProperty("endpointPosition").vector3Value : bones[^1].localPosition;
-                var axis = Quaternion.FromToRotation(Vector3.up, end) * LimitTurn(At("limitRotation.x"), At("limitRotation.y"), At("limitRotation.z")) * Vector3.up;
-                float degrees = At("maxAngleX"), farthest = 0;
-                Assert.That(Vector3.Angle(end, axis), Is.LessThanOrEqualTo(degrees + .01f), "The limit has to include the resting pose.");
-                var rest = bone.localRotation;
-                for (int i = 0; i < 8; i++)
+                var rest = bones.Select(bone => bone.localRotation).ToArray();
+                void Rest()
                 {
-                    var edge = Quaternion.AngleAxis(i * 45, axis) * (Quaternion.AngleAxis(degrees, Vector3.Cross(axis, Vector3.right)) * axis);
-                    bone.localRotation = rest * Quaternion.FromToRotation(end, edge);
+                    for (int i = 0; i < bones.Length; i++) bones[i].localRotation = rest[i];
+                }
+                Vector3[] AssertOutside(string what)
+                {
                     var turned = Drawn(necklace);
-                    Assert.That(Depth(turned), Is.GreaterThan(Mathf.Min(before, .001f) - .0025f), bone.name + " goes into the body.");
-                    farthest = Mathf.Max(farthest, Apart(turned, resting));
+                    Assert.That(Depth(turned), Is.GreaterThan(Mathf.Min(before, .001f) - .0025f), what + " goes into the body.");
                     // The pendant turns around the front of the cord. The cord takes it along.
-                    var pivot = bones[^1].position;
-                    Assert.That(turned.Min(point => Vector3.Distance(point, pivot)), Is.LessThan(.003f), "The pendant left the cord.");
-                    if (bone != bones[^1]) continue;
-                    foreach (int k in Enumerable.Range(0, turned.Length).Where(k => Vector3.Distance(turned[k], resting[k]) > .0001f))
-                        Assert.That(Vector3.Distance(turned[k], front), Is.EqualTo(Vector3.Distance(resting[k], front)).Within(.004f), "The pendant changed its shape.");
+                    Assert.That(turned.Min(point => Vector3.Distance(point, pendant.position)), Is.LessThan(.003f), "The pendant left the cord.");
+                    return turned;
                 }
-                Assert.That(farthest, Is.GreaterThan(.01f), bone.name + " should really swing.");
-                bone.localRotation = rest;
+                foreach (var bone in bones)
+                {
+                    float farthest = 0;
+                    if (bone != pendant && bone.childCount > 0) Assert.That(Vector3.Distance(bone.TransformPoint(end), bone.GetChild(0).position), Is.LessThan(.0001f), "Its limit is for another direction.");
+                    for (int i = 0; i < 8; i++)
+                    {
+                        Turn(bone, i * 45);
+                        var turned = AssertOutside(bone.name);
+                        farthest = Mathf.Max(farthest, Apart(turned, resting));
+                        Rest();
+                        if (bone != pendant) continue;
+                        foreach (int k in Enumerable.Range(0, turned.Length).Where(k => Vector3.Distance(turned[k], resting[k]) > .0001f))
+                            Assert.That(Vector3.Distance(turned[k], front), Is.EqualTo(Vector3.Distance(resting[k], front)).Within(.004f), "The pendant changed its shape.");
+                    }
+                    Assert.That(farthest, Is.GreaterThan(.005f), bone.name + " should really swing.");
+                }
+                // Each of them goes its own way.
+                for (int i = 0; i < 16 && bones.Length > 1; i++)
+                {
+                    for (int k = 0; k < bones.Length; k++) Turn(bones[k], i * (k + 1) * 45);
+                    AssertOutside("Everything together");
+                    Rest();
+                }
             }
 
             Undo.PerformUndo();
@@ -231,13 +260,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.Swing.on, Is.False);
             Undo.PerformRedo();
             Assert.That(Fitter.Swings, Is.True);
+            if (!cordStill)
+            {
+                int Moving()
+                {
+                    physBone = PhysBones(necklace).Single();
+                    physBone.transform.Rotate(5, 0, 0);
+                    int moving = Drawn(necklace).Zip(resting, Vector3.Distance).Count(distance => distance > .00005f);
+                    physBone.transform.Rotate(-5, 0, 0);
+                    return moving;
+                }
+                int all = Moving();
+                chosen.endsAt = .6f;
+                Assert.That(window.SetUpSwing(chosen), Is.True, Fitter.SwingError);
+                Assert.That(Moving(), Is.LessThan(all), "The swing does not end earlier.");
+                (chosen.endsAt, chosen.looseSides) = (1, !looseSides);
+                Assert.That(window.SetUpSwing(chosen), Is.True, Fitter.SwingError);
+                Undo.PerformUndo();
+                Undo.PerformRedo();
+                Assert.That(Drawn(necklace), Has.Length.EqualTo(resting.Length), "Redo shows the necklace without the swing too.");
+                Assert.That(Moving(), Is.EqualTo(all).Within(all / 20));
+                Assert.That(BonesOf(), Has.Length.EqualTo(looseSides ? 3 : 5));
+                Assert.That(Apart(Drawn(necklace), resting), Is.LessThan(.00002f), "The necklace moved.");
+            }
 
             // Another fit keeps the chosen feel.
             window.ChangeFit();
             Fitter.SetFrontDrop(6);
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
             Assert.That(PhysBones(necklace).Length, Is.EqualTo(1));
-            Assert.That(Vector3.Distance(PhysBones(necklace).Single().GetComponentsInChildren<Transform>()[^1].position, Fitter.PreviewEditedFit().Front), Is.LessThan(.003f));
+            Assert.That(Vector3.Distance(PhysBones(necklace).Single().GetComponentsInChildren<Transform>().Last(bone => cordStill || bone.name == "Pendant Swing").position, Fitter.PreviewEditedFit().Front), Is.LessThan(.003f));
             Assert.That(Fitter.Swing.lightness, Is.EqualTo(1));
 
             if (!cameWithOne)

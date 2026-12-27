@@ -47,8 +47,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(Apart(Drawn(necklace), drawn), Is.LessThan(.00002f), "The necklace moved.");
                 var bone = PhysBones(necklace).Single();
                 using var values = new SerializedObject(bone);
-                float radius = values.FindProperty("radius").floatValue * values.FindProperty("radiusCurve").animationCurveValue.Evaluate(1);
                 var charms = bone.GetComponentsInChildren<Transform>().Where(node => node.name == "Charm Swing").ToArray();
+                // The still bone, the charms, the bone that starts the cord, the cord with two bones, and the pendant. A hand touches the end of a bone.
+                float RadiusAfter(int level) => values.FindProperty("radius").floatValue * values.FindProperty("radiusCurve").animationCurveValue.Evaluate(level / 5f);
+                float radius = RadiusAfter(2);
+                Assert.That(RadiusAfter(3), Is.Zero.Within(.0001f), "Hands push the cord.");
+                Assert.That(RadiusAfter(4), Is.Zero.Within(.0001f), "Hands push the cord.");
+                Assert.That(RadiusAfter(5), Is.Positive);
                 Assert.That(charms, Is.Not.Empty);
                 foreach (var node in charms)
                 {

@@ -183,6 +183,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Scene(), Is.EqualTo(before));
             Undo.PerformRedo();
             Assert.That(Breathing(first).Single().sharedMesh, Is.EqualTo(after));
+            if (NecklaceFitter.HasPhysBones)
+            {
+                Assert.That(window.SetUpSwing(new SwingSettings { on = true }), Is.True, Fitter.SwingError);
+                var swinging = Breathing(first).Single().sharedMesh;
+                Assert.That(swinging, Is.Not.EqualTo(after));
+                Undo.PerformUndo();
+                Assert.That(Breathing(first).Single().sharedMesh, Is.EqualTo(after));
+                Undo.PerformRedo();
+                Assert.That(Breathing(first).Single().sharedMesh, Is.EqualTo(swinging));
+                Undo.PerformUndo();
+            }
 
             Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
             Assert.That(Scene(), Is.EqualTo(before));

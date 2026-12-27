@@ -19,15 +19,27 @@ namespace Jabulba.AvatarAccessoryFitter
         public bool touch = true, grab = true;
         /// <summary>What to do with PhysBones that the necklace came with.</summary>
         public OwnSwing own;
+        /// <summary>The sides of the cord also move on their own, which takes more bones.</summary>
+        public bool looseSides;
+        /// <summary>How far from the front the cord becomes still. 1 is the shoulder.</summary>
+        public float endsAt = 1;
+        /// <summary>The cord bends. A swing from an earlier version does not have this, and keeps its stiff front until the user updates it.</summary>
+        [SerializeField] internal bool bends;
 
         /// <summary>Half as far as the front of the cord can lift off the chest, because its limit leans away from there.</summary>
-        public float CordDegrees => ownCordDegrees ? cordDegrees : Mathf.Lerp(2, 8, lightness);
+        public float CordDegrees => ownCordDegrees ? cordDegrees : bends ? Mathf.Lerp(3, 12, lightness) : Mathf.Lerp(2, 8, lightness);
+        public float EndsAt => endsAt > 0 ? Mathf.Clamp(endsAt, NearestEnd, FarthestEnd) : 1;
+        public const float NearestEnd = .6f, FarthestEnd = 1.3f;
         public float Degrees => ownDegrees ? degrees : own == OwnSwing.FixLimits ? 45 : Mathf.Lerp(12, 50, lightness);
         /// <summary>For each charm. The charms next to it can leave less room.</summary>
         public float CharmDegrees => ownCharmDegrees ? charmDegrees : own == OwnSwing.FixLimits ? 45 : Mathf.Lerp(12, 50, lightness);
         public float Bounce => ownBounce ? bounce : Mathf.Lerp(.15f, .8f, lightness);
         public float Gravity => ownGravity ? gravity : .8f;
         internal float Pull => Mathf.Lerp(.45f, .12f, lightness);
+        // Bones in a row pass their movement on, so these need other values than a single bone to settle in about the same time.
+        internal float CordPull => lightness < .5f ? Mathf.Lerp(.285f, .12f, lightness * 2) : Mathf.Lerp(.12f, .1f, lightness * 2 - 1);
+        internal float CordSpring => Bounce < .15f ? Mathf.Lerp(0, .44f, Bounce / .15f)
+            : Bounce < .475f ? Mathf.Lerp(.44f, .9f, Mathf.InverseLerp(.15f, .475f, Bounce)) : Mathf.Lerp(.9f, .95f, Mathf.InverseLerp(.475f, .8f, Bounce));
         internal float Immobile => Mathf.Lerp(.5f, 0, lightness);
 
         internal SwingSettings Copy() => (SwingSettings)MemberwiseClone();
@@ -39,11 +51,12 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         [SerializeField] internal Vector3 pivot, end, axis;
         [SerializeField] internal float degrees, radius;
-        /// <summary>Only when charms share the PhysBone. One endpoint has to fit all of them, so each bone turns and scales to its part.</summary>
+        /// <summary>Only when several bones end a PhysBone. One endpoint has to fit all of them, so each bone turns and scales to its part.</summary>
         [SerializeField] internal Vector3 outward;
 
         internal bool Moves => degrees > 0;
-        internal bool SamePlace(SavedJoint other) => Moves == other.Moves && (pivot - other.pivot).sqrMagnitude < 1e-12f &&
+        internal bool SameBone(SavedJoint other) => Moves == other.Moves && SamePlace(other);
+        internal bool SamePlace(SavedJoint other) => (pivot - other.pivot).sqrMagnitude < 1e-12f &&
             outward == other.outward && (outward == Vector3.zero || end == other.end);
 
         /// <summary>Where the bone is inside the necklace.</summary>
@@ -61,6 +74,9 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal SavedBreath.Carrier[] carriers = Array.Empty<SavedBreath.Carrier>();
         [SerializeField] internal SavedJoint cord, pendant;
         [SerializeField] internal SavedJoint[] charms = Array.Empty<SavedJoint>();
+        /// <summary>The bones of a cord that bends: upper and lower, and then left and right if the sides move on their own.
+        /// One without room stays there and does not turn. Swings from earlier versions have <see cref="cord"/> instead.</summary>
+        [SerializeField] internal SavedJoint[] cordBones = Array.Empty<SavedJoint>();
         // What the necklace came with, to bring it back.
         [SerializeField] internal SwingAdvice advice;
         [SerializeField] internal NecklaceFitter.RemovedBone[] removed = Array.Empty<NecklaceFitter.RemovedBone>();
@@ -76,7 +92,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal IEnumerable<NecklaceFitter.SavedLimits> After => moreAfter.Prepend(after);
 
         /// <summary>The bones that this tool added: the cord, the pendant and then the charms.</summary>
-        internal IEnumerable<SavedJoint> Joints => new[] { cord, pendant }.Concat(charms).Where(joint => joint.Moves);
+        internal IEnumerable<SavedJoint> Joints => cordBones.Concat(new[] { cord, pendant }.Concat(charms).Where(joint => joint.Moves));
     }
 
     public sealed partial class NecklaceFitter
@@ -84,6 +100,8 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>A pendant that hangs in the air can always move a little.</summary>
         internal const float LeastPendantDegrees = 3;
         internal const string SwingBone = "Pendant Swing", CordBone = "Cord Swing", CharmBone = "Charm Swing", AllBone = "Necklace Swing", StillBone = "Still";
+        // These are always inside the bones above.
+        const string FrontBone = "Front Swing", LeftBone = "Left Swing", RightBone = "Right Swing";
         const string SwingSuffix = " (swinging)";
         static readonly Type PhysBone = AppDomain.CurrentDomain.GetAssemblies()
             .Select(assembly => assembly.GetType("VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone")).FirstOrDefault(type => type != null);
@@ -117,9 +135,9 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // Something else can have the same name.
-        bool IsSwingBone(Transform node) => node.name is CordBone or SwingBone or CharmBone or AllBone or StillBone && node.parent && (node.parent == necklace.transform
-            ? BakedVersion?.swing is { carriers: { Length: > 0 } } || necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true)
-                .Any(copy => IsBreathCopy(copy) && copy.bones.Any(bone => bone && bone.IsChildOf(node)))
+        bool IsSwingBone(Transform node) => node.name is CordBone or SwingBone or CharmBone or AllBone or StillBone or FrontBone or LeftBone or RightBone && node.parent && (node.parent == necklace.transform
+            ? node.name is not (FrontBone or LeftBone or RightBone) && (BakedVersion?.swing is { carriers: { Length: > 0 } } || necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                .Any(copy => IsBreathCopy(copy) && copy.bones.Any(bone => bone && bone.IsChildOf(node))))
             : IsSwingBone(node.parent));
 
         bool AddedByUs(Transform node)
@@ -147,6 +165,8 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             SwingError = settings.on ? SwingProblem : null;
             if (SwingError != null) return false;
+            settings = settings.Copy();
+            settings.bends = true;
             if (BakedVersion == null && Planned != null) return RememberSwing(settings);
             if (BakedVersion is not FitVersion version) return false;
             CordFitPreview fit = null;
@@ -167,7 +187,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.RegisterCompleteObjectUndo(this, "Set up swing");
             try
             {
-                swing = settings.Copy();
+                swing = settings;
                 TakeOffBreath("Set up swing");
                 var next = swing.on ? WorkOutSwing(fit, version.swing, advice) : null;
                 Progress.Report(.7f);
@@ -255,14 +275,26 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>Everything that swings in one fit.</summary>
         internal sealed class SwingPlan
         {
+            /// <summary>The cord only has one bone in swings from earlier versions.</summary>
             internal SwingRoom? Cord, Pendant;
+            /// <summary>The bones of a cord that bends, or null.</summary>
+            internal (RestingBone bone, SwingRoom room)[] CordBones;
+            /// <summary>How far these let the front turn together.</summary>
+            internal float CordDegrees;
+            /// <summary>There is more room, but the cord would bend too sharply.</summary>
+            internal bool CordKinks;
+            /// <summary>The cord moves, or it would if its sides did not move on their own.</summary>
+            internal bool CordCanMove;
             internal List<(FittedCharm charm, SwingRoom room, Vector3 outward)> Charms = new();
             /// <summary>Charms that stay still, because they have less room than the others or none.</summary>
             internal int StillCharms;
-            /// <summary>How much each vertex of the cord and its beads moves with the front of the cord.</summary>
-            internal Dictionary<(Renderer renderer, int vertex), float> Shares = new();
+            /// <summary>Which place on the cord each vertex of it and of its beads follows, and how much each place moves.</summary>
+            internal CordPlaces Places;
+            internal CordWeight[] Weights;
             /// <summary>Why the cord stays still, or null when it moves.</summary>
             internal string CordProblem;
+
+            internal int CordBoneCount => CordBones?.Length ?? (Cord != null ? 1 : 0);
         }
 
         internal SwingPlan PlanSwing(CordFitPreview fit, SwingSettings settings, SwingAdvice advice) => new SwingMeasure(this, fit, settings, advice).Plan(settings);
@@ -276,11 +308,14 @@ namespace Jabulba.AvatarAccessoryFitter
             readonly bool keepsOwn, onlyLimits;
             /// <summary>What hangs from the cord, and how far it can swing before it reaches what hangs next to it.</summary>
             readonly List<(HangingPart part, SwingSpace space, float most)> hanging = new();
-            // Only measured when the cord may move.
+            // Only measured when the cord may move. The first group is for a cord that stays stiff.
             SwingSpace cord;
             string cordProblem;
             float cordPart = 1;
-            readonly Dictionary<(Renderer, int), float> shares = new();
+            CordWeight[] cordWeights;
+            CordPlaces places;
+            BendingCord bending;
+            bool hangs;
 
             internal SwingMeasure(NecklaceFitter fitter, CordFitPreview fit, SwingSettings settings, SwingAdvice advice)
             {
@@ -324,7 +359,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             internal SwingPlan Plan(SwingSettings settings)
             {
-                var plan = new SwingPlan { Shares = shares };
+                var plan = new SwingPlan();
                 foreach (var (part, space, most) in hanging)
                     if (part.IsPendant) plan.Pendant = space.Widest(Mathf.Min(settings.Degrees, most), LeastPendantDegrees);
                 PlanCharms(plan, settings.CharmDegrees);
@@ -334,13 +369,38 @@ namespace Jabulba.AvatarAccessoryFitter
                     plan.CordProblem = "its amount is 0";
                     return plan;
                 }
+                places ??= new CordPlaces(fitter, fit);
+                if (settings.bends)
+                {
+                    PlanBending(plan, settings);
+                    return plan;
+                }
                 MeasureCord();
                 plan.CordProblem = cordProblem;
                 if (cordProblem != null) return plan;
+                (plan.Places, plan.Weights) = (places, cordWeights);
                 var room = cord.Widest(settings.CordDegrees * cordPart, 0);
                 if (room.Degrees > 0) plan.Cord = room;
                 else plan.CordProblem = "it lies too close to the body";
                 return plan;
+            }
+
+            void PlanBending(SwingPlan plan, SwingSettings settings)
+            {
+                bending ??= new BendingCord(fitter, fit, body, places);
+                plan.CordProblem = bending.Problem;
+                if (bending.Problem != null) return;
+                if (bending.Shape(settings.EndsAt, settings.looseSides)) hangs = fitter.HangsOnTheCord(fit, bending.Weights);
+                if (hangs) plan.CordProblem = "something else hangs on it";
+                if (hangs) return;
+                (plan.Places, plan.Weights) = (places, bending.Weights);
+                plan.CordBones = bending.Widest(settings.CordDegrees, plan.Pendant, out plan.CordDegrees, out plan.CordKinks);
+                plan.CordCanMove = plan.CordBones != null;
+                if (plan.CordCanMove) return;
+                plan.CordProblem = plan.CordKinks ? "it would bend too sharply" : "it lies too close to the body";
+                if (!settings.looseSides) return;
+                bending.Shape(settings.EndsAt, false);
+                plan.CordCanMove = bending.Widest(settings.CordDegrees, plan.Pendant, out _, out _) != null;
             }
 
             void PlanCharms(SwingPlan plan, float wanted)
@@ -372,22 +432,11 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 if (cord != null || cordProblem != null) return;
                 var sections = FrontShares(fit, out cordPart);
-                if (fitter.HangsOnTheCord(fit, sections)) cordProblem = "something else hangs on it";
+                cordWeights = sections.Concat(places.Beads.Select(bead => ShareOf(bead, sections))).Select(share => new CordWeight { PartA = share }).ToArray();
+                if (fitter.HangsOnTheCord(fit, cordWeights)) cordProblem = "something else hangs on it";
                 else if (cordPart < .2f) cordProblem = "a charm hangs close to its front";
                 if (cordProblem != null) return;
                 cord = new SwingSpace(fitter, fit, body, sections);
-                var path = fit.Path;
-                for (int i = 0; i < fit.Vertices.Count; i++)
-                {
-                    int near = 0;
-                    for (int k = 1; k < path.Count; k++)
-                        if ((path[k] - fit.Vertices[i]).sqrMagnitude < (path[near] - fit.Vertices[i]).sqrMagnitude) near = k;
-                    shares[(fitter.cord, fit.SourceIndices[i])] = sections[near];
-                }
-                foreach (var bead in fit.Charms.Where(charm => !charm.Hangs))
-                    if (ShareOf(bead, sections) is > 0 and var share)
-                        foreach (var part in bead.Parts)
-                            foreach (int vertex in part.SourceIndices) shares[(part.Renderer, vertex)] = share;
             }
         }
 
@@ -418,7 +467,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // A charm that the tool leaves alone would stay behind in the air.
-        bool HangsOnTheCord(CordFitPreview fit, float[] shares)
+        bool HangsOnTheCord(CordFitPreview fit, CordWeight[] weights)
         {
             float loop = Vector3.Distance(fit.Front, fit.Path[fit.LandmarkSection(CordLandmark.Back)]);
             return pieces.Any(piece =>
@@ -426,7 +475,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (piece.Role is not (PieceRole.Ignore or PieceRole.Unknown) || !Draws(piece.Renderer)) return false;
                 var center = piece.Renderer.transform.TransformPoint(piece.Bounds.center);
                 int near = Enumerable.Range(0, fit.Path.Count).OrderBy(i => (fit.Path[i] - center).sqrMagnitude).First();
-                return shares[near] > .05f && Vector3.Distance(fit.Path[near], center) < loop * .3f;
+                return weights[near].Moving > .05f && Vector3.Distance(fit.Path[near], center) < loop * .3f;
             });
         }
 
@@ -436,7 +485,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (settings.own == OwnSwing.FixLimits && advice is { canFixLimits: false })
                 throw new InvalidOperationException("The tool cannot fix how far the necklace's own PhysBones swing anymore. Look at them in the Swing step.");
             var plan = PlanSwing(fit, settings, advice);
-            if (plan.Cord == null && plan.Pendant == null && plan.Charms.Count == 0) throw new InvalidOperationException($"The cord cannot move, because {plan.CordProblem}.");
+            if (plan.CordBoneCount == 0 && plan.Pendant == null && plan.Charms.Count == 0) throw new InvalidOperationException($"The cord cannot move, because {plan.CordProblem}.");
             return plan;
         }
 
@@ -457,7 +506,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 };
             }
             var root = necklace.transform;
-            bool shared = plan.Charms.Count > 0;
+            // One endpoint for several bones.
+            bool shared = plan.Charms.Count > 0 || plan.CordBones != null;
             SavedJoint Joint(SwingRoom room, float length, float radius, Vector3 outward = default) => new()
             {
                 pivot = root.InverseTransformPoint(room.Pivot),
@@ -478,14 +528,17 @@ namespace Jabulba.AvatarAccessoryFitter
             var saved = new SavedSwing { settings = swing.Copy(), advice = advice };
             if (plan.Cord is SwingRoom front)
                 saved.cord = Joint(front, Vector3.Distance(front.Pivot, fit.Front), 0, shared && plan.Pendant == null ? fit.Forward : default);
+            if (plan.CordBones != null) saved.cordBones = plan.CordBones.Select(item => Joint(item.room, item.bone.Length, 0, item.bone.Outward)).ToArray();
             float reach = 0;
             if (plan.Pendant is SwingRoom hanging) saved.pendant = Hanging(hanging, fit.Pendant.Vertices, shared ? fit.Forward : default, out reach);
             saved.charms = plan.Charms.Select(item => Hanging(item.room, item.charm.Parts.SelectMany(part => part.Vertices).ToArray(), item.outward, out _)).ToArray();
             if (!saved.cord.Moves && !shared && TurnsInPlace(fit, fit.Front, reach) is Transform node) saved.node = NecklaceHistory.Id(node);
             // The meshes only depend on where the bones are, so another feel can use them again.
             else if (before != null && before.carriers.Length > 0 && before.carriers.All(carrier => carrier.mesh) &&
-                before.cord.SamePlace(saved.cord) && before.pendant.SamePlace(saved.pendant) && before.charms.Length == saved.charms.Length &&
-                before.charms.Zip(saved.charms, (one, other) => one.SamePlace(other)).All(same => same)) saved.carriers = before.carriers;
+                before.cord.SameBone(saved.cord) && before.pendant.SameBone(saved.pendant) && before.charms.Length == saved.charms.Length &&
+                before.charms.Zip(saved.charms, (one, other) => one.SameBone(other)).All(same => same) &&
+                before.settings.EndsAt == swing.EndsAt && before.cordBones.Length == saved.cordBones.Length &&
+                before.cordBones.Zip(saved.cordBones, (one, other) => one.SamePlace(other)).All(same => same)) saved.carriers = before.carriers;
             else saved.carriers = SwingMeshes(saved, plan);
             return saved;
         }
@@ -505,9 +558,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
         /// <summary>The parts that swing. Each of them needs a mesh with the added bones.</summary>
         IEnumerable<Renderer> SwingingParts(SwingPlan plan) => pieces
-            .Where(piece => piece.Role == PieceRole.Pendant && plan.Pendant != null || piece.Renderer == cord && plan.Cord != null)
+            .Where(piece => piece.Role == PieceRole.Pendant && plan.Pendant != null || piece.Renderer == cord && plan.CordBoneCount > 0)
             .Select(piece => piece.Renderer).Concat(plan.Charms.SelectMany(item => item.charm.Parts).Select(part => part.Renderer))
-            .Concat(plan.Cord != null ? plan.Shares.Keys.Select(key => key.renderer) : Enumerable.Empty<Renderer>()).Distinct();
+            .Concat(plan.CordBoneCount > 0 ? plan.Places.Beads.Where((_, i) => plan.Weights[plan.Places.Sections + i].Moving > 0).SelectMany(bead => bead.Parts).Select(part => part.Renderer) : Enumerable.Empty<Renderer>())
+            .Distinct();
 
         /// <summary>The mesh of this part with the applied fit, and with its breath if it has one.</summary>
         Mesh FittedMesh(Renderer part)
@@ -554,7 +608,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
             var poses = new List<Matrix4x4> { Matrix4x4.identity };
             if (detail) poses.AddRange(skinned.bones.Take(source.bindposeCount).Select(bone => bone ? bone.worldToLocalMatrix * toWorld : Matrix4x4.identity));
-            int cordBone = poses.Count, pendantBone = cordBone + (plan.Cord != null ? 1 : 0);
+            int cordBone = poses.Count, pendantBone = cordBone + plan.CordBoneCount;
             int charmBone = pendantBone + (plan.Pendant != null ? 1 : 0);
             poses.AddRange(frames.Select(frame => frame.inverse * toWorld));
             var charms = plan.Charms.SelectMany((item, i) => item.charm.Parts.Where(part => part.Renderer == renderer).SelectMany(part => part.SourceIndices)
@@ -572,12 +626,13 @@ namespace Jabulba.AvatarAccessoryFitter
                     else if (charms.TryGetValue(i, out int own)) Add(own, 1);
                     else if (detail && !known.Contains(i) && count > 0)
                         for (int k = 0; k < count; k++) Add(old[first + k].boneIndex + 1, old[first + k].weight);
-                    else if (plan.Cord != null && plan.Shares.TryGetValue((renderer, i), out float share) && share > 0)
+                    else if (plan.CordBoneCount > 0 && plan.Places.TryGetWeight(renderer, i, plan.Weights, out var moves) && moves.Moving > 0)
                     {
                         // Unity wants the strongest bone first.
-                        if (share >= .5f) Add(cordBone, share);
-                        if (share < 1) Add(0, 1 - share);
-                        if (share < .5f) Add(cordBone, share);
+                        var (other, rest) = moves.PartB > 0 ? (cordBone + moves.B, moves.PartB) : (0, 1 - moves.PartA);
+                        if (moves.PartA >= .5f) Add(cordBone + moves.A, moves.PartA);
+                        if (rest > 0) Add(other, rest);
+                        if (moves.PartA is > 0 and < .5f) Add(cordBone + moves.A, moves.PartA);
                     }
                     else Add(0, 1);
                     counts[i] = (byte)(weights.Count - start);
@@ -639,14 +694,17 @@ namespace Jabulba.AvatarAccessoryFitter
             readonly CandidatePose pose = new();
             readonly List<Renderer> hidden = new();
             readonly List<Mesh> meshes = new();
-            Transform cordBone, bone;
-            Transform[] charmBones = Array.Empty<Transform>();
+            // What swings, with the mesh and the bones that its copy had before.
+            readonly List<(Renderer part, SkinnedMeshRenderer copy, Mesh shape, Transform[] bones)> swinging = new();
+            readonly NecklaceFitter fitter;
+            Transform[] cordBones = Array.Empty<Transform>(), charmBones = Array.Empty<Transform>();
+            Transform bone;
             internal SwingPlan Plan { get; private set; }
 
             internal SwingPreview(NecklaceFitter fitter, CordFitPreview fit, SwingPlan plan, PressedFur fur = null)
             {
-                Plan = plan;
-                try { Build(fitter, fit, plan, fur); }
+                (this.fitter, Plan) = (fitter, plan);
+                try { Build(fit, plan, fur); }
                 catch
                 {
                     Dispose();
@@ -654,14 +712,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
 
-            void Build(NecklaceFitter fitter, CordFitPreview fit, SwingPlan plan, PressedFur fur)
+            void Build(CordFitPreview fit, SwingPlan plan, PressedFur fur)
             {
-                cordBone = Node(plan.Cord?.Pivot ?? Vector3.zero);
-                bone = Node(plan.Pendant?.Pivot ?? Vector3.zero);
-                bone.SetParent(cordBone, true);
-                charmBones = plan.Charms.Select(item => Node(item.room.Pivot)).ToArray();
-                var added = new[] { plan.Cord != null ? cordBone : null, plan.Pendant != null ? bone : null }.Concat(charmBones).Where(node => node).ToArray();
-                var swinging = fitter.SwingingParts(plan).ToHashSet();
+                var moving = fitter.SwingingParts(plan).ToHashSet();
                 // The scene does not have a fit that waits for the upload, so show all of it here.
                 Mesh cordMesh = null;
                 ShapedMesh[] others = null;
@@ -675,22 +728,16 @@ namespace Jabulba.AvatarAccessoryFitter
                     fitter.Rebind(fitter.cord, cordMesh, placed, pose.Copy);
                     foreach (var shaped in others) fitter.Rebind(shaped.Renderer, Keep(shaped.Mesh), shaped.Placed, pose.Copy);
                 }
-                foreach (var part in cordMesh ? RenderersOf(fitter.necklace).ToArray() : swinging.ToArray())
+                foreach (var part in cordMesh ? RenderersOf(fitter.necklace).ToArray() : moving.ToArray())
                 {
                     if (!Draws(part) || part.forceRenderingOff) continue;
                     var shape = !cordMesh ? fitter.FittedMesh(part) : part == fitter.cord ? cordMesh : ShapeOf(part, others);
-                    var shown = pose.Show(part, shape, swinging.Contains(part));
-                    if (swinging.Contains(part))
-                    {
-                        var mesh = Keep(fitter.SwingMesh(part, shown, shape, plan, added.Select(node => node.localToWorldMatrix).ToArray()));
-                        var copy = (SkinnedMeshRenderer)shown;
-                        // Details in the same mesh stay still here.
-                        copy.bones = BonesFor(copy, mesh, copy.transform, added);
-                        copy.sharedMesh = mesh;
-                    }
+                    var shown = pose.Show(part, shape, moving.Contains(part));
+                    if (moving.Contains(part)) swinging.Add((part, (SkinnedMeshRenderer)shown, shape, ((SkinnedMeshRenderer)shown).bones));
                     Hide(part);
                     if (BreathCopyOf(part) is SkinnedMeshRenderer worn && worn) Hide(worn);
                 }
+                AddBones();
                 foreach (var coat in fur?.Coats ?? new())
                 {
                     if (!coat.Skin || coat.Skin.forceRenderingOff) continue;
@@ -699,11 +746,39 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 foreach (var root in pose.Roots) SceneVisibilityManager.instance.DisablePicking(root, true);
 
-                Mesh Keep(Mesh made)
+                void Hide(Renderer renderer)
                 {
-                    made.hideFlags = HideFlags.HideAndDontSave;
-                    meshes.Add(made);
-                    return made;
+                    renderer.forceRenderingOff = true;
+                    hidden.Add(renderer);
+                }
+            }
+
+            Mesh Keep(Mesh made)
+            {
+                made.hideFlags = HideFlags.HideAndDontSave;
+                meshes.Add(made);
+                return made;
+            }
+
+            /// <summary>Hang the copies from the bones of the plan.</summary>
+            void AddBones()
+            {
+                RemoveBones();
+                cordBones = Plan.CordBones != null ? Plan.CordBones.Select(item => Node(item.bone.Pivot)).ToArray() : Plan.Cord is SwingRoom stiff ? new[] { Node(stiff.Pivot) } : cordBones;
+                bone = Node(Plan.Pendant?.Pivot ?? Vector3.zero);
+                charmBones = Plan.Charms.Select(item => Node(item.room.Pivot)).ToArray();
+                for (int i = 1; i < cordBones.Length; i++) cordBones[i].SetParent(cordBones[UpperBone], true);
+                if (cordBones.Length > 0) bone.SetParent(cordBones[Mathf.Min(LowerBone, cordBones.Length - 1)], true);
+                var added = cordBones.Append(Plan.Pendant != null ? bone : null).Concat(charmBones).Where(node => node).ToArray();
+                foreach (var (part, copy, shape, bones) in swinging)
+                {
+                    // At first the copy shows the shape itself, which is still needed.
+                    if (copy.sharedMesh != shape && meshes.Remove(copy.sharedMesh)) DestroyImmediate(copy.sharedMesh);
+                    copy.bones = bones;
+                    var mesh = Keep(fitter.SwingMesh(part, copy, shape, Plan, added.Select(node => node.localToWorldMatrix).ToArray()));
+                    // Details in the same mesh stay still here.
+                    copy.bones = BonesFor(copy, mesh, copy.transform, added);
+                    copy.sharedMesh = mesh;
                 }
 
                 static Transform Node(Vector3 place)
@@ -712,12 +787,11 @@ namespace Jabulba.AvatarAccessoryFitter
                     node.position = place;
                     return node;
                 }
+            }
 
-                void Hide(Renderer renderer)
-                {
-                    renderer.forceRenderingOff = true;
-                    hidden.Add(renderer);
-                }
+            void RemoveBones()
+            {
+                foreach (var node in cordBones.Append(bone).Concat(charmBones)) if (node) DestroyImmediate(node.gameObject);
             }
 
             internal bool Alive => bone && pose.Alive;
@@ -725,9 +799,12 @@ namespace Jabulba.AvatarAccessoryFitter
             /// <summary>Go on with other limits. False when other parts move now, which needs a new preview.</summary>
             internal bool Take(SwingPlan plan)
             {
-                if (!Alive || Plan.Shares != plan.Shares || Plan.Cord == null != (plan.Cord == null) || Plan.Pendant == null != (plan.Pendant == null) ||
-                    !Plan.Charms.Select(item => item.charm).SequenceEqual(plan.Charms.Select(item => item.charm))) return false;
+                if (!Alive || Plan.Pendant == null != (plan.Pendant == null) || Plan.CordBoneCount > 0 != plan.CordBoneCount > 0 ||
+                    !Plan.Charms.Select(item => item.charm).SequenceEqual(plan.Charms.Select(item => item.charm)) ||
+                    !fitter.SwingingParts(plan).ToHashSet().SetEquals(fitter.SwingingParts(Plan))) return false;
+                bool sameBones = Plan.Weights == plan.Weights;
                 Plan = plan;
+                if (!sameBones) AddBones();
                 return true;
             }
 
@@ -735,17 +812,19 @@ namespace Jabulba.AvatarAccessoryFitter
             internal void Show(float part)
             {
                 if (!bone) return;
-                if (Plan.Cord is SwingRoom front) cordBone.rotation = At(front);
+                if (Plan.Cord is SwingRoom front) cordBones[0].rotation = At(front);
+                // The sides go their own ways.
+                for (int i = 0; i < Plan.CordBones?.Length; i++) cordBones[i].localRotation = At(Plan.CordBones[i].room, i == LeftSide ? 120 : i == RightSide ? -120 : 0);
                 if (Plan.Pendant is SwingRoom pendant) bone.localRotation = At(pendant);
                 for (int i = 0; i < charmBones.Length; i++) charmBones[i].rotation = At(Plan.Charms[i].room);
 
-                Quaternion At(SwingRoom room)
+                Quaternion At(SwingRoom room, float ahead = 0)
                 {
                     var aside = Vector3.Cross(room.Axis, room.Hang);
                     if (aside.sqrMagnitude < 1e-6f) aside = Vector3.Cross(room.Axis, Mathf.Abs(room.Axis.y) < .9f ? Vector3.up : Vector3.forward);
                     // Start on the side where it hangs, next to the body.
                     var edge = Quaternion.AngleAxis(room.Degrees, aside.normalized) * room.Axis;
-                    var around = Quaternion.AngleAxis(360 * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.1f, .9f, part)), room.Axis) * edge;
+                    var around = Quaternion.AngleAxis(360 * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.1f, .9f, part)) + ahead, room.Axis) * edge;
                     float reach = Mathf.Min(1, Mathf.Min(part, 1 - part) * 10);
                     return Quaternion.FromToRotation(room.Hang, Vector3.Slerp(room.Hang, around, reach));
                 }
@@ -756,9 +835,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (var renderer in hidden) if (renderer) renderer.forceRenderingOff = false;
                 hidden.Clear();
                 pose.Dispose();
-                if (bone) DestroyImmediate(bone.gameObject);
-                if (cordBone) DestroyImmediate(cordBone.gameObject);
-                foreach (var charm in charmBones) if (charm) DestroyImmediate(charm.gameObject);
+                RemoveBones();
                 foreach (var mesh in meshes) if (mesh) DestroyImmediate(mesh);
                 meshes.Clear();
             }
@@ -779,7 +856,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 return;
             }
             var node = string.IsNullOrEmpty(saved.node) ? null : NecklaceHistory.Resolve<Transform>(saved.node);
-            Transform front = null, still = null;
+            Transform still = null;
+            var front = Array.Empty<Transform>();
             var charms = Array.Empty<Transform>();
             if (!node)
             {
@@ -796,17 +874,38 @@ namespace Jabulba.AvatarAccessoryFitter
                     return made;
                 }
                 // A PhysBone leaves a bone with several children where it is. The empty ones only make up the number.
-                Transform Still(Transform parent, string name = StillBone) => Node(name, Matrix4x4.Translate(saved.charms[0].pivot), parent);
-                void Empty(Transform parent) => Node(StillBone, Matrix4x4.TRS(saved.charms[0].pivot, Quaternion.identity, Vector3.one * .01f), parent);
+                var place = (saved.cordBones.Length > 0 ? saved.cordBones : saved.charms).FirstOrDefault().pivot;
+                Transform Still(Transform parent, string name = StillBone) => Node(name, Matrix4x4.Translate(place), parent);
+                void Empty(Transform parent) => Node(StillBone, Matrix4x4.TRS(place, Quaternion.identity, Vector3.one * .01f), parent);
                 if (saved.charms.Length > 0) still = Still(root, AllBone);
-                if (saved.cord.Moves) front = Node(CordBone, saved.cord.Frame, still ? still : root);
+                if (saved.cord.Moves) front = new[] { Node(CordBone, saved.cord.Frame, still ? still : root) };
+                if (saved.cordBones.Length > 0)
+                {
+                    var holder = root;
+                    if (still)
+                    {
+                        // One PhysBone can only have other limits on another level, so the charms have a level above the cord.
+                        charms = saved.charms.Select(joint => Node(CharmBone, joint.Frame, still)).ToArray();
+                        holder = Still(still);
+                        Empty(holder);
+                    }
+                    front = new Transform[saved.cordBones.Length];
+                    front[UpperBone] = holder = Node(CordBone, saved.cordBones[UpperBone].Frame, holder);
+                    if (front.Length > 2)
+                    {
+                        // The upper bone needs one bone to point at, and three hang from its end.
+                        place = saved.cordBones[LowerBone].pivot;
+                        holder = Still(holder);
+                    }
+                    for (int i = 1; i < front.Length; i++) front[i] = Node(i == LowerBone ? FrontBone : i == LeftSide ? LeftBone : RightBone, saved.cordBones[i].Frame, holder);
+                }
                 if (saved.pendant.Moves)
                 {
-                    var holder = front ? front : still ? Still(still) : root;
+                    var holder = front.Length > 0 ? front[Mathf.Min(LowerBone, front.Length - 1)] : still ? Still(still) : root;
                     node = Node(SwingBone, saved.pendant.Frame, holder);
-                    if (still && !front) Empty(holder);
+                    if (still && front.Length == 0) Empty(holder);
                 }
-                if (still)
+                if (still && charms.Length == 0)
                 {
                     // One PhysBone can only have other limits on another level, so the charms go one level below the pendant.
                     if (still.childCount == 0) Empty(still);
@@ -816,8 +915,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     charms = saved.charms.Select(joint => Node(CharmBone, joint.Frame, level)).ToArray();
                     if (charms.Length == 1) Empty(level);
                 }
-                SceneEdit.Created((still ? still : front ? front : node).gameObject, action);
-                var bones = new[] { front, node }.Concat(charms).ToArray();
+                SceneEdit.Created((still ? still : front.Length > 0 ? front[0] : node).gameObject, action);
+                var bones = front.Append(node).Concat(charms).ToArray();
+                float travel = CordTravel(saved);
                 foreach (var carrier in saved.carriers)
                 {
                     var part = NecklaceHistory.Resolve<Renderer>(carrier.rendererId);
@@ -826,18 +926,29 @@ namespace Jabulba.AvatarAccessoryFitter
                     var copy = BreathCopyOf(part);
                     bool linked = copy;
                     if (!copy) copy = AddBreathCopy(part, SharedMesh(part), 0, SwingSuffix);
+                    // Redo would bring the copy back as it was when it was made.
+                    SceneEdit.Record(copy, action);
                     // Unity complains about a mesh that has more bones than its renderer.
                     copy.bones = BonesFor(part, carrier.mesh, copy.transform, bones);
                     copy.sharedMesh = carrier.mesh;
                     copy.localBounds = Grown(copy.localBounds, copy.rootBone ? copy.rootBone : copy.transform, (saved.charms.Append(saved.pendant).Max(joint => Vector3.Distance(joint.pivot, joint.end)) * 2 +
-                        Vector3.Distance(saved.cord.pivot, saved.cord.end) * Mathf.Sin(saved.cord.degrees * 2 * Mathf.Deg2Rad)) * 1000 * Mathf.Abs(necklace.transform.lossyScale.x));
+                        travel) * 1000 * Mathf.Abs(necklace.transform.lossyScale.x));
                     if (part == cord && !linked) RelinkBreath(copy);
                 }
             }
             RemoveOwn(saved);
-            var added = SceneEdit.Add((still ? still : front ? front : node).gameObject, PhysBone);
+            var added = SceneEdit.Add((still ? still : front.Length > 0 ? front[0] : node).gameObject, PhysBone);
             SetPhysBone(added, saved, front, node, charms);
             saved.written = Describe(added);
+        }
+
+        /// <summary>The farthest that the front of the cord gets from where it rests, inside the necklace.</summary>
+        static float CordTravel(SavedSwing saved)
+        {
+            if (saved.cordBones.Length == 0) return Vector3.Distance(saved.cord.pivot, saved.cord.end) * Mathf.Sin(saved.cord.degrees * 2 * Mathf.Deg2Rad);
+            // A limit leans by up to its own angle. Each bone carries everything after it.
+            float Reach(SavedJoint joint) => saved.cordBones.Max(other => Vector3.Distance(joint.pivot, other.end)) * 2 * Mathf.Sin(joint.degrees * Mathf.Deg2Rad);
+            return Reach(saved.cordBones[UpperBone]) + saved.cordBones.Skip(1).Max(Reach);
         }
 
         /// <summary>The settings of a PhysBone in short, without what only matters in the Inspector.</summary>
@@ -878,22 +989,42 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>One PhysBone moves the cord, the pendant that hangs from it and all charms. Any of them can be missing.</summary>
-        void SetPhysBone(Component bone, SavedSwing saved, Transform front, Transform pendant, Transform[] charms)
+        void SetPhysBone(Component bone, SavedSwing saved, Transform[] cordBones, Transform pendant, Transform[] charms)
         {
             var root = necklace.transform;
             var settings = saved.settings;
+            var front = cordBones.FirstOrDefault();
+            bool bends = saved.cordBones.Length > 0, oneEnd = charms.Length == 0 && !bends;
             Vector3 End(Transform node, SavedJoint joint) => node.InverseTransformPoint(root.TransformPoint(joint.end));
             SavedLimits Limits(Transform node, SavedJoint joint) => ConeOf(node, End(node, joint), root.TransformDirection(joint.axis), joint.degrees);
-            var first = front ? Limits(front, saved.cord) : pendant ? Limits(pendant, saved.pendant) : Limits(charms[0], saved.charms[0]);
-            var last = pendant ? Limits(pendant, saved.pendant) : first;
-            var tip = pendant ? pendant : front ? front : charms[0];
-            // What each level of bones gets. With charms, the still bone comes first and the charms come last.
-            var levels = charms.Length == 0 ? new[] { first, last } : new[] { first, first, last, Limits(charms[0], saved.charms[0]) };
+            var tip = pendant ? pendant : front ? cordBones[^1] : charms[0];
+            // What each level of bones gets. A bone that stays still gets the same as the next level.
+            SavedLimits[] levels;
+            // The levels with bones of a cord that bends.
+            int cordStart = 0, cordEnd = 0;
+            if (bends)
+            {
+                var all = new List<SavedLimits>();
+                if (charms.Length > 0) all.AddRange(Enumerable.Repeat(Limits(charms[0], saved.charms[0]), 2));
+                cordStart = all.Count;
+                all.Add(Limits(front, saved.cordBones[UpperBone]));
+                all.AddRange(Enumerable.Repeat(Limits(cordBones[LowerBone], saved.cordBones[LowerBone]), cordBones.Length > 2 ? 2 : 1));
+                cordEnd = all.Count;
+                if (pendant) all.Add(Limits(pendant, saved.pendant));
+                levels = all.ToArray();
+            }
+            else
+            {
+                var first = front ? Limits(front, saved.cord) : pendant ? Limits(pendant, saved.pendant) : Limits(charms[0], saved.charms[0]);
+                var last = pendant ? Limits(pendant, saved.pendant) : first;
+                // The charms come last.
+                levels = oneEnd ? new[] { first, last } : new[] { first, first, last, Limits(charms[0], saved.charms[0]) };
+            }
             using var values = new SerializedObject(bone);
             // The first bone reads the start of a curve and the last bone reads its end.
-            void Each(string name, string curve, Func<int, float> at)
+            void Each(string name, string curve, IEnumerable<float> at)
             {
-                var all = Enumerable.Range(0, levels.Length).Select(at).ToArray();
+                var all = at.ToArray();
                 float most = all.OrderByDescending(Mathf.Abs).First();
                 values.FindProperty(name).floatValue = most;
                 values.FindProperty(curve).animationCurveValue = all.All(value => value == most) ? new AnimationCurve() : Line(all.Select(value => value / most).ToArray());
@@ -905,21 +1036,24 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             void Set(string name, float value) => values.FindProperty(name).floatValue = value;
             void Choose(string name, int value) => values.FindProperty(name).intValue = value;
-            values.FindProperty("endpointPosition").vector3Value = charms.Length > 0 ? Vector3.down : End(tip, pendant ? saved.pendant : saved.cord);
-            Choose("limitType", first.type);
-            Each("maxAngleX", "maxAngleXCurve", i => levels[i].x);
-            Each("maxAngleZ", "maxAngleZCurve", i => levels[i].z);
-            Each("limitRotation.x", "limitRotationXCurve", i => levels[i].turn.x);
-            Each("limitRotation.y", "limitRotationYCurve", i => levels[i].turn.y);
-            Each("limitRotation.z", "limitRotationZCurve", i => levels[i].turn.z);
-            Set("pull", settings.Pull);
-            Set("spring", settings.Bounce);
+            IEnumerable<float> OfCord(float cord, float others) => levels.Select((_, i) => i >= cordStart && i < cordEnd ? cord : others);
+            // In Play mode, Unity adds PhysBones as version 1.0, which moves differently from the 1.1 that an upload gets.
+            Choose("version", 1);
+            values.FindProperty("endpointPosition").vector3Value = oneEnd ? End(tip, pendant ? saved.pendant : saved.cord) : Vector3.down;
+            Choose("limitType", levels[0].type);
+            Each("maxAngleX", "maxAngleXCurve", levels.Select(level => level.x));
+            Each("maxAngleZ", "maxAngleZCurve", levels.Select(level => level.z));
+            Each("limitRotation.x", "limitRotationXCurve", levels.Select(level => level.turn.x));
+            Each("limitRotation.y", "limitRotationYCurve", levels.Select(level => level.turn.y));
+            Each("limitRotation.z", "limitRotationZCurve", levels.Select(level => level.turn.z));
+            Each("pull", "pullCurve", OfCord(settings.CordPull, settings.Pull));
+            Each("spring", "springCurve", OfCord(settings.CordSpring, settings.Bounce));
             Set("gravity", settings.Gravity);
             // Standing upright, everything hangs exactly as it was fitted.
             Set("gravityFalloff", 1);
             Set("immobile", settings.Immobile);
             // The bone of the cord starts inside the neck, where a hand would push it by accident. It gets thicker towards the pendant.
-            if (charms.Length == 0)
+            if (oneEnd)
             {
                 Set("radius", saved.pendant.radius / Mathf.Max(1e-6f, Mathf.Abs(tip.lossyScale.x)));
                 values.FindProperty("radiusCurve").animationCurveValue = front && pendant
@@ -930,8 +1064,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 // These bones have the size of their part, and a radius grows with its bone.
                 float size = Mathf.Max(1e-6f, Mathf.Abs(root.lossyScale.x));
                 float Thick(SavedJoint joint) => joint.Moves ? joint.radius / (Vector3.Distance(joint.pivot, joint.end) * size) : 0;
-                var thick = new[] { 0, 0, Thick(saved.pendant), saved.charms.Average(Thick) };
-                Each("radius", "radiusCurve", i => thick[i]);
+                float charm = saved.charms.Select(Thick).DefaultIfEmpty().Average();
+                // A hand can touch a bone if the radius at its end is above 0. That is where the next level reads its start, so there is one value more than levels.
+                Each("radius", "radiusCurve", bends ? Enumerable.Range(0, levels.Length + 1).Select(i => i == levels.Length ? Thick(saved.pendant) : i is 1 or 2 ? charm : 0)
+                    : new[] { 0, 0, Thick(saved.pendant), charm });
             }
             bool hangs = pendant || charms.Length > 0;
             Choose("allowCollision", hangs && settings.touch ? 1 : 0);
