@@ -212,8 +212,22 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                         var curve = values.FindProperty(name.Replace(".x", "X").Replace(".y", "Y").Replace(".z", "Z") + "Curve").animationCurveValue;
                         return values.FindProperty(name).floatValue * (curve.length == 0 ? 1 : curve.Evaluate((float)LevelOf(bone) / Mathf.Max(1, deepest)));
                     }
-                    var axis = Quaternion.FromToRotation(Vector3.up, end) * LimitTurn(At("limitRotation.x"), At("limitRotation.y"), At("limitRotation.z")) * Vector3.up;
                     float degrees = At("maxAngleX");
+                    var turn = LimitTurn(At("limitRotation.x"), At("limitRotation.y"), At("limitRotation.z"));
+                    if (values.FindProperty("limitType").intValue == 3)
+                    {
+                        // A square: one angle up and down, one to the sides.
+                        float sides = At("maxAngleZ");
+                        var from = Quaternion.Inverse(turn) * end.normalized;
+                        Assert.That(end, Is.EqualTo(Vector3.down), "Which way is up?");
+                        Assert.That(Mathf.Abs(Mathf.Atan2(-from.z, -from.y)) * Mathf.Rad2Deg, Is.LessThanOrEqualTo(degrees + .1f), "The limit has to include the resting pose.");
+                        Assert.That(Mathf.Abs(Mathf.Asin(from.x)) * Mathf.Rad2Deg, Is.LessThanOrEqualTo(sides + .1f), "The limit has to include the resting pose.");
+                        var edge = Quaternion.Euler(0, 0, around) * Vector3.right;
+                        edge /= Mathf.Max(Mathf.Abs(edge.x), Mathf.Abs(edge.y));
+                        bone.localRotation *= Quaternion.FromToRotation(end, turn * (Quaternion.AngleAxis(edge.x * degrees, Vector3.right) * (Quaternion.AngleAxis(edge.y * sides, Vector3.forward) * Vector3.down)));
+                        return;
+                    }
+                    var axis = Quaternion.FromToRotation(Vector3.up, end) * turn * Vector3.up;
                     Assert.That(Vector3.Angle(end, axis), Is.LessThanOrEqualTo(degrees + .01f), "The limit has to include the resting pose.");
                     bone.localRotation *= Quaternion.FromToRotation(end, Quaternion.AngleAxis(around, axis) * (Quaternion.AngleAxis(degrees, Vector3.Cross(axis, Vector3.right)) * axis));
                 }
@@ -244,7 +258,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                         foreach (int k in Enumerable.Range(0, turned.Length).Where(k => Vector3.Distance(turned[k], resting[k]) > .0001f))
                             Assert.That(Vector3.Distance(turned[k], front), Is.EqualTo(Vector3.Distance(resting[k], front)).Within(.004f), "The pendant changed its shape.");
                     }
-                    Assert.That(farthest, Is.GreaterThan(.005f), bone.name + " should really swing.");
+                    Assert.That(farthest, Is.GreaterThan(bone.name == "Cord Swing" ? .03f : .005f), bone.name + " should really swing.");
                 }
                 // Each of them goes its own way.
                 for (int i = 0; i < 16 && bones.Length > 1; i++)

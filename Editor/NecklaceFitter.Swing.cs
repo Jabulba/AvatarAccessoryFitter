@@ -25,36 +25,61 @@ namespace Jabulba.AvatarAccessoryFitter
         public float endsAt = 1;
         /// <summary>The cord bends. A swing from an earlier version does not have this, and keeps its stiff front until the user updates it.</summary>
         [SerializeField] internal bool bends;
+        /// <summary>The cord falls away from the chest when the avatar bends down. Earlier versions also do not have this, and there
+        /// <see cref="cordDegrees"/> is only half as far as the front can lift.</summary>
+        [SerializeField] internal bool falls;
 
-        /// <summary>Half as far as the front of the cord can lift off the chest, because its limit leans away from there.</summary>
-        public float CordDegrees => ownCordDegrees ? cordDegrees : bends ? Mathf.Lerp(3, 12, lightness) : Mathf.Lerp(2, 8, lightness);
+        /// <summary>How far the front of the cord can lift off the chest.</summary>
+        public float CordDegrees => ownCordDegrees ? cordDegrees : falls ? UsualLift : bends ? Mathf.Lerp(3, 12, lightness) : Mathf.Lerp(2, 8, lightness);
+        /// <summary>With more, the pendant comes up to the face in a jump and upside down. Above the most, it also stays beside the chest on the back.</summary>
+        public const float UsualLift = 45;
+        public const float MostLift = 60;
         public float EndsAt => endsAt > 0 ? Mathf.Clamp(endsAt, NearestEnd, FarthestEnd) : 1;
         public const float NearestEnd = .6f, FarthestEnd = 1.3f;
-        public float Degrees => ownDegrees ? degrees : own == OwnSwing.FixLimits ? 45 : Mathf.Lerp(12, 50, lightness);
+        // How far something may swing only depends on the room, and how it feels on the slider. A heavy pendant also hangs down when the avatar bends.
+        public float Degrees => ownDegrees ? degrees : own == OwnSwing.FixLimits ? 45 : falls ? 65 : Mathf.Lerp(12, 50, lightness);
         /// <summary>For each charm. The charms next to it can leave less room.</summary>
-        public float CharmDegrees => ownCharmDegrees ? charmDegrees : own == OwnSwing.FixLimits ? 45 : Mathf.Lerp(12, 50, lightness);
+        public float CharmDegrees => ownCharmDegrees ? charmDegrees : own == OwnSwing.FixLimits ? 45 : falls ? 50 : Mathf.Lerp(12, 50, lightness);
         public float Bounce => ownBounce ? bounce : Mathf.Lerp(.15f, .8f, lightness);
         public float Gravity => ownGravity ? gravity : .8f;
         internal float Pull => Mathf.Lerp(.45f, .12f, lightness);
         // Bones in a row pass their movement on, so these need other values than a single bone to settle in about the same time.
         internal float CordPull => lightness < .5f ? Mathf.Lerp(.285f, .12f, lightness * 2) : Mathf.Lerp(.12f, .1f, lightness * 2 - 1);
-        internal float CordSpring => Bounce < .15f ? Mathf.Lerp(0, .44f, Bounce / .15f)
+        // A cord with room to fall swings far, so it needs to calm down a little sooner.
+        internal float CordSpring => (falls ? .9f : 1) * BendingSpring;
+        float BendingSpring => Bounce < .15f ? Mathf.Lerp(0, .44f, Bounce / .15f)
             : Bounce < .475f ? Mathf.Lerp(.44f, .9f, Mathf.InverseLerp(.15f, .475f, Bounce)) : Mathf.Lerp(.9f, .95f, Mathf.InverseLerp(.475f, .8f, Bounce));
-        internal float Immobile => Mathf.Lerp(.5f, 0, lightness);
+        // Otherwise every jump would throw a cord that can fall up to the chin.
+        internal float Immobile => falls ? Mathf.Lerp(.7f, .2f, lightness) : Mathf.Lerp(.5f, 0, lightness);
 
         internal SwingSettings Copy() => (SwingSettings)MemberwiseClone();
+
+        /// <summary>Move like a new swing, and keep what the user chose in an earlier version.</summary>
+        internal void Update()
+        {
+            if (falls) return;
+            // 15 was the most there was. Whoever chose that wanted all the room.
+            if (cordDegrees >= 15) ownCordDegrees = false;
+            cordDegrees *= 2;
+            bends = falls = true;
+        }
     }
 
-    /// <summary>One bone that swings: from the pivot to the end, within a cone around the axis.</summary>
+    /// <summary>One bone that swings: from the pivot to the end, within a limit around the axis.</summary>
     [Serializable]
     internal struct SavedJoint
     {
         [SerializeField] internal Vector3 pivot, end, axis;
         [SerializeField] internal float degrees, radius;
+        [SerializeField] internal NecklaceFitter.LimitShape shape;
+        /// <summary>How far a box goes to each side.</summary>
+        [SerializeField] internal float side;
         /// <summary>Only when several bones end a PhysBone. One endpoint has to fit all of them, so each bone turns and scales to its part.</summary>
         [SerializeField] internal Vector3 outward;
 
         internal bool Moves => degrees > 0;
+        /// <summary>The farthest that it can turn away from where it rests. The limit leans by up to its own angle.</summary>
+        internal float Farthest => Mathf.Min(180, degrees * 2 + side);
         internal bool SameBone(SavedJoint other) => Moves == other.Moves && SamePlace(other);
         internal bool SamePlace(SavedJoint other) => (pivot - other.pivot).sqrMagnitude < 1e-12f &&
             outward == other.outward && (outward == Vector3.zero || end == other.end);
@@ -88,6 +113,8 @@ namespace Jabulba.AvatarAccessoryFitter
 
         /// <summary>Only the limits of the necklace's own PhysBone were changed.</summary>
         internal bool OnlyLimits => !string.IsNullOrEmpty(before.nodeId);
+        /// <summary>The cord falls away from the chest, so everything has square limits.</summary>
+        internal bool Falls => cordBones.Length > 0 && cordBones[0].shape != NecklaceFitter.LimitShape.Cone;
         internal IEnumerable<NecklaceFitter.SavedLimits> Before => moreBefore.Prepend(before);
         internal IEnumerable<NecklaceFitter.SavedLimits> After => moreAfter.Prepend(after);
 
@@ -166,7 +193,7 @@ namespace Jabulba.AvatarAccessoryFitter
             SwingError = settings.on ? SwingProblem : null;
             if (SwingError != null) return false;
             settings = settings.Copy();
-            settings.bends = true;
+            settings.Update();
             if (BakedVersion == null && Planned != null) return RememberSwing(settings);
             if (BakedVersion is not FitVersion version) return false;
             CordFitPreview fit = null;
@@ -230,14 +257,37 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             /// <summary>World space. The axis is the middle of all directions the part can hang in.</summary>
             internal readonly Vector3 Pivot, Hang, Axis;
-            internal readonly float Degrees;
+            internal readonly float Degrees, Side;
+            internal readonly LimitShape Shape;
+            // Only for square limits: from the limit to world space, and its size.
+            readonly Quaternion turn;
+            readonly float x, z;
 
-            internal SwingRoom(Vector3 pivot, Vector3 hang, Vector3 axis, float degrees)
+            internal SwingRoom(Vector3 pivot, Vector3 hang, Vector3 axis, float degrees) : this()
             {
                 Pivot = pivot;
                 Hang = hang;
                 Axis = axis;
                 Degrees = degrees;
+            }
+
+            /// <summary>A square limit. See <see cref="SquareOf"/>.</summary>
+            internal SwingRoom(Vector3 pivot, Vector3 hang, Vector3 outward, LimitShape shape, float degrees, float side, float lean) : this()
+            {
+                (Pivot, Hang, Shape, Degrees, Side) = (pivot, hang, shape, degrees, side);
+                var limits = SquareOf(shape, degrees, side, lean);
+                turn = Quaternion.LookRotation(Vector3.ProjectOnPlane(outward, hang), -hang) * LimitTurn(limits.turn);
+                (x, z) = (limits.x, limits.z);
+                Axis = turn * Vector3.down;
+            }
+
+            /// <summary>A direction on the edge of a square limit, or in between. It starts next to where the part rests and goes around once.</summary>
+            /// <param name="part">How far to go from the middle towards the edge.</param>
+            internal Vector3 Edge(float around, float part = 1)
+            {
+                float angle = around * 2 * Mathf.PI + (Shape == LimitShape.Corner ? Mathf.PI / 4 : 0), up = Mathf.Cos(angle), aside = Mathf.Sin(angle);
+                part /= Mathf.Max(Mathf.Abs(up), Mathf.Abs(aside));
+                return turn * InSquare(up * part * x, aside * part * z);
             }
         }
 
@@ -283,8 +333,8 @@ namespace Jabulba.AvatarAccessoryFitter
             internal float CordDegrees;
             /// <summary>There is more room, but the cord would bend too sharply.</summary>
             internal bool CordKinks;
-            /// <summary>The cord moves, or it would if its sides did not move on their own.</summary>
-            internal bool CordCanMove;
+            /// <summary>The sides should also move on their own, but have no room for it.</summary>
+            internal bool SidesStill;
             internal List<(FittedCharm charm, SwingRoom room, Vector3 outward)> Charms = new();
             /// <summary>Charms that stay still, because they have less room than the others or none.</summary>
             internal int StillCharms;
@@ -316,6 +366,9 @@ namespace Jabulba.AvatarAccessoryFitter
             CordPlaces places;
             BendingCord bending;
             bool hangs;
+            // Heavy or light makes no difference for the room, so the slider for that never has to wait.
+            SwingPlan fallen;
+            (float, float, float, float, bool) fallenFor;
 
             internal SwingMeasure(NecklaceFitter fitter, CordFitPreview fit, SwingSettings settings, SwingAdvice advice)
             {
@@ -359,7 +412,16 @@ namespace Jabulba.AvatarAccessoryFitter
 
             internal SwingPlan Plan(SwingSettings settings)
             {
+                if (!settings.falls || onlyLimits) return PlanNow(settings);
+                var asked = (settings.CordDegrees, settings.Degrees, settings.CharmDegrees, settings.EndsAt, settings.looseSides);
+                if (fallen == null || fallenFor != asked) (fallen, fallenFor) = (PlanNow(settings), asked);
+                return fallen;
+            }
+
+            SwingPlan PlanNow(SwingSettings settings)
+            {
                 var plan = new SwingPlan();
+                if (settings.falls && settings.CordDegrees > 0 && !onlyLimits && PlanFalling(plan, settings)) return plan;
                 foreach (var (part, space, most) in hanging)
                     if (part.IsPendant) plan.Pendant = space.Widest(Mathf.Min(settings.Degrees, most), LeastPendantDegrees);
                 PlanCharms(plan, settings.CharmDegrees);
@@ -369,6 +431,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     plan.CordProblem = "its amount is 0";
                     return plan;
                 }
+                // It was looked at above.
+                if (settings.falls) return plan;
                 places ??= new CordPlaces(fitter, fit);
                 if (settings.bends)
                 {
@@ -385,30 +449,61 @@ namespace Jabulba.AvatarAccessoryFitter
                 return plan;
             }
 
-            void PlanBending(SwingPlan plan, SwingSettings settings)
+            /// <summary>Lay out the bones of the cord. False when something else keeps it still.</summary>
+            bool CanBend(SwingPlan plan, SwingSettings settings)
             {
-                bending ??= new BendingCord(fitter, fit, body, places);
+                places ??= new CordPlaces(fitter, fit);
+                bending ??= new BendingCord(fitter, fit, body, places, settings.falls);
                 plan.CordProblem = bending.Problem;
-                if (bending.Problem != null) return;
+                if (bending.Problem != null) return false;
                 if (bending.Shape(settings.EndsAt, settings.looseSides)) hangs = fitter.HangsOnTheCord(fit, bending.Weights);
                 if (hangs) plan.CordProblem = "something else hangs on it";
-                if (hangs) return;
+                if (hangs) return false;
                 (plan.Places, plan.Weights) = (places, bending.Weights);
-                plan.CordBones = bending.Widest(settings.CordDegrees, plan.Pendant, out plan.CordDegrees, out plan.CordKinks);
-                plan.CordCanMove = plan.CordBones != null;
-                if (plan.CordCanMove) return;
-                plan.CordProblem = plan.CordKinks ? "it would bend too sharply" : "it lies too close to the body";
-                if (!settings.looseSides) return;
-                bending.Shape(settings.EndsAt, false);
-                plan.CordCanMove = bending.Widest(settings.CordDegrees, plan.Pendant, out _, out _) != null;
+                return true;
             }
 
-            void PlanCharms(SwingPlan plan, float wanted)
+            /// <summary>Everything gets a square limit when the cord moves. False when it cannot, and then round limits do for what hangs from it.</summary>
+            bool PlanFalling(SwingPlan plan, SwingSettings settings)
+            {
+                if (!CanBend(plan, settings)) return false;
+                SwingRoom? alone = null;
+                foreach (var (part, space, most) in hanging)
+                    if (part.IsPendant) alone = space.Widest(Mathf.Min(settings.Degrees, most), LeastPendantDegrees, LimitShape.Corner);
+                var pendant = alone;
+                plan.CordBones = bending.WidestFalling(settings.CordDegrees, ref pendant, out plan.CordDegrees, out plan.CordKinks);
+                if (settings.looseSides && (plan.CordBones == null || plan.CordBones.Skip(2).All(side => side.room.Degrees <= 0)))
+                {
+                    // Bones that cannot move would only cost something.
+                    bending.Shape(settings.EndsAt, false);
+                    pendant = alone;
+                    plan.CordBones = bending.WidestFalling(settings.CordDegrees, ref pendant, out plan.CordDegrees, out plan.CordKinks);
+                    plan.Weights = bending.Weights;
+                    plan.SidesStill = plan.CordBones != null;
+                }
+                if (plan.CordBones == null)
+                {
+                    plan.CordProblem = plan.CordKinks ? "it would bend too sharply" : "it lies too close to the body";
+                    return false;
+                }
+                plan.Pendant = pendant;
+                PlanCharms(plan, settings.CharmDegrees, LimitShape.Corner);
+                return true;
+            }
+
+            void PlanBending(SwingPlan plan, SwingSettings settings)
+            {
+                if (!CanBend(plan, settings)) return;
+                plan.CordBones = bending.Widest(settings.CordDegrees, plan.Pendant, out plan.CordDegrees, out plan.CordKinks);
+                if (plan.CordBones == null) plan.CordProblem = plan.CordKinks ? "it would bend too sharply" : "it lies too close to the body";
+            }
+
+            void PlanCharms(SwingPlan plan, float wanted, LimitShape shape = LimitShape.Cone)
             {
                 var charms = hanging.Where(item => !item.part.IsPendant).ToArray();
                 if (charms.Length == 0) return;
                 var rooms = new SwingRoom[charms.Length];
-                System.Threading.Tasks.Parallel.For(0, rooms.Length, i => rooms[i] = charms[i].space.Widest(Mathf.Min(wanted, charms[i].most), 0));
+                System.Threading.Tasks.Parallel.For(0, rooms.Length, i => rooms[i] = charms[i].space.Widest(Mathf.Min(wanted, charms[i].most), 0, shape));
                 void Move(int i, SwingRoom room) => plan.Charms.Add((charms[i].part.Charm, room, charms[i].space.Outward));
                 // Their own PhysBones move all of them, so even a charm without any room needs its limit.
                 if (onlyLimits)
@@ -422,8 +517,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     // Added charm bones share one limit. One charm in a tight spot stays still if that lets the others move more.
                     float degrees = able.Select(i => rooms[i].Degrees).OrderByDescending(room => Mathf.Sqrt(room) * able.Count(i => rooms[i].Degrees >= room)).First();
                     able = able.Where(i => rooms[i].Degrees >= degrees).ToArray();
-                    float lean = able.Max(i => charms[i].space.LeanFor(degrees));
-                    foreach (int i in able) if (charms[i].space.Clear(degrees, lean)) Move(i, charms[i].space.Room(degrees, lean));
+                    float lean = able.Max(i => charms[i].space.LeanFor(degrees, shape));
+                    foreach (int i in able) if (charms[i].space.Clear(degrees, lean, shape)) Move(i, charms[i].space.Room(degrees, lean, shape));
                 }
                 plan.StillCharms = charms.Length - plan.Charms.Count;
             }
@@ -514,6 +609,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 end = root.InverseTransformPoint(room.Pivot + room.Hang * length),
                 axis = root.InverseTransformDirection(room.Axis),
                 degrees = room.Degrees,
+                shape = room.Shape,
+                side = room.Side,
                 radius = radius,
                 outward = root.InverseTransformDirection(Vector3.ProjectOnPlane(outward, room.Hang).normalized)
             };
@@ -820,12 +917,13 @@ namespace Jabulba.AvatarAccessoryFitter
 
                 Quaternion At(SwingRoom room, float ahead = 0)
                 {
+                    float gone = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.1f, .9f, part)), reach = Mathf.Min(1, Mathf.Min(part, 1 - part) * 10);
+                    if (room.Shape != LimitShape.Cone) return Quaternion.FromToRotation(room.Hang, Vector3.Slerp(room.Hang, room.Edge(gone + ahead / 360), reach));
                     var aside = Vector3.Cross(room.Axis, room.Hang);
                     if (aside.sqrMagnitude < 1e-6f) aside = Vector3.Cross(room.Axis, Mathf.Abs(room.Axis.y) < .9f ? Vector3.up : Vector3.forward);
                     // Start on the side where it hangs, next to the body.
                     var edge = Quaternion.AngleAxis(room.Degrees, aside.normalized) * room.Axis;
-                    var around = Quaternion.AngleAxis(360 * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.1f, .9f, part)) + ahead, room.Axis) * edge;
-                    float reach = Mathf.Min(1, Mathf.Min(part, 1 - part) * 10);
+                    var around = Quaternion.AngleAxis(360 * gone + ahead, room.Axis) * edge;
                     return Quaternion.FromToRotation(room.Hang, Vector3.Slerp(room.Hang, around, reach));
                 }
             }
@@ -897,7 +995,18 @@ namespace Jabulba.AvatarAccessoryFitter
                         place = saved.cordBones[LowerBone].pivot;
                         holder = Still(holder);
                     }
-                    for (int i = 1; i < front.Length; i++) front[i] = Node(i == LowerBone ? FrontBone : i == LeftSide ? LeftBone : RightBone, saved.cordBones[i].Frame, holder);
+                    var sides = holder;
+                    if (front.Length > 2 && saved.Falls)
+                    {
+                        // The sides have less room than the front, so they need a level of their own, below the pendant.
+                        for (int i = saved.pendant.Moves ? 2 : 1; i > 0; i--)
+                        {
+                            var level = Still(sides);
+                            if (i > 1) Empty(level);
+                            sides = level;
+                        }
+                    }
+                    for (int i = 1; i < front.Length; i++) front[i] = Node(i == LowerBone ? FrontBone : i == LeftSide ? LeftBone : RightBone, saved.cordBones[i].Frame, i == LowerBone ? holder : sides);
                 }
                 if (saved.pendant.Moves)
                 {
@@ -946,8 +1055,8 @@ namespace Jabulba.AvatarAccessoryFitter
         static float CordTravel(SavedSwing saved)
         {
             if (saved.cordBones.Length == 0) return Vector3.Distance(saved.cord.pivot, saved.cord.end) * Mathf.Sin(saved.cord.degrees * 2 * Mathf.Deg2Rad);
-            // A limit leans by up to its own angle. Each bone carries everything after it.
-            float Reach(SavedJoint joint) => saved.cordBones.Max(other => Vector3.Distance(joint.pivot, other.end)) * 2 * Mathf.Sin(joint.degrees * Mathf.Deg2Rad);
+            // Each bone carries everything after it.
+            float Reach(SavedJoint joint) => saved.cordBones.Max(other => Vector3.Distance(joint.pivot, other.end)) * 2 * Mathf.Sin(joint.Farthest / 2 * Mathf.Deg2Rad);
             return Reach(saved.cordBones[UpperBone]) + saved.cordBones.Skip(1).Max(Reach);
         }
 
@@ -996,12 +1105,13 @@ namespace Jabulba.AvatarAccessoryFitter
             var front = cordBones.FirstOrDefault();
             bool bends = saved.cordBones.Length > 0, oneEnd = charms.Length == 0 && !bends;
             Vector3 End(Transform node, SavedJoint joint) => node.InverseTransformPoint(root.TransformPoint(joint.end));
-            SavedLimits Limits(Transform node, SavedJoint joint) => ConeOf(node, End(node, joint), root.TransformDirection(joint.axis), joint.degrees);
+            SavedLimits Limits(Transform node, SavedJoint joint) => joint.shape == LimitShape.Cone ? ConeOf(node, End(node, joint), root.TransformDirection(joint.axis), joint.degrees)
+                : SquareOf(joint.shape, joint.degrees, joint.side, Vector3.Angle(joint.end - joint.pivot, joint.axis));
             var tip = pendant ? pendant : front ? cordBones[^1] : charms[0];
             // What each level of bones gets. A bone that stays still gets the same as the next level.
             SavedLimits[] levels;
             // The levels with bones of a cord that bends.
-            int cordStart = 0, cordEnd = 0;
+            int cordStart = 0, cordEnd = 0, pendantEnd = 0;
             if (bends)
             {
                 var all = new List<SavedLimits>();
@@ -1011,6 +1121,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 all.AddRange(Enumerable.Repeat(Limits(cordBones[LowerBone], saved.cordBones[LowerBone]), cordBones.Length > 2 ? 2 : 1));
                 cordEnd = all.Count;
                 if (pendant) all.Add(Limits(pendant, saved.pendant));
+                pendantEnd = all.Count;
+                if (saved.Falls && cordBones.Length > 2) all.Add(Limits(cordBones[LeftSide], saved.cordBones[LeftSide]));
                 levels = all.ToArray();
             }
             else
@@ -1036,7 +1148,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             void Set(string name, float value) => values.FindProperty(name).floatValue = value;
             void Choose(string name, int value) => values.FindProperty(name).intValue = value;
-            IEnumerable<float> OfCord(float cord, float others) => levels.Select((_, i) => i >= cordStart && i < cordEnd ? cord : others);
+            IEnumerable<float> OfCord(float cord, float others) => levels.Select((_, i) => i >= cordStart && i < cordEnd || bends && i >= pendantEnd ? cord : others);
             // In Play mode, Unity adds PhysBones as version 1.0, which moves differently from the 1.1 that an upload gets.
             Choose("version", 1);
             values.FindProperty("endpointPosition").vector3Value = oneEnd ? End(tip, pendant ? saved.pendant : saved.cord) : Vector3.down;
@@ -1049,8 +1161,9 @@ namespace Jabulba.AvatarAccessoryFitter
             Each("pull", "pullCurve", OfCord(settings.CordPull, settings.Pull));
             Each("spring", "springCurve", OfCord(settings.CordSpring, settings.Bounce));
             Set("gravity", settings.Gravity);
-            // Standing upright, everything hangs exactly as it was fitted.
-            Set("gravityFalloff", 1);
+            // At 1, everything hangs exactly as it was fitted while the avatar stands. A cord that falls rests in the corner of its limit,
+            // so it stays there anyway, and comes off the chest sooner with less.
+            Set("gravityFalloff", saved.Falls ? .3f : 1);
             Set("immobile", settings.Immobile);
             // The bone of the cord starts inside the neck, where a hand would push it by accident. It gets thicker towards the pendant.
             if (oneEnd)
@@ -1066,7 +1179,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 float Thick(SavedJoint joint) => joint.Moves ? joint.radius / (Vector3.Distance(joint.pivot, joint.end) * size) : 0;
                 float charm = saved.charms.Select(Thick).DefaultIfEmpty().Average();
                 // A hand can touch a bone if the radius at its end is above 0. That is where the next level reads its start, so there is one value more than levels.
-                Each("radius", "radiusCurve", bends ? Enumerable.Range(0, levels.Length + 1).Select(i => i == levels.Length ? Thick(saved.pendant) : i is 1 or 2 ? charm : 0)
+                Each("radius", "radiusCurve", bends ? Enumerable.Range(0, levels.Length + 1).Select(i => i == pendantEnd ? Thick(saved.pendant) : i is 1 or 2 ? charm : 0)
                     : new[] { 0, 0, Thick(saved.pendant), charm });
             }
             bool hangs = pendant || charms.Length > 0;

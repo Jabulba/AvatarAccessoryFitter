@@ -80,6 +80,9 @@ namespace Jabulba.AvatarAccessoryFitter
             /// <summary>A limit that leans away from the body.</summary>
             internal SwingRoom Room(float degrees, float lean) =>
                 new(Pivot, Hang, Hang * Mathf.Cos(lean * Mathf.Deg2Rad) + Outward * Mathf.Sin(lean * Mathf.Deg2Rad), degrees);
+
+            /// <summary>A square limit that has the resting pose at its lowest place.</summary>
+            internal SwingRoom Room(LimitShape shape, float degrees, float side = 0) => new(Pivot, Hang, Outward, shape, degrees, side, degrees);
         }
 
         /// <summary>
@@ -161,6 +164,8 @@ namespace Jabulba.AvatarAccessoryFitter
             const float MostBend = 22;
             /// <summary>Each step of the search makes a limit this much narrower.</summary>
             const float Narrower = .85f;
+            /// <summary>A cord that falls also swings to the side right where it lies on the body. There it may sink in this much, but never more than its thickness.</summary>
+            const float SinksMm = 2;
 
             /// <summary>A point that has to stay off the body.</summary>
             struct Spot
@@ -173,12 +178,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 // How much it follows the lower bone, and the one for its side.
                 internal float Front, Side;
 
-                internal Spot(Vector3 rest, CloseBody body, float thicknessMm, float requestedMm) : this()
+                internal Spot(Vector3 rest, CloseBody body, float thicknessMm, float requestedMm, float sinksMm) : this()
                 {
                     (Rest, Body, ThicknessMm) = (rest, body, thicknessMm);
                     float gap = body.Gap(rest) - thicknessMm;
                     // Every point has its own floor. One spot in the body must not let the rest of the cord follow it.
                     FloorMm = Mathf.Max(Mathf.Min(gap, requestedMm) - SlackMm, Mathf.Min(gap - DeeperMm, LeastGapMm));
+                    if (sinksMm > 0) FloorMm = Mathf.Min(gap, 0) - sinksMm;
                     Safe = (gap - FloorMm) * .0009f;
                 }
 
@@ -242,7 +248,7 @@ namespace Jabulba.AvatarAccessoryFitter
             /// <summary>Why it has to stay still whatever the settings are, or null.</summary>
             internal string Problem { get; }
 
-            internal BendingCord(NecklaceFitter fitter, CordFitPreview fit, BodyCache body, CordPlaces places)
+            internal BendingCord(NecklaceFitter fitter, CordFitPreview fit, BodyCache body, CordPlaces places, bool falls = false)
             {
                 (this.fit, this.body, this.places, count) = (fit, body, places, fit.Path.Count);
                 int front = fit.LandmarkSection(CordLandmark.Front), back = fit.LandmarkSection(CordLandmark.Back);
@@ -278,8 +284,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 var everything = fit.Path.Concat(hanging).Concat(parts.SelectMany(part => part)).ToArray();
                 var close = new CloseBody(body.Volume, body.Support, everything);
                 var under = body.PendantVolume == body.Volume ? close : new CloseBody(body.PendantVolume, body.PendantSupport, everything);
-                sections = fit.Path.Select((point, i) => new Spot(point, close, places.Radii[i], fitter.RequestedClearanceMm)).ToArray();
-                IEnumerable<Spot> Rigid(IEnumerable<Vector3> points) => points.Select(point => new Spot(point, under, 0, fitter.RequestedPendantClearanceMm));
+                sections = fit.Path.Select((point, i) => new Spot(point, close, places.Radii[i], fitter.RequestedClearanceMm, falls ? Mathf.Min(SinksMm, places.Radii[i] * 2) : 0)).ToArray();
+                IEnumerable<Spot> Rigid(IEnumerable<Vector3> points) => points.Select(point => new Spot(point, under, 0, fitter.RequestedPendantClearanceMm, falls ? SinksMm : 0));
                 // A bead hardly turns, so the side next to the body stays there.
                 beads = Array.ConvertAll(parts, part => Rigid(Outermost(part, 40)).OrderBy(spot => under.Gap(spot.Rest)).Take(10).ToArray());
                 // Something of the body can also reach between the outermost points.
@@ -459,14 +465,111 @@ namespace Jabulba.AvatarAccessoryFitter
                 return Bones.Zip(RoomsFor(new Limits(best.Upper, best.Lower, Mathf.Min(high, 1))), (bone, room) => (bone, room)).ToArray();
             }
 
+            /// <summary>The farthest that the lower bone swings to each side without lifting. The upper one adds more as soon as it lifts.</summary>
+            const float MostAside = 20;
+            // The same for the sides, when they also move on their own.
+            const float SideLift = 10, SideAside = 3;
+            /// <summary>With less than this, a pendant cannot hang down when the avatar bends.</summary>
+            const float UsefulPendant = 30;
+
+            /// <summary>The largest limits with which the front lifts up to the wanted angle and nothing goes into the body. The cord has the most room
+            /// away from the body and hardly any beside it, so its limits get wider the farther it lifts. Null when it cannot move.</summary>
+            /// <param name="hanging">How far the pendant can swing. It gets less when it would reach the body, or the head, from a lifted cord.</param>
+            /// <param name="sharp">It would have more room, but it would bend too sharply.</param>
+            internal (RestingBone bone, SwingRoom room)[] WidestFalling(float wanted, ref SwingRoom? hanging, out float front, out bool sharp)
+            {
+                (front, sharp) = (0, false);
+                swinging = (Spot[])pendant.Clone();
+                // The upper bone turns by twice its angle, and the front follows half of what the lower one turns. With more for the upper one the
+                // cord goes farther to the side, and with less it bends more softly.
+                float upper = .386f;
+                SwingRoom[] Rooms(float part, float aside, float sides = 0) => Bones.Select((bone, i) => i == UpperBone ? bone.Room(LimitShape.Corner, wanted * upper * part)
+                    : i == LowerBone ? bone.Room(LimitShape.Box, wanted * (1 - 2 * upper) * part, aside) : bone.Room(LimitShape.Box, SideLift / 2 * sides, SideAside * sides)).ToArray();
+                bool Free(SwingRoom[] rooms, SwingRoom? swung = null) => Clear(rooms, swung, 8) && Clear(rooms, swung, 8, .5f);
+                float aside = Most(MostAside, .25f, value => Clear(Rooms(.1f, value), null, 8)), lift = 0;
+                // Going far to the side can leave less room to lift, so see whether less of that gives more of this.
+                void Look()
+                {
+                    for (float tried = aside; ; tried = tried > 1 ? tried / 2 : 0)
+                    {
+                        float part = Most(1, .01f, value => Free(Rooms(value, tried)));
+                        if (part > lift * 1.1f) (lift, aside) = (part, tried);
+                        if (lift > .9f || tried == 0) break;
+                    }
+                }
+                Look();
+                float least = Mathf.Min(1, 2 / wanted);
+                bool Sharp() => lift < .8f && Clear(Rooms(Mathf.Max(lift * 1.15f, least), aside), null, 8, 1, false);
+                if (Sharp())
+                {
+                    var (before, usual) = (lift, upper);
+                    upper = 1 / 3f;
+                    Look();
+                    if (lift == before) upper = usual;
+                }
+                while (lift > least && !Clear(Rooms(lift, aside), null, 16)) lift *= .95f;
+                sharp = Sharp();
+                if (lift <= least) return null;
+                if (hanging is SwingRoom own) hanging = Hang(own);
+                float loose = 0;
+                if (Bones.Length > 2)
+                {
+                    var swung = hanging;
+                    // The front needs nearly all of what the cord can bend. Whoever wants the sides to move too gets a little of that for them.
+                    float before = lift;
+                    for (float part = 1; part > .75f && loose < .5f; part -= .1f)
+                    {
+                        float found = Most(1, .1f, value => Clear(Rooms(before * part, aside, value), swung, 12) && Clear(Rooms(before * part, aside, value), swung, 8, .5f));
+                        if (found > loose && (part == 1 || found > .3f)) (loose, lift) = (found, before * part);
+                    }
+                }
+                front = wanted * lift;
+                return Bones.Zip(Rooms(lift, aside, loose), (bone, room) => (bone, room)).ToArray();
+
+                SwingRoom Hang(SwingRoom alone)
+                {
+                    // Whatever it does while the cord rests, the cord cannot help.
+                    foreach (var turn in Turns(alone, fit.Forward, 16, 1).Concat(Turns(alone, fit.Forward, 8, .5f)))
+                        foreach (ref var spot in swinging.AsSpan()) spot.Allow(turn.MultiplyPoint3x4(spot.Rest));
+                    float inward = alone.Degrees - Vector3.Angle(alone.Hang, alone.Axis), enough = Mathf.Min(UsefulPendant, alone.Degrees);
+                    SwingRoom With(float degrees, float back) => new(alone.Pivot, alone.Hang, fit.Forward, alone.Shape, degrees, 0, Mathf.Max(0, degrees - back));
+                    // From far to the side, a pendant that also swings back would soon reach the body.
+                    var ways = new[] { (aside, inward), (aside, inward / 3), (aside / 2, inward / 3), (aside / 2, 0), (0, 0) };
+                    float Swings(float aside, float back, float part) => Most(alone.Degrees, 1, value => Free(Rooms(lift * part, aside), With(value, back)));
+                    for (float part = 1; part == 1 || part * lift * wanted > UsefulPendant / 2; part *= .85f)
+                        foreach (var (less, back) in ways)
+                        {
+                            if (!Free(Rooms(lift * part, less), With(enough, back))) continue;
+                            float degrees = Swings(less, back, part);
+                            (aside, lift) = (less, lift * part);
+                            return With(Mathf.Max(degrees, enough), back);
+                        }
+                    // It never gets enough, so at least do not take the lift away for it.
+                    var best = ways.Select(way => (way, degrees: Swings(way.Item1, way.Item2, 1))).OrderByDescending(found => found.degrees).First();
+                    aside = best.way.Item1;
+                    return With(Mathf.Max(best.degrees, Mathf.Min(alone.Degrees, LeastPendantDegrees)), best.way.Item2);
+                }
+
+                static float Most(float top, float step, Func<float, bool> clear)
+                {
+                    if (clear(top)) return top;
+                    float low = 0, high = top;
+                    while (high - low > step)
+                        if (clear((low + high) / 2)) low = (low + high) / 2;
+                        else high = (low + high) / 2;
+                    return low;
+                }
+            }
+
             /// <summary>The search only looks in a few directions. This looks in more, and also halfway inside the limits.</summary>
             bool SurelyClear(Limits limits, SwingRoom? hanging) => Clear(limits, hanging, 12) && Clear(limits, hanging, 6, .5f);
 
+            bool Clear(Limits limits, SwingRoom? hanging, int directions = 8, float part = 1, bool bends = true) => Clear(RoomsFor(limits), hanging, directions, part, bends);
+
             /// <summary>However the bones turn along the edges of their limits, everything stays off the body and the cord does not bend too sharply.</summary>
             /// <param name="part">How far to go towards the edges.</param>
-            bool Clear(Limits limits, SwingRoom? hanging, int directions = 8, float part = 1, bool bends = true)
+            bool Clear(SwingRoom[] rooms, SwingRoom? hanging, int directions, float part = 1, bool bends = true)
             {
-                var rooms = RoomsFor(limits);
                 var still = new[] { Matrix4x4.identity };
                 Matrix4x4[] TurnsOf(int bone) => Turns(rooms[bone], Bones[bone].Outward, directions, part);
                 Matrix4x4[] upper = TurnsOf(UpperBone), lower = TurnsOf(LowerBone), swung = hanging is SwingRoom room ? Turns(room, fit.Forward, directions, part) : still;
@@ -566,10 +669,14 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var rest = Matrix4x4.identity;
                 if (room.Degrees <= 0) return new[] { rest };
+                if (room.Shape != LimitShape.Cone)
+                    return Enumerable.Range(0, directions).Select(i => Around(Quaternion.FromToRotation(room.Hang, room.Edge((float)i / directions, part)))).Prepend(rest).ToArray();
                 var aside = Vector3.Cross(room.Axis, Vector3.ProjectOnPlane(outward, room.Axis)).normalized;
                 var edge = Quaternion.AngleAxis(room.Degrees * part, aside) * room.Axis;
                 return Enumerable.Range(0, directions).Select(i => Quaternion.FromToRotation(room.Hang, Quaternion.AngleAxis(360f * i / directions, room.Axis) * edge))
-                    .Select(turn => Matrix4x4.Translate(room.Pivot) * Matrix4x4.Rotate(turn) * Matrix4x4.Translate(-room.Pivot)).Prepend(rest).ToArray();
+                    .Select(Around).Prepend(rest).ToArray();
+
+                Matrix4x4 Around(Quaternion turn) => Matrix4x4.Translate(room.Pivot) * Matrix4x4.Rotate(turn) * Matrix4x4.Translate(-room.Pivot);
             }
         }
     }

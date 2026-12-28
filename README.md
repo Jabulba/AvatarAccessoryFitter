@@ -92,11 +92,11 @@ The necklace follows the same blend shapes as the body, so it stays in step howe
 
 ### Let the necklace swing
 
-The tool can add a PhysBone that is worked out for your avatar. The pendant and every hanging charm turn around the place where the cord passes through, and the front of the cord bends softly along with them. All of them stop before they go into the body. The necklace needs no bones for this, and everything can be in one mesh.
+The tool can add a PhysBone that is worked out for your avatar. The pendant and every hanging charm turn around the place where the cord passes through, and the front of the cord bends softly along with them. When you bend down, lie on your side or hang upside down, the necklace falls away from your chest. Everything stops before it goes into the body. The necklace needs no bones for this, and everything can be in one mesh.
 
 First pick how the sides of the cord move. **With the front** uses fewer bones. With **Also on their own**, the left and right side also move by themselves, which adds three bones.
 
-Move the slider between **Heavy** and **Light**. The Scene view shows how far the necklace can swing. Press **Show** to see it again. **More** has separate sliders for **Pendant**, **Charms**, **Cord**, **Bounce** and **Gravity**, and lets you choose whether hands can push or grab the pendant and charms. **Swing ends at** is where the cord becomes still on its way to the back. 100 % is the shoulder. Then press **Add the Swing**, or **Skip this** if the necklace should stay still.
+Move the slider between **Heavy** and **Light**. A heavy necklace moves little while you walk, and a light one swings easily. The Scene view shows how far the necklace can swing, which is the same for both. Press **Show** to see it again. **More** has separate sliders for **Pendant**, **Charms**, **Cord**, **Bounce** and **Gravity**, and lets you choose whether hands can push or grab the pendant and charms. **Cord** is how high the front can lift. It starts at 45°, and with more the pendant can come up to your face. **Swing ends at** is where the cord becomes still on its way to the back. 100 % is the shoulder. Then press **Add the Swing**, or **Skip this** if the necklace should stay still.
 
 When you change the fit later, the swing is worked out again with the same settings. Click the **Swing** step to change or remove it.
 
