@@ -143,12 +143,42 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (skin.localBounds != current.LocalBounds) conflicts.Add("Cord bounds");
                 }
             }
-            if (SwingWasEdited) conflicts.Add("the PhysBone of the swing");
-            HistoryConflicts = conflicts;
-            if (conflicts.Count > 0 && !overwriteEdits)
-                return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
+            if (!CheckConflicts(conflicts, overwriteEdits)) return false;
             ApplySetup(root.transform, renderer, owner, setup, version, action, parts.Select(item => item.part).ToArray(), targets);
             return true;
+        }
+
+        bool CheckConflicts(List<string> conflicts, bool overwriteEdits, System.Func<string, bool> confirm = null)
+        {
+            if (SwingWasEdited) conflicts.Add("the PhysBone of the swing");
+            HistoryConflicts = conflicts;
+            HistoryProblem = null;
+            if (conflicts.Count == 0 || overwriteEdits) return true;
+            string problem = "This would replace later edits to " + string.Join(", ", conflicts) + ".";
+            return confirm?.Invoke(problem) == true || Reject(problem);
+        }
+
+        // A new permanent fit can keep some hand edits. Only ask about placements
+        // that differ from the worn version and would change in the next fit.
+        bool CheckLaterEdits(CordFitPreview fit, System.Func<string, bool> confirm)
+        {
+            var conflicts = new List<string>();
+            if (BakedVersion?.Setup is CordSetup current)
+            {
+                using var pose = new CandidatePose();
+                PlaceParts(fit, pose.Copy);
+                void Check(string label, Transform node, Vector3 position, Quaternion rotation)
+                {
+                    if (!node || node.localPosition == position && node.localRotation == rotation) return;
+                    var next = pose.Copy(node);
+                    if (node.localPosition != position && node.localPosition != next.localPosition) conflicts.Add(label + " position");
+                    if (node.localRotation != rotation && node.localRotation != next.localRotation) conflicts.Add(label + " rotation");
+                }
+                Check("Necklace", necklace.transform, current.RootPosition, current.RootRotation);
+                foreach (var (label, part) in current.ActiveParts())
+                    Check(label, part.Transform, part.LocalPosition, part.LocalRotation);
+            }
+            return CheckConflicts(conflicts, false, confirm);
         }
 
         bool Reject(string reason)
@@ -355,6 +385,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitterWindow
     {
+        static bool ReplaceLaterEdits(string problem) => !Application.isBatchMode &&
+            Progress.Ask("Replace later edits?", problem, "Proceed", "Cancel");
+
         public bool SwitchToFit(FitVersion version, bool overwriteEdits = false) =>
             expectBaked = FinishHistoryAction(fitter.SwitchToFit(version, overwriteEdits));
 

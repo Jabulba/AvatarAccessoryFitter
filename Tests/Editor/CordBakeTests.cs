@@ -249,13 +249,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             foreach (float drop in new[] { 8f, 14f })
             {
+                bool revision = drop == 14;
+                if (revision)
+                {
+                    clasp.transform.position += Vector3.right * .0015f;
+                    Object.DestroyImmediate(window);
+                    window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                    window.Select(first);
+                    window.ChangeFit();
+                }
                 var before = clasp.transform.localToWorldMatrix;
                 Fitter.SetFrontDrop(drop);
                 var fit = Fitter.PreviewEditedFit();
                 var expected = original - Vector3.up * (drop * .001f);
                 Assert.That(Vector3.Distance(fit.Clasp.RendererToWorld.MultiplyPoint3x4(Vector3.zero), expected),
                     Is.LessThan(.00005f));
-                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                if (revision)
+                {
+                    Assert.That(window.ShowsWornFit, Is.False);
+                    Assert.That(window.Bake(_ => false), Is.Null);
+                    Assert.That(Fitter.HistoryProblem, Does.Contain("Clasp position"));
+                    Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
+                    Assert.That(Fitter.FitVersions, Has.Count.EqualTo(1));
+                    Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(Fitter.FitVersions[0].Mesh));
+                }
+                int asked = 0;
+                var version = window.Bake(_ => { asked++; return true; });
+                Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
+                generatedIds.Add(version.MeshGuid);
+                Assert.That(asked, Is.EqualTo(revision ? 1 : 0));
+                Assert.That(Fitter.HistoryProblem, Is.Null);
                 Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
                 Assert.That(Fitter.OriginalSetup.Clasp.LocalPosition, Is.EqualTo(original));
                 Undo.PerformUndo();
