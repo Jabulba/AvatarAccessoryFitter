@@ -59,10 +59,18 @@ namespace Jabulba.AvatarAccessoryFitter
             Sync();
         }
 
+        // Reopen the saved choices without replaying the permanent fit in the scene.
+        void ReadPermanentFit()
+        {
+            if (!AlreadyFitted) return;
+            fitter.ReadBakedChoices();
+            expectBaked = true;
+        }
+
         /// <summary>Go back to adjusting a necklace that is already fitted.</summary>
         public void ChangeFit()
         {
-            if (AlreadyFitted) fitter.ReadBakedChoices();
+            ReadPermanentFit();
             if (!AlreadyFitted) Open(FitStep.Adjust);
         }
 

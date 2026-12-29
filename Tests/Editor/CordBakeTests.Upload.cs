@@ -67,7 +67,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(window);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.Select(necklace);
-            window.ChangeFit();
+            if (swings && model == "GoodRig")
+            {
+                window.OpenSwing();
+                Assert.That(window.Step, Is.EqualTo(FitStep.Swing));
+            }
+            else window.ChangeFit();
+            Assert.That(window.ShowsWornFit, Is.True);
             Assert.That(PhysBones(necklace), Is.EqualTo(drivers));
             Assert.That(window.Apply(), Is.False);
             Assert.That(Fitter.LastBakeError, Does.Contain("permanent"));

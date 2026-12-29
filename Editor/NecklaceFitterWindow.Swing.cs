@@ -54,7 +54,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public void OpenSwing()
         {
             // A necklace from an earlier session only remembers its fit. The limits need the avatar.
-            if (AlreadyFitted) fitter.ReadBakedChoices();
+            ReadPermanentFit();
             if (AlreadyFitted) return;
             swingDraft = fitter.Swing;
             Open(FitStep.Swing);
