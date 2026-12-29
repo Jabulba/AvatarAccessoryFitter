@@ -175,8 +175,10 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (node.localRotation != rotation && node.localRotation != next.localRotation) conflicts.Add(label + " rotation");
                 }
                 Check("Necklace", necklace.transform, current.RootPosition, current.RootRotation);
-                foreach (var (label, part) in current.ActiveParts())
+                foreach (var (label, part) in current.ActiveParts(includeCandidates: true))
                     Check(label, part.Transform, part.LocalPosition, part.LocalRotation);
+                if (cord is SkinnedMeshRenderer skin && skin.localBounds != current.LocalBounds)
+                    conflicts.Add("Cord bounds");
             }
             return CheckConflicts(conflicts, false, confirm);
         }
