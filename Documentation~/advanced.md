@@ -120,9 +120,9 @@ The symbols mean:
 
 The meshes are saved in `Assets/AvatarAccessoryFitter`. Keep that folder in your project. **Restore Original** still brings the necklace back, together with the PhysBones it came with. If you change the added PhysBone, setting up the swing or applying a fit writes it again, and the tool asks before it replaces your changes.
 
-Applying another fit brings the original back into the scene, and the fit is made during the upload again.
+You can open a permanent fit and preview changes without replacing its meshes or PhysBone. Choose **Restore Original and Fit on Upload** to bring the original necklace back into the scene and save your new choices on **Fitted Necklace**. The permanent version stays in **Saved fits**.
 
-Without the VRChat Avatars SDK nothing is uploaded, so there **Apply** always changes the necklace itself.
+If the VRChat Avatars SDK is missing, install it to save a fit for upload. To fit permanently without the SDK, open **Advanced options → Change the necklace for good** and press **Change the Necklace for Good**.
 
 ## Saved fits
 

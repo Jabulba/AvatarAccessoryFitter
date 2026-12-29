@@ -9,7 +9,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public override void OnInspectorGUI()
         {
             var necklace = ((FittedNecklace)target).gameObject;
-            EditorGUILayout.HelpBox("This necklace gets its fitted shape when you upload the avatar or press Play. Here it only stands in its place.", MessageType.Info);
+            EditorGUILayout.HelpBox("Open the fitter to preview this necklace. Its placement and shape are applied to the copy of your avatar used for upload or Play mode.", MessageType.Info);
             using (new EditorGUI.DisabledScope(Application.isPlaying || EditorUtility.IsPersistent(necklace)))
                 if (GUILayout.Button("Open the Necklace Fitter")) NecklaceFitterWindow.Open(necklace);
             NecklaceFitterWindow.DrawReport();

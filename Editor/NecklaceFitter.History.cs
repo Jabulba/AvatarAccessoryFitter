@@ -20,6 +20,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!PlanHolder) return ChangeFit(null, SetupAction.Restore, overwriteEdits);
             HistoryProblem = null;
             HistoryConflicts = System.Array.Empty<string>();
+            if (!overwriteEdits && Planned is { keepsPlacement: false } old &&
+                (old.parent != necklace.transform.parent || old.position != necklace.transform.localPosition || old.rotation != necklace.transform.localRotation))
+            {
+                HistoryConflicts = new[] { "necklace placement" };
+                return Reject("An earlier version moved the necklace. Its saved placement may no longer match its parent or your edits. Removing the fit discards that record and keeps the current position and rotation.");
+            }
             return WithoutPlan("Restore original necklace", () =>
             {
                 Undo.RegisterCompleteObjectUndo(this, "Restore original necklace");
@@ -277,6 +283,9 @@ namespace Jabulba.AvatarAccessoryFitter
             PrefabUtility.SetPropertyModifications(root, changes.ToArray());
         }
 
+        // Opening a permanent fit for adjustment must leave its meshes and PhysBone in place.
+        internal void ReadBakedChoices() => LoadChoices(BakedVersion, null);
+
         void LoadChoices(FitVersion version, Mesh refitSource)
         {
             requestedClearanceMm = version.requestedClearanceMm;
@@ -362,7 +371,8 @@ namespace Jabulba.AvatarAccessoryFitter
             bool Apply(bool overwrite) => version == null ? RestoreOriginal(overwrite) :
                 refit ? Refit(version, overwrite) : SwitchToFit(version, overwrite);
             if (Apply(false) || fitter.HistoryConflicts.Count == 0) return;
-            if (Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
+            bool removing = version == null && fitter.FitsOnUpload;
+            if (Progress.Ask(removing ? "Keep the current placement?" : "Replace later edits?", fitter.HistoryProblem, removing ? "Remove Fit" : "Proceed", "Cancel"))
                 Apply(true);
         }
 

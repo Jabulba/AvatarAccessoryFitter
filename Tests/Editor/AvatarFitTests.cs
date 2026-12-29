@@ -419,12 +419,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void ChoosingACordUnderSpineNeverMovesTheBone()
+        public void ChoosingACordUnderSpineNeverMovesTheBone([Values] bool extraBone)
         {
             if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
             Build(.06f);
             PlaceLoop(Neck, Quaternion.identity);
             var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            if (extraBone)
+            {
+                // The body also follows a joint outside the humanoid bone map.
+                var joint = new GameObject("Upper Spine").transform;
+                joint.SetParent(spine, false);
+                var body = avatar.transform.Find("Body").gameObject;
+                var mesh = body.GetComponent<MeshFilter>().sharedMesh;
+                Object.DestroyImmediate(body.GetComponent<MeshRenderer>());
+                Object.DestroyImmediate(body.GetComponent<MeshFilter>());
+                mesh.bindposes = new[] { joint.worldToLocalMatrix };
+                mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+                var skin = body.AddComponent<SkinnedMeshRenderer>();
+                (skin.sharedMesh, skin.bones, skin.rootBone) = (mesh, new[] { joint }, spine);
+                spine = joint;
+            }
             var before = spine.localToWorldMatrix;
             loop.transform.SetParent(spine);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
@@ -434,7 +449,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally { Selection.activeGameObject = null; }
             Assert.That(window.Workflow.Necklace, Is.SameAs(loop));
             avatar.SetActive(true);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.ChooseNecklace(loop);
+            Assert.That(window.Workflow.Necklace, Is.SameAs(loop));
             window.ChooseAvatar(avatar);
             window.StartFitting();
             Assert.That(window.Apply(), Is.True, window.Workflow.LastBakeError);
@@ -855,17 +873,54 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
             SetUpWindow();
             var workflow = window.Workflow;
-            Assert.That(window.Apply(), Is.True, workflow.LastBakeError);
-            window.ChangeFit();
-            var applied = workflow.PreviewEditedFit().Front;
             var pose = loop.transform.localToWorldMatrix;
+            var mesh = loop.GetComponent<MeshFilter>().sharedMesh;
+            var applied = workflow.PreviewEditedFit().Front;
+            Assert.That(window.Apply(), Is.True, workflow.LastBakeError);
+            AssertSame(pose);
+            Assert.That(window.ShowsWornFit, Is.True);
+            window.ChangeFit();
             workflow.SetFrontDrop(20);
             var draft = workflow.PreviewEditedFit().Front;
             Assert.That(Vector3.Distance(applied, draft), Is.GreaterThan(.005f));
             Assert.That(Vector3.Distance(window.ShowOriginal(true).Front, applied), Is.LessThan(.0001f));
             Assert.That(loop.GetComponent<Renderer>().forceRenderingOff, Is.True);
             Assert.That(Vector3.Distance(window.ShowOriginal(false).Front, draft), Is.LessThan(.0001f));
+            Assert.That(window.Apply(), Is.True, workflow.LastBakeError);
             AssertSame(pose);
+            Undo.DestroyObjectImmediate(loop.GetComponent<FittedNecklace>());
+            Assert.That(loop.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(mesh));
+            AssertSame(pose);
+        }
+
+        [Test]
+        public void RemovingAnUploadFitKeepsLaterHandEdits([Values] bool reopen)
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            SetUpWindow();
+            loop.transform.SetParent(avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine));
+            Assert.That(window.Apply(), Is.True, window.Workflow.LastBakeError);
+            window.SkipSwing();
+            loop.transform.localPosition += new Vector3(.004f, 0, .008f);
+            loop.transform.localRotation *= Quaternion.Euler(0, 8, 0);
+            var edited = loop.transform.localToWorldMatrix;
+            if (reopen)
+            {
+                Object.DestroyImmediate(window);
+                window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                window.Select(loop);
+            }
+            else window.LookForChanges();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+            Assert.That(window.RestoreOriginal(), Is.True, window.Workflow.HistoryProblem);
+            Assert.That(loop.GetComponent<FittedNecklace>(), Is.Null);
+            AssertSame(edited);
+            Undo.PerformUndo();
+            Assert.That(loop.GetComponent<FittedNecklace>(), Is.Not.Null);
+            AssertSame(edited);
+            Undo.PerformRedo();
+            Assert.That(loop.GetComponent<FittedNecklace>(), Is.Null);
+            AssertSame(edited);
         }
 
         [Test]
@@ -885,6 +940,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.ChooseAvatar(avatar);
             window.StartFitting();
             var workflow = window.Workflow;
+            var pose = loop.transform.localToWorldMatrix;
             Assert.That(window.Apply(), Is.True, workflow.LastBakeError);
             window.SkipSwing();
             Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
@@ -892,6 +948,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
             Assert.That(workflow.MoveUnderBone(HumanBodyBones.Spine), Is.True);
             Assert.That(necklace.transform.parent, Is.SameAs(spine));
+            AssertSame(pose);
             if (!NecklaceFitter.HasVRCFury) return;
             Undo.PerformUndo();
             Assert.That(necklace.transform.IsChildOf(previous.transform), Is.True);
@@ -907,6 +964,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(workflow.LinkWithVRCFury(HumanBodyBones.Spine), Is.True);
             Assert.That(necklace.transform.parent, Is.SameAs(avatar.transform));
             Assert.That(workflow.AttachedBone, Is.SameAs(spine));
+            Assert.That(window.RestoreOriginal(), Is.True, workflow.HistoryProblem);
+            AssertSame(pose);
         }
 
         [Test]

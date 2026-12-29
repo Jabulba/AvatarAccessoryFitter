@@ -91,6 +91,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             fur = null;
             if (waiting.plan is not PlannedFit plan) return ("Its saved fit cannot be read.", null);
+            if (IsAvatarBone(waiting.transform, avatar)) return (BoneProblem, null);
             using var building = NecklaceHistory.BuildScope.Begin();
             var fitter = CreateInstance<NecklaceFitter>();
             fitter.hideFlags = HideFlags.HideAndDontSave;

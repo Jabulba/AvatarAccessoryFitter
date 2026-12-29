@@ -25,7 +25,7 @@ The cord changes length to suit thin and thick necks. Its thickness, the pendant
 Drag the necklace and the avatar into the scene, select both and open **Tools → Avatar Accessory Fitter → Necklace**. The window leads you through four steps. Finished steps fold away, and you can click any of them to go back.
 
 1. **Choose** the necklace and who wears it. If your avatar is not in the list, drag it from the Hierarchy into **Avatar**. The Scene view shows the necklace on your avatar. Then press **Fit It**. It doesn’t matter where the necklace was standing.
-2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Apply the Fit** when you like it. The necklace in your scene then moves to its place on your avatar and keeps its old shape there. It [gets the new shape](#see-the-finished-necklace) when you upload or press Play.
+2. **Adjust** the fit if you want to. Drag the round dots in the Scene view, move the sliders or type a value. Undo works for every change. Press **Apply the Fit** to save your choices in a **Fitted Necklace** component on the necklace. The avatar and necklace keep their positions, rotations and meshes in the scene.
 3. **Swing** is optional. It lets the pendant, the charms and the front of the cord move with a PhysBone. The step appears when the VRChat Avatars SDK is in your project.
 4. **Attach** the necklace to your avatar, so that it is uploaded with it and moves with the body.
 
@@ -33,7 +33,7 @@ The window says **Your necklace is ready** when nothing is left to do. Save the 
 
 ### See the finished necklace
 
-The tool works like VRCFury and Modular Avatar: it leaves the necklace in your scene alone and makes the fit, the movement with the body and the swing on the copy of your avatar that is uploaded. You see the finished necklace
+The fitter places and shapes the necklace on the copy of your avatar used for upload or Play mode. It also adds movement with the body and swing there. When you close the fitter, the necklace in your scene is still where you put it. You see the finished necklace
 
 - in the Scene view while the Necklace Fitter window is open,
 - in Play mode, if [VRCFury](https://vrcfury.com) or Modular Avatar is in your project,
@@ -115,15 +115,15 @@ A necklace beside the avatar is not uploaded with it, and one that only sits ins
 - **Chest** suits necklaces that hang down.
 - **Neck** suits collars and chokers. It is suggested when the necklace sits that high.
 
-If [VRCFury](https://vrcfury.com) is in your project, the necklace gets an Armature Link and joins the bone when you upload. Otherwise it moves into the bone right away. **Other ways** lets you pick another bone or move the necklace into the bone even with VRCFury. If you prefer to do it yourself, press **I’ll Attach It Myself** there and the window stops reminding you.
+**Attach** can change the parent in the Hierarchy. The necklace keeps its position and rotation in world space. With [VRCFury](https://vrcfury.com), it adds an Armature Link and puts the necklace under the avatar if needed. The necklace joins the bone on upload. Without VRCFury, Attach makes the necklace a child of the bone right away. **Other ways** lets you pick another bone or attach directly even with VRCFury. If you prefer to do it yourself, press **I’ll Attach It Myself** there and the window stops reminding you.
 
 ## Change a fit later
 
-Open the window again. It comes back with your last necklace. After restarting Unity, select the necklace first. **Change the Fit** continues from your saved settings. **Restore Original** brings back the necklace as it was before the first fit.
+Open the window again. It comes back with your last necklace. After restarting Unity, select the necklace first. **Change the Fit** continues from your saved settings. A copy of the necklace or avatar keeps those settings.
 
-The fit is saved on the necklace in your scene, in a component named **Fitted Necklace**. A copy of the necklace or the avatar keeps it.
+For a fit saved for upload, **Restore Original** removes **Fitted Necklace**. Your attachment and any changes you made by hand stay in place. If an earlier beta moved the necklace, the fitter asks before discarding its old placement record. It keeps the current position and rotation.
 
-Necklaces that were fitted with an earlier beta stay as they are and upload as before. Choose **Change the Fit**, change something and apply it to let the scene keep the original from then on.
+For a [permanent fit](Documentation~/advanced.md#change-the-necklace-for-good), choose **Change the Fit** and then **Restore Original and Fit on Upload** to bring back the original necklace in the scene and save your fit for upload.
 
 ## PC and mobile versions
 

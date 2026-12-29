@@ -31,10 +31,10 @@ namespace Jabulba.AvatarAccessoryFitter
         internal FitVersion BakedVersion => cord && SharedMesh(cord) is Mesh worn && worn
             ? FitVersions.FirstOrDefault(version => version.Mesh == worn) : null;
 
-        /// <summary>The necklace in the scene already has this shape and place.</summary>
+        /// <summary>Does the preview match the saved upload choices or the permanent fit in the scene?</summary>
         internal bool Wears(CordFitPreview fit)
         {
-            if (BakedVersion == null && Planned != null) return Plans(fit);
+            if (BakedVersion == null && Planned != null) return Plans();
             // Fitting again after a bake can settle slightly differently. Allow a hundredth of the size of the loop.
             float limit = Vector3.Distance(fit.Front, fit.Path[fit.LandmarkSection(CordLandmark.Back)]) * .01f;
             var worn = PosedVertices(cord);
@@ -140,6 +140,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         string ValidateBake(CordFitPreview preview, bool onUpload)
         {
+            if (!Building && OnAvatarBone) return BoneProblem;
             if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before applying the fit.";
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before applying the fit.";
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)
@@ -522,16 +523,21 @@ namespace Jabulba.AvatarAccessoryFitter
             return Finish(result);
         }
 
-        /// <summary>Apply the fit the way this project can: on every upload, or right away without the VRChat SDK.
+        /// <summary>Save the fit for upload without changing the necklace in the scene.
         /// <paramref name="confirm"/> decides about a fit with problems.</summary>
-        public bool Apply(Func<BakeReview, bool> confirm = null)
+        public bool Apply(Func<BakeReview, bool> confirm = null) => Apply(confirm, restorePermanent: false);
+
+        /// <summary>Restore a permanently fitted necklace in the scene and save the new fit for upload.</summary>
+        public bool RestoreAndFitOnUpload(Func<BakeReview, bool> confirm = null) => Apply(confirm, restorePermanent: true);
+
+        bool Apply(Func<BakeReview, bool> confirm, bool restorePermanent)
         {
-            if (!NecklaceFitter.CanFitOnUpload) return (confirm == null ? Bake() : BakeAnyway(confirm)) != null;
             if (AwaitingDecision) return false;
             StopFollow();
-            bool done = fitter.FitOnUpload(confirm);
-            if (!done && fitter.HistoryConflicts.Count > 0 && Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
-                done = fitter.FitOnUpload(confirm, true);
+            bool done = fitter.FitOnUpload(confirm, restorePermanent: restorePermanent);
+            if (!done && fitter.HistoryConflicts.Count > 0 && !Application.isBatchMode &&
+                Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
+                done = fitter.FitOnUpload(confirm, overwriteEdits: true, restorePermanent: restorePermanent);
             Finish(done);
             return done;
         }

@@ -14,7 +14,7 @@ namespace Jabulba.AvatarAccessoryFitter
             layout.EndTurn.HasValue ? (layout.Source, Front, layout.Facing) : null;
     }
 
-    // Applying a fit moves the necklace itself. Its parts only make up for what is left.
+    // Place the whole necklace on a preview or build copy, or when fitting permanently.
     public sealed partial class NecklaceFitter
     {
         /// <summary>The original cord once the necklace has moved to the avatar. Fitted vertices are measured from here.</summary>
@@ -110,8 +110,9 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var root = necklace.transform;
             bool fitted = Histories.TryGetValue(cord, out var saved) && saved && saved.versions.Count > 0;
-            if (CurrentFit != null) yield return (root.position, root.rotation);
-            if (!fitted) yield break;
+            // A new plan leaves the scene necklace wherever the creator put it.
+            if (BakedVersion != null || Planned is { keepsPlacement: false }) yield return (root.position, root.rotation);
+            if (FitsOnUpload || !fitted) yield break;
             string parent = NecklaceHistory.ParentId(root);
             foreach (var setup in saved.versions.Select(version => version.Setup).Reverse())
                 if (setup.RootParentId != null && NecklaceHistory.Same(setup.RootParentId, parent))

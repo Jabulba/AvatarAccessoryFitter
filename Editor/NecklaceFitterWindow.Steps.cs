@@ -62,7 +62,7 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>Go back to adjusting a necklace that is already fitted.</summary>
         public void ChangeFit()
         {
-            if (AlreadyFitted) ChooseSetup(fitter.BakedVersion);
+            if (AlreadyFitted) fitter.ReadBakedChoices();
             if (!AlreadyFitted) Open(FitStep.Adjust);
         }
 
@@ -230,31 +230,39 @@ namespace Jabulba.AvatarAccessoryFitter
         // The end of the Adjust step.
         void DrawApply()
         {
-            // Nothing changed since it was applied.
+            bool permanent = fitter.BakedVersion != null;
             if (ShowsBakedResult)
             {
-                if (!GoButton("Done", !Dragging)) return;
-                showOriginal = false;
-                Open(FitStep.Done);
+                if (GoButton("Done", !Dragging))
+                {
+                    showOriginal = false;
+                    Open(FitStep.Done);
+                }
+                if (!permanent || !NecklaceFitter.CanFitOnUpload) return;
+            }
+            if (!NecklaceFitter.CanFitOnUpload)
+            {
+                Notice("Install the VRChat Avatars SDK to fit on upload. To change the necklace in this scene, choose Advanced options → Change the necklace for good.", Mood.Warning);
                 return;
             }
-            bool save = needsSceneSave, stopped = status?.HardStop != null && !save;
-            if (fitter.CurrentFit != null) Whisper("Your necklace doesn’t have this fit yet. Apply it to update the necklace.");
-            if (!stopped && status?.FailedChecks.Count > 0)
-                using (new EditorGUI.DisabledScope(Dragging))
-                {
-                    if (GUILayout.Button("Apply Anyway", GUILayout.Height(24)))
-                        Later(() => Apply(current =>
-                            Progress.Ask("Apply with these problems?", current.Problem, "Apply Anyway", "Go Back")), "Applying the fit…");
-                }
-            else if (GoButton(save ? "Save the Scene and Apply" : "Apply the Fit", !stopped && !Dragging))
-                Later(() =>
-                {
-                    if (!save || EditorSceneManager.SaveScene(fitter.Necklace.scene)) Apply();
-                }, "Applying the fit…");
+            bool canApply = status?.HardStop == null && !Dragging;
+            if (permanent)
+            {
+                Whisper("This necklace has a permanent fit. Switching to upload restores its original meshes, placement and PhysBones in the scene. The permanent fit stays in Saved fits.");
+                if (GoButton("Restore Original and Fit on Upload", canApply))
+                    Later(() => RestoreAndFitOnUpload(ConfirmProblems), "Restoring the necklace…");
+            }
+            else
+            {
+                if (fitter.FitsOnUpload) Whisper("Apply the fit to save your changes for upload.");
+                if (GoButton(status?.FailedChecks.Count > 0 ? "Apply Anyway" : "Apply the Fit", canApply))
+                    Later(() => Apply(ConfirmProblems), "Applying the fit…");
+                Whisper("This saves your choices on the necklace. It moves and takes this shape on the copy used for upload or Play mode.");
+            }
             if (!string.IsNullOrEmpty(fitter.LastBakeError) && fitter.LastBakeError != status?.Problem) Notice(fitter.LastBakeError, Mood.Problem);
-            Whisper(NecklaceFitter.CanFitOnUpload ? "The necklace takes this shape when you upload or press Play. In your scene it only moves to its place."
-                : "The necklace takes this shape and is saved in your project.");
+
+            static bool ConfirmProblems(BakeReview current) =>
+                Progress.Ask("Apply with these problems?", current.Problem, "Apply Anyway", "Go Back");
         }
 
         static string Names(IEnumerable<string> names)
@@ -302,7 +310,7 @@ namespace Jabulba.AvatarAccessoryFitter
             showAdvanced = open;
             if (!showAdvanced) return;
             using var inset = Inset();
-            if (NecklaceFitter.CanFitOnUpload && displayedFit != null && !(fitter.BakedVersion != null && ShowsBakedResult) && Section(ref showForGood, "Change the necklace for good")) Framed(DrawForGood);
+            if (displayedFit != null && !(fitter.BakedVersion != null && ShowsBakedResult) && Section(ref showForGood, "Change the necklace for good")) Framed(DrawForGood);
             if (fitter.FitVersions.Count > 0 && Section(ref showSaved, $"Saved fits ({fitter.FitVersions.Count})")) Framed(DrawHistoryControls);
             if (fitter.Necklace && !NeedsHelp)
             {
@@ -333,7 +341,8 @@ namespace Jabulba.AvatarAccessoryFitter
         void DrawForGood()
         {
             Whisper("Puts the fit on the necklace in your scene and saves its meshes in your project. Use this to change the PhysBone by hand, or to share the avatar with someone who doesn’t have this tool. Your scene is saved first if it needs to be.");
-            if (GUILayout.Button("Change the Necklace"))
+            using var disabled = new EditorGUI.DisabledScope(Dragging || AwaitingDecision);
+            if (GUILayout.Button("Change the Necklace for Good"))
                 Later(() =>
                 {
                     if (fitter.NeedsSceneSave && !EditorSceneManager.SaveScene(fitter.Necklace.scene)) return;

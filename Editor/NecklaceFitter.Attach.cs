@@ -55,6 +55,11 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             problem = null;
             if (AttachmentAvatar is not GameObject root || !root) return null;
+            if (OnAvatarBone)
+            {
+                problem = BoneProblem;
+                return null;
+            }
             // A link on the necklace goes with it when it moves to another avatar.
             (string how, Transform bone)? current = null;
             foreach (var component in necklace.GetComponentsInChildren<Component>(true))

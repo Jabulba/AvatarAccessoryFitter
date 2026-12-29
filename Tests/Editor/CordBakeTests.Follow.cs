@@ -161,6 +161,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [TestCase(40, true)]
         public void TheCordKeepsItsGapWithEveryValueOfTheBody(float fitted, bool onUpload = false)
         {
+            if (onUpload && !NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
             Breather(fitted);
             var necklace = first;
             if (onUpload)
