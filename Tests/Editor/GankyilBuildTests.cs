@@ -17,7 +17,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void ChangingThePhysBoneRootCannotMoveAnIgnoredSibling()
         {
-            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Jabulba Gankyil Split Pro/Jabulba Necklace.prefab");
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Jabulba Gankyil v4 Pro/Jabulba Necklace.prefab");
             if (!asset) Assert.Ignore("Install the shipped split PC prefab and the VRChat SDK.");
             var selected = (GameObject)PrefabUtility.InstantiatePrefab(asset);
             var swing = selected.transform.Find("Pendant/Swing");
@@ -48,7 +48,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             {
                 var package = model == "PC" ? "Pro" : "Mobile";
                 var asset = AssetDatabase.LoadAssetAtPath<GameObject>(
-                    $"Assets/Jabulba Gankyil Split {package}/Jabulba Necklace.prefab");
+                    $"Assets/Jabulba Gankyil v4 {package}/Jabulba Necklace.prefab");
                 if (!asset) Assert.Ignore("Install both shipped split prefabs and the VRChat SDK.");
                 var selected = (GameObject)PrefabUtility.InstantiatePrefab(asset);
                 var avatar = MountOnAvatar(selected, model);

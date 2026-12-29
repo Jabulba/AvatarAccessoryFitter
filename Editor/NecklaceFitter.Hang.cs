@@ -180,7 +180,10 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int pass = 0; pass < (rough ? 1 : 14); pass++)
             {
                 var missing = new float[fitted.Length];
-                var vertices = sections.Bend(fitted, out _, EndsAtPendant ? turn : null, facing);
+                // A clasp that joins both ends of the cord moves them, so measure the cord with its clasp in place.
+                var joined = (Vector3[])fitted.Clone();
+                var move = barrel == null ? Matrix4x4.identity : MoveClasp(barrel, place, source, joined, front, facing);
+                var vertices = sections.Bend(joined, out _, EndsAtPendant ? turn : OpenCord ? move.rotation : null, facing);
                 var gaps = Gaps(body, index, edges.Select(e => Vector3.Lerp(vertices[e.a], vertices[e.b], e.t)).ToArray(), RequestedClearanceMm, known);
                 for (int i = 0; i < gaps.Length; i++)
                 {
@@ -192,7 +195,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
                 if (barrel != null)
                 {
-                    var move = MoveClasp(barrel, place, source, (Vector3[])fitted.Clone(), front, facing);
                     float shortfall = RequestedClaspClearanceMm + Margin - Gaps(body, index, claspPoints.Select(move.MultiplyPoint3x4).ToArray(), RequestedClaspClearanceMm).Min();
                     var middle = move.MultiplyPoint3x4(place.MultiplyPoint3x4(barrel.Bounds.center));
                     float reach = claspHalf + .004f;
@@ -211,9 +213,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 for (int c = 0; c < charms.Count; c++)
                 {
                     var charm = charms[c];
-                    var move = MoveCharm(charm, source, fitted, layout, c, out float stuck);
+                    var shift = MoveCharm(charm, source, fitted, layout, c, out float stuck);
                     float shortfall = RequestedPendantClearanceMm + Margin - Gaps(under, newFur ? null : layout.UnderSurface.ClearanceIndex,
-                        Array.ConvertAll(rough ? charm.Outline : charm.Points, move.MultiplyPoint3x4), RequestedPendantClearanceMm, knownCharms[c]).Min();
+                        Array.ConvertAll(rough ? charm.Outline : charm.Points, shift.MultiplyPoint3x4), RequestedPendantClearanceMm, knownCharms[c]).Min();
                     if (shortfall <= Margin * .5f) continue;
                     if (charm.Hangs && layout.CharmRoom[c] < under.Cell * 1000)
                     {

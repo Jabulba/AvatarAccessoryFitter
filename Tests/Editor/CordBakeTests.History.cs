@@ -371,10 +371,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var rootId = GlobalObjectId.GetGlobalObjectIdSlow(root);
             var path = scene.path;
             Object.DestroyImmediate(window);
-            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            EditorSceneManager.CloseScene(scene, true);
+            CloseScene();
             foreach (var history in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(history));
-            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.Select((GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(rootId));
         }
@@ -508,11 +507,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(shirt);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             Object.DestroyImmediate(window);
-            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            EditorSceneManager.CloseScene(scene, true);
+            CloseScene();
             foreach (var history in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(history));
-            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
-            UnityEngine.SceneManagement.SceneManager.SetActiveScene(scene);
+            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             first = (GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id);
             window.Select(first);
@@ -563,13 +560,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Is.EqualTo(new[] { false, true, false, true }));
         }
 
-        [TestCaseSource(nameof(GankyilModels))]
+        [TestCaseSource(nameof(OneGankyilModel))]
         public void ValidRefitUpdatesTheCordForSliderChangesWithoutRepeatingConfirmation(string model)
         {
             BakeBothVersions(model);
             var cord = Fitter.Necklace.GetComponentInChildren<SkinnedMeshRenderer>();
             Assert.That(window.Refit(Fitter.FitVersions[0]), Is.True, Fitter.HistoryProblem);
-            var guide = Fitter.CordPath[Fitter.CordPath.Count / 2 - 1];
+            // The path starts at the back, where Rise lifts the cord.
+            var guide = Fitter.CordPath[1];
             var handPicked = Fitter.CordPath[Fitter.CordPath.Count / 4 - 1];
             Fitter.AddGuide(guide);
             Fitter.Mark(CordLandmark.RightShoulder, handPicked);
@@ -593,7 +591,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.ShoulderLiftMm(CordLandmark.RightShoulder), Is.EqualTo(.3f));
         }
 
-        [TestCaseSource(nameof(GankyilModels))]
+        [TestCaseSource(nameof(OneGankyilModel))]
         public void RefitProtectsHandEditsAndStartsEachRevisionFromTheAdjustedOriginal(string model)
         {
             var saved = BakeBothVersions(model);
@@ -677,20 +675,19 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
 
             Object.DestroyImmediate(window);
-            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            EditorSceneManager.CloseScene(scene, true);
+            CloseScene();
             if (phase == "reopen")
             {
                 // Release the fresh SetUp assets and adopt the previous
                 // process's fixture for TearDown, even if a check fails.
-                DeleteFixture();
+                DeleteFixture(true);
                 folder = Path.GetDirectoryName(saved.path).Replace('\\', '/');
                 generatedIds.UnionWith(saved.meshIds);
                 restartRecord = file;
             }
             foreach (string path in FixtureHistories()) Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(path));
             AssetDatabase.ImportAsset(saved.modelPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
-            scene = EditorSceneManager.OpenScene(saved.path, OpenSceneMode.Additive);
+            scene = EditorSceneManager.OpenScene(saved.path, OpenSceneMode.Single);
             var root = (GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.Select(root);

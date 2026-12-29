@@ -90,9 +90,13 @@ namespace Jabulba.AvatarAccessoryFitter
             if (backwards) front = attachment;
             bool rightIsNext = standing[(front + 1) % sections.Length].x >= standing[(front + sections.Length - 1) % sections.Length].x;
             int direction = rightIsNext != backwards ? 1 : -1;
+            // Count to both shoulders from the front. With an odd number of sections, one of them would otherwise
+            // sit farther back than the other, and the necklace would face slightly to the side.
+            int quarter = sections.Length / 4;
+            var steps = new[] { 0, quarter, sections.Length / 2, -quarter };
             for (int i = 0; i < landmarks.Length; i++)
             {
-                landmarks[i] = sections[(front + sections.Length + direction * i * sections.Length / landmarks.Length) % sections.Length];
+                landmarks[i] = sections[(front + sections.Length + direction * steps[i]) % sections.Length];
                 marked[i] = true;
             }
             if (attachment >= 0) landmarks[(int)CordLandmark.Front] = sections[attachment];

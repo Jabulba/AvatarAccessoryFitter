@@ -118,6 +118,49 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AnOffCenterHangingLoopSuggestsTheThreadedSectionAndAllowsManualCorrection()
+        {
+            root = new GameObject("Necklace");
+            var cord = new GameObject("Cord", typeof(MeshFilter), typeof(MeshRenderer));
+            cord.transform.SetParent(root.transform, false);
+            cord.GetComponent<MeshFilter>().sharedMesh = tube = CordPathTests.PlainLoop();
+            var pendant = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pendant.name = "Pendant";
+            pendant.transform.SetParent(root.transform, false);
+            // A block below a ring of 4 mm around the cord.
+            var ring = CordPathTests.PlainLoop(24, 6, .01f);
+            ornament = new Mesh();
+            ornament.CombineMeshes(new[]
+            {
+                new CombineInstance { mesh = ring, transform = Matrix4x4.TRS(Vector3.zero, Quaternion.Euler(0, 0, 90), Vector3.one * .05f) },
+                new CombineInstance { mesh = pendant.GetComponent<MeshFilter>().sharedMesh,
+                    transform = Matrix4x4.TRS(Vector3.down * .014f, Quaternion.identity, new Vector3(.02f, .02f, .004f)) }
+            });
+            Object.DestroyImmediate(ring);
+            pendant.GetComponent<MeshFilter>().sharedMesh = ornament;
+            fitter.SelectNecklace(root);
+            var original = fitter.CordPath.ToArray();
+            void HangAt(Vector3 eye)
+            {
+                pendant.transform.position = eye;
+                fitter.SelectNecklace(root);
+                Assert.That(Vector3.Distance(fitter.Landmark(CordLandmark.Front).Value, eye), Is.LessThan(.0001f));
+                Assert.That(Vector3.Distance(fitter.CordPath[0], eye), Is.LessThan(.0001f));
+                Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            }
+            HangAt(original[1]);
+            fitter.Mark(CordLandmark.Front, original[0]);
+            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            Assert.That(Vector3.Distance(fitter.CordPath[0], original[0]), Is.LessThan(.0001f));
+
+            // A model that faces backwards has its pendant where the back would be.
+            var back = original[original.Length / 2];
+            HangAt(back);
+            Assert.That(fitter.Landmark(CordLandmark.Back).Value.z, Is.GreaterThan(back.z));
+            Assert.That(fitter.Landmark(CordLandmark.RightShoulder).Value.x, Is.LessThan(fitter.Landmark(CordLandmark.LeftShoulder).Value.x));
+        }
+
+        [Test]
         public void AuthoringGroupsKeepTheSwingAssemblyTogetherAndNamedIgnoredGeometryApart()
         {
             Load("Mobile");
@@ -144,16 +187,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             var renderer = Load(model);
             fitter.SelectNecklace(root);
-            int barrel = Enumerable.Range(0, fitter.Pieces.Count)
-                .Single(i => fitter.Pieces[i].Role == PieceRole.Clasp);
-            fitter.SelectPiece(barrel);
+            var ornament = Enumerable.Range(0, fitter.Pieces.Count).Where(i => fitter.Pieces[i].Role == PieceRole.Pendant).ToArray();
+            fitter.SelectPiece(ornament[0]);
+            foreach (int i in ornament.Skip(1)) fitter.TogglePiece(i);
             fitter.AssignRole(PieceRole.Ignore);
+            int selected = fitter.SelectedPiece;
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             renderer.SetBlendShapeWeight(renderer.sharedMesh.GetBlendShapeIndex("Rise"), 100);
-            Vector3 expected = renderer.transform.TransformPoint(new Vector3(0, .16839f, -.179f));
-            Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, expected)), Is.LessThan(.0001f));
-            Assert.That(fitter.Pieces[barrel].Role, Is.EqualTo(PieceRole.Ignore));
-            Assert.That(fitter.SelectedPiece, Is.EqualTo(barrel));
+            Vector3 expected = renderer.transform.TransformPoint(new Vector3(0, .16837f, -.17889f));
+            Assert.That(Vector3.Distance(GankyilClearanceTests.BetweenEnds(fitter.CordPath), expected), Is.LessThan(.0001f));
+            Assert.That(ornament.Select(i => fitter.Pieces[i].Role), Has.All.EqualTo(PieceRole.Ignore));
+            Assert.That(fitter.SelectedPiece, Is.EqualTo(selected));
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
         }
 
@@ -217,9 +261,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Check(PieceRole.Clasp);
         }
 
-        [TestCase("PC", 60)]
-        [TestCase("Mobile", 40)]
-        public void TheProposedPathFollowsTheAdjustedTubeThroughTheBarrel(string model, int rings)
+        [TestCase("PC", 81, .080445f)]
+        [TestCase("Mobile", 45, .080156f)]
+        public void TheProposedPathFollowsTheAdjustedTubeThroughTheBarrel(string model, int rings, float widest)
         {
             var renderer = Load(model);
             var mesh = renderer.sharedMesh;
@@ -229,11 +273,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.SelectNecklace(root);
             Assert.That(fitter.CordRenderer, Is.EqualTo(renderer));
             Assert.That(fitter.CordPath.Count, Is.EqualTo(rings), fitter.PathProblem);
-            // The stock 74.646 mm quarter-turn widens by 20%.
-            var shoulder = renderer.transform.InverseTransformPoint(fitter.CordPath[rings / 4]);
-            Assert.That(shoulder.x, Is.EqualTo(.089575f).Within(.0001f));
-            Vector3 expected = renderer.transform.TransformPoint(new Vector3(0, .16839f, -.214f));
-            Assert.That(fitter.CordPath.Min(p => Vector3.Distance(p, expected)), Is.LessThan(.0001f));
+            // Width adds 20% to the widest section.
+            Assert.That(fitter.CordPath.Max(p => renderer.transform.InverseTransformPoint(p).x), Is.EqualTo(widest * 1.2f).Within(.0001f));
+            Vector3 expected = renderer.transform.TransformPoint(new Vector3(0, .16837f, -.21389f));
+            Assert.That(Vector3.Distance(GankyilClearanceTests.BetweenEnds(fitter.CordPath), expected), Is.LessThan(.0001f));
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             Assert.That(renderer.sharedMesh, Is.SameAs(mesh));
         }
@@ -259,7 +302,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.AssignRole(PieceRole.Clasp);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var path = fitter.CordPath;
-            Assert.That(path.Min(p => Vector3.Distance(p, barrelCenter)), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(GankyilClearanceTests.BetweenEnds(path), renderer.transform.TransformPoint(new Vector3(0, .13837f, -.17889f))),
+                Is.LessThan(.0001f));
 
             Undo.PerformUndo();
             Assert.That(fitter.Pieces[barrel].Role, Is.EqualTo(PieceRole.Cord));

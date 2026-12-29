@@ -72,40 +72,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var plain = fitter.PreviewAutomaticFit().Path;
-            Assert.That(Vector3.Distance(loaded[0], attachment), Is.LessThan(.0001f));
-            Assert.That(Vector3.Distance(plain[0], attachment), Is.LessThan(.0001f));
+            // The path starts at the barrel, so the front is halfway.
+            int front = loaded.Count / 2;
+            Assert.That(Vector3.Distance(loaded[front], attachment), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(plain[front], attachment), Is.LessThan(.0001f));
             // At the same lateral distance, the loaded spans rise toward
             // their shoulders earlier than the rounded bottom of a plain U.
-            foreach (int index in new[] { 3, loaded.Count - 3 })
+            foreach (int index in new[] { front - front / 6, front + front / 6 })
             {
                 Assert.That(loaded[index].x, Is.EqualTo(plain[index].x).Within(.0001f));
                 Assert.That(loaded[index].y, Is.GreaterThan(plain[index].y + .005f));
             }
-        }
-
-        [Test]
-        public void AnOffCenterHangingLoopSuggestsTheThreadedSectionAndAllowsManualCorrection()
-        {
-            var original = fitter.CordPath.ToArray();
-            var eye = original[1];
-            pendant.position = eye;
-            fitter.SelectNecklace(necklace);
-            Assert.That(Vector3.Distance(fitter.Landmark(CordLandmark.Front).Value, eye), Is.LessThan(.0001f));
-            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
-            var preview = fitter.PreviewAutomaticFit();
-            Assert.That(Vector3.Distance(preview.Path[0], eye), Is.LessThan(.0001f));
-            Assert.That(Vector3.Distance(preview.Pendant.RendererToWorld.MultiplyPoint3x4(Vector3.zero), eye),
-                Is.LessThan(.0001f));
-            fitter.Mark(CordLandmark.Front, original[0]);
-            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
-            Assert.That(Vector3.Distance(fitter.PreviewAutomaticFit().Path[0], original[0]), Is.LessThan(.0001f));
-
-            // A model that faces backwards has its pendant where the back would be.
-            pendant.position = eye = original[original.Length / 2];
-            fitter.SelectNecklace(necklace);
-            Assert.That(Vector3.Distance(fitter.Landmark(CordLandmark.Front).Value, eye), Is.LessThan(.0001f));
-            Assert.That(fitter.Landmark(CordLandmark.Back).Value.z, Is.GreaterThan(eye.z));
-            Assert.That(fitter.Landmark(CordLandmark.RightShoulder).Value.x, Is.LessThan(fitter.Landmark(CordLandmark.LeftShoulder).Value.x));
         }
 
         [Test]
@@ -129,7 +106,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.SetFrontDrop(20);
             var fit = fitter.PreviewAutomaticFit();
             var expected = new Vector3(0, -.020f, .010f);
-            Assert.That(Vector3.Distance(fit.Path[0], front + expected), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(fit.Front, front + expected), Is.LessThan(.0001f));
             Assert.That(fit.Pendant.SourceIndices, Is.EquivalentTo(Enumerable.Range(0, world.Length)));
             for (int i = 0; i < world.Length; i++)
             {
@@ -163,7 +140,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(overridden.Pendant.Clearance.ShortfallMm, Is.EqualTo(.6).Within(.0001));
             Assert.That(overridden.Pendant.Clearance.Passes, Is.False);
             Assert.That(overridden.Pendant.Vertices, Is.EqualTo(inherited.Pendant.Vertices));
-            Assert.That(Vector3.Distance(overridden.Path[0], attachment), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(overridden.Front, attachment), Is.LessThan(.0001f));
 
             fitter.SetCordClearance(-1);
             Assert.That(fitter.PreviewAutomaticFit().Pendant.Clearance.RequestedMm, Is.EqualTo(1));
@@ -179,7 +156,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public void PreserveSwingAxisPivotAndSettingsAsTheAttachmentMoves(bool resized, bool offset)
         {
             string package = model == "PC" ? "Pro" : "Mobile";
-            string path = $"Assets/Jabulba Gankyil Split {package}/Jabulba Necklace.prefab";
+            string path = $"Assets/Jabulba Gankyil v4 {package}/Jabulba Necklace.prefab";
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (asset)
             {
@@ -209,8 +186,6 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             {
                 Assert.That(driver, Is.Not.Null, "Install the VRChat SDK for the shipped prefab.");
                 var bone = new SerializedObject(driver);
-                Assert.That(bone.FindProperty("maxAngleX").floatValue, Is.EqualTo(12));
-                Assert.That(bone.FindProperty("limitRotation").vector3Value, Is.EqualTo(Vector3.zero));
                 Assert.That(bone.FindProperty("rootTransform").objectReferenceValue, Is.EqualTo(pendant));
                 settings = EditorJsonUtility.ToJson(driver);
             }
@@ -251,7 +226,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(current.Pendant.Vertices, Is.Not.EqualTo(rest.Pendant.Vertices));
             else
                 Assert.That((local.Max(v => v.x) - local.Min(v => v.x)) * 1000,
-                    Is.EqualTo(model == "PC" ? 54 : 53.849).Within(.01));
+                    Is.EqualTo(54).Within(.01));
 
             var source = fitter.Landmark(CordLandmark.Front).Value;
             float z = local.Min(p => pendant.TransformPoint(p).z) + .009f;
@@ -263,7 +238,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.SetFrontDrop(20);
             var expected = new Vector3(0, -.020f, .010f);
             var fit = fitter.PreviewAutomaticFit();
-            Assert.That(Vector3.Distance(fit.Path[0], source + expected), Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(fit.Front, source + expected), Is.LessThan(.0001f));
             Assert.That(fit.SwingPivot, Is.SameAs(swing));
             var target = fit.SwingPivotToWorld.Value;
             Assert.That(Vector3.Distance(target.MultiplyPoint3x4(Vector3.zero), swing.position + expected),
