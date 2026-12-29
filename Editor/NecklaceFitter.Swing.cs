@@ -188,7 +188,9 @@ namespace Jabulba.AvatarAccessoryFitter
             ? own.GetComponents(PhysBone).ElementAtOrDefault(limits.index) : null;
 
         /// <summary>Give the necklace in the scene the chosen movement, or take it away again. This is one step to undo.</summary>
-        public bool ApplySwing(SwingSettings settings)
+        public bool ApplySwing(SwingSettings settings) => ApplySwing(settings, null);
+
+        internal bool ApplySwing(SwingSettings settings, Func<bool> confirmReplacement)
         {
             SwingError = settings.on ? SwingProblem : null;
             if (SwingError != null) return false;
@@ -196,6 +198,7 @@ namespace Jabulba.AvatarAccessoryFitter
             settings.Update();
             if (BakedVersion == null && Planned != null) return RememberSwing(settings);
             if (BakedVersion is not FitVersion version) return false;
+            if (SwingWasEdited && confirmReplacement?.Invoke() != true) return false;
             CordFitPreview fit = null;
             SwingAdvice advice = null;
             if (settings.on)
