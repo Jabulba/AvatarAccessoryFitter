@@ -66,9 +66,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
             var permanent = Parts(necklace);
             var drivers = PhysBones(necklace);
-            Object.DestroyImmediate(window);
-            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            window.Select(necklace);
+            Reselect(necklace);
             if (swings && model == "GoodRig")
             {
                 window.OpenSwing();
@@ -91,6 +89,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 using var values = new SerializedObject(necklace.GetComponent<FittedNecklace>());
                 // Earlier versions moved the necklace and recorded where it had been.
                 values.FindProperty("plan.keepsPlacement").boolValue = false;
+                values.FindProperty("plan.parent").objectReferenceValue = necklace.transform.parent;
                 values.FindProperty("plan.position").vector3Value = Vector3.right;
                 values.FindProperty("plan.rotation").quaternionValue = Quaternion.identity;
                 values.FindProperty("plan.choices.swing.settings.bends").boolValue = bends;
@@ -101,9 +100,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
 
             // The choices are read from the necklace.
-            Object.DestroyImmediate(window);
-            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            window.Select(necklace);
+            Reselect(necklace);
             Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
             Assert.That(window.ShowsWornFit, Is.True);
             Assert.That(Fitter.Swings, Is.EqualTo(swings));
@@ -169,15 +166,16 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var skin = Skin(pendant, hinge);
             AddPhysBone(first, hinge);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var before = hinge.localToWorldMatrix;
+            var vertices = Drawn(skin);
             window.Select(first);
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Fitter.SetFrontDrop(12);
             Assert.That(Fitter.PreviewEditedFit().SwingPivot, Is.SameAs(hinge));
-            Assert.That(Fitter.BakeProblem, Does.Contain("outside the necklace"));
+            Assert.That(Fitter.ReviewBake().HardStop, Does.Contain("outside the necklace"));
             Assert.That(window.Apply(_ => true), Is.True, Fitter.LastBakeError);
-
-            var before = hinge.localToWorldMatrix;
-            var vertices = Drawn(skin);
+            Assert.That(hinge.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Drawn(skin), Is.EqualTo(vertices));
             string problem = null;
             var result = Upload(avatar, first.name, (_, message) => { problem = message; return true; });
             Assert.That(hinge.localToWorldMatrix, Is.EqualTo(before));
@@ -186,6 +184,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(problem, Does.Contain("pendant").And.Contain("outside"));
 
             hinge.SetParent(avatar.transform);
+            Assert.That(Fitter.ReviewBake().HardStop, Does.Contain("outside the necklace"));
             Assert.That(Upload(avatar, first.name, (_, _) => true).uploads, Is.True);
             Assert.That(hinge.localToWorldMatrix, Is.EqualTo(before));
             AssetDatabase.DeleteAsset(Temporary);
