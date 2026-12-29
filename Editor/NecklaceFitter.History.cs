@@ -283,6 +283,9 @@ namespace Jabulba.AvatarAccessoryFitter
             PrefabUtility.SetPropertyModifications(root, changes.ToArray());
         }
 
+        // Opening a permanent fit for adjustment must leave its meshes and PhysBone in place.
+        internal void ReadBakedChoices() => LoadChoices(BakedVersion, null);
+
         void LoadChoices(FitVersion version, Mesh refitSource)
         {
             requestedClearanceMm = version.requestedClearanceMm;

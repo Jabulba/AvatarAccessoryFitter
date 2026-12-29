@@ -47,11 +47,22 @@ namespace Jabulba.AvatarAccessoryFitter
         internal FitVersion CurrentFit => BakedVersion ?? Planned?.choices;
 
         /// <summary>Remember this fit for the upload and for Play mode. This is one step to undo.</summary>
-        public bool FitOnUpload(bool overwriteEdits = false) => FitOnUpload(null, overwriteEdits);
+        public bool FitOnUpload(bool overwriteEdits = false, bool restorePermanent = false) =>
+            FitOnUpload(null, overwriteEdits, restorePermanent);
 
-        internal bool FitOnUpload(Func<BakeReview, bool> confirm, bool overwriteEdits = false)
+        internal bool FitOnUpload(Func<BakeReview, bool> confirm, bool overwriteEdits = false, bool restorePermanent = false)
         {
             HistoryConflicts = Array.Empty<string>();
+            if (!CanFitOnUpload)
+            {
+                LastBakeError = "Install the VRChat Avatars SDK to fit on upload, or choose Change the necklace for good in Advanced options.";
+                return false;
+            }
+            if (!restorePermanent && BakedVersion != null)
+            {
+                LastBakeError = "This necklace has a permanent fit. Choose Restore Original and Fit on Upload to replace it.";
+                return false;
+            }
             var fit = PathConfirmed ? PreviewEditedFit() : null;
             Progress.Report(.3f);
             var review = ReviewBake(fit, true);
@@ -62,7 +73,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return AsOneStep("Apply necklace fit", () =>
             {
                 Undo.RegisterCompleteObjectUndo(this, "Apply necklace fit");
-                if (BakedVersion != null)
+                if (restorePermanent && BakedVersion != null)
                 {
                     // An earlier fit changed the necklace itself. Bring the original back, but keep what the user chose.
                     var draft = CaptureChoices(true);

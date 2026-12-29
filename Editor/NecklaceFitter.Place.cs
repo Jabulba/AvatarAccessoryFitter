@@ -112,8 +112,7 @@ namespace Jabulba.AvatarAccessoryFitter
             bool fitted = Histories.TryGetValue(cord, out var saved) && saved && saved.versions.Count > 0;
             // A new plan leaves the scene necklace wherever the creator put it.
             if (BakedVersion != null || Planned is { keepsPlacement: false }) yield return (root.position, root.rotation);
-            if (FitsOnUpload) yield break;
-            if (!fitted) yield break;
+            if (FitsOnUpload || !fitted) yield break;
             string parent = NecklaceHistory.ParentId(root);
             foreach (var setup in saved.versions.Select(version => version.Setup).Reverse())
                 if (setup.RootParentId != null && NecklaceHistory.Same(setup.RootParentId, parent))

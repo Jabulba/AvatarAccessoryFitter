@@ -24,8 +24,25 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             (part is Transform node && node != root.transform ? node.localPosition.ToString("F6") + node.localRotation.ToString("F6") : "")));
 
         [Test]
+        public void ApplyNeverBakesTheSceneNecklace()
+        {
+            var pose = first.transform.localToWorldMatrix;
+            Assert.That(window.Apply(), Is.EqualTo(NecklaceFitter.CanFitOnUpload), Fitter.LastBakeError);
+            Assert.That(Fitter.FitsOnUpload, Is.EqualTo(NecklaceFitter.CanFitOnUpload));
+            Assert.That(Fitter.FitVersions, Is.Empty);
+            Assert.That(first.transform.localToWorldMatrix, Is.EqualTo(pose));
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(source));
+            if (NecklaceFitter.CanFitOnUpload) return;
+            Assert.That(Fitter.LastBakeError, Does.Contain("SDK"));
+            Assert.That(Fitter.FitOnUpload(), Is.False);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.Not.SameAs(source));
+        }
+
+        [Test]
         public void OnlyTheUploadedCopyGetsTheFit([Values("GoodRig", "CharmsMixed")] string model)
         {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
             bool swings = NecklaceFitter.HasPhysBones;
             var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, new List<Object>());
             var necklace = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
@@ -45,7 +62,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var expected = Drawn(necklace);
             var files = AssetDatabase.GetAllAssetPaths();
 
-            Assert.That(Fitter.FitOnUpload(), Is.True, Fitter.LastBakeError);
+            var permanent = Parts(necklace);
+            var drivers = PhysBones(necklace);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(necklace);
+            window.ChangeFit();
+            Assert.That(PhysBones(necklace), Is.EqualTo(drivers));
+            Assert.That(window.Apply(), Is.False);
+            Assert.That(Fitter.LastBakeError, Does.Contain("permanent"));
+            Assert.That(Parts(necklace), Is.EqualTo(permanent));
+            Assert.That(window.RestoreAndFitOnUpload(), Is.True, Fitter.LastBakeError);
             var holder = necklace.GetComponent<FittedNecklace>();
             Assert.That(holder, Is.Not.Null);
             Assert.That(Parts(necklace).Replace($"\n{name} FittedNecklace 0 True ", ""), Is.EqualTo(original));
@@ -140,6 +167,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Skin(avatar.transform.Find("Body").gameObject, joint);
             Assert.That(window.Apply(), Is.False);
             Assert.That(Fitter.LastBakeError, Does.Contain("bone"));
+            Assert.That(Fitter.AttachmentProblem, Does.Contain("bone"));
             Assert.That(Fitter.MoveUnderBone(HumanBodyBones.Neck), Is.False);
             var copy = Object.Instantiate(avatar);
             var bone = copy.GetComponentInChildren<SkinnedMeshRenderer>().bones.Single();
@@ -153,6 +181,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void AnUploadStopsForAProblemThatNobodySaw()
         {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
             var avatar = new GameObject("Avatar");
             foreach (var part in new[] { first, support }) part.transform.SetParent(avatar.transform, true);
             var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -242,7 +271,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Fitter.SetPressFur(false);
             Assert.That(window.ShowsWornFit, Is.True);
             Fitter.SetPressFur(true);
-            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            Assert.That(window.RestoreAndFitOnUpload(), Is.True, Fitter.LastBakeError);
             Object.DestroyImmediate(window);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.Select(necklace);

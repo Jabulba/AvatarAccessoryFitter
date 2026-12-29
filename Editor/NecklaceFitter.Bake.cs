@@ -523,16 +523,21 @@ namespace Jabulba.AvatarAccessoryFitter
             return Finish(result);
         }
 
-        /// <summary>Apply the fit the way this project can: on every upload, or right away without the VRChat SDK.
+        /// <summary>Save the fit for upload without changing the necklace in the scene.
         /// <paramref name="confirm"/> decides about a fit with problems.</summary>
-        public bool Apply(Func<BakeReview, bool> confirm = null)
+        public bool Apply(Func<BakeReview, bool> confirm = null) => Apply(confirm, restorePermanent: false);
+
+        /// <summary>Restore a permanently fitted necklace in the scene and save the new fit for upload.</summary>
+        public bool RestoreAndFitOnUpload(Func<BakeReview, bool> confirm = null) => Apply(confirm, restorePermanent: true);
+
+        bool Apply(Func<BakeReview, bool> confirm, bool restorePermanent)
         {
-            if (!NecklaceFitter.CanFitOnUpload) return (confirm == null ? Bake() : BakeAnyway(confirm)) != null;
             if (AwaitingDecision) return false;
             StopFollow();
-            bool done = fitter.FitOnUpload(confirm);
-            if (!done && fitter.HistoryConflicts.Count > 0 && Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
-                done = fitter.FitOnUpload(confirm, true);
+            bool done = fitter.FitOnUpload(confirm, restorePermanent: restorePermanent);
+            if (!done && fitter.HistoryConflicts.Count > 0 && !Application.isBatchMode &&
+                Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
+                done = fitter.FitOnUpload(confirm, overwriteEdits: true, restorePermanent: restorePermanent);
             Finish(done);
             return done;
         }
