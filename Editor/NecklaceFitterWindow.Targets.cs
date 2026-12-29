@@ -54,7 +54,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         static GameObject AvatarOf(GameObject part)
         {
-            var avatars = NecklaceFitter.AvatarsInScene();
+            var avatars = NecklaceFitter.AvatarsInScene(FindObjectsInactive.Include);
             for (var node = part.transform; node; node = node.parent)
                 if (avatars.Contains(node.gameObject)) return node.gameObject;
             return null;
@@ -111,7 +111,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // A renderer selected directly can represent the same assembly as
             // its parent when the other meshes have known companion roles.
             var scope = renderer ? selection.transform.parent : selection.transform;
-            if (!scope) return selection;
+            if (!scope || renderer && IsBody(scope.gameObject, AvatarOf(scope.gameObject))) return selection;
             var possibleCords = NecklaceFitter.RenderersOf(scope.gameObject).Where(other =>
                 NecklaceFitter.SharedMesh(other) && NecklacePiece.AuthoredRole(other) == PieceRole.Unknown)
                 .Take(2).ToArray();

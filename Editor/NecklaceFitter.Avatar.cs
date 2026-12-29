@@ -145,10 +145,11 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>Avatars with a humanoid rig, and any other object that VRChat uploads as an avatar.</summary>
-        internal static List<GameObject> AvatarsInScene() => FindObjectsByType<Animator>(FindObjectsSortMode.None)
+        internal static List<GameObject> AvatarsInScene(FindObjectsInactive inactive = FindObjectsInactive.Exclude) =>
+            FindObjectsByType<Animator>(inactive, FindObjectsSortMode.None)
             .Where(animator => AvatarNeck.Find(new[] { animator.gameObject })?.Avatar == animator)
             .Select(animator => animator.gameObject)
-            .Concat(Descriptor == null ? Array.Empty<GameObject>() : FindObjectsByType(Descriptor, FindObjectsSortMode.None).Select(item => ((Component)item).gameObject))
+            .Concat(Descriptor == null ? Array.Empty<GameObject>() : FindObjectsByType(Descriptor, inactive, FindObjectsSortMode.None).Select(item => ((Component)item).gameObject))
             .Distinct().OrderBy(root => root.name).ToList();
 
         // The VRChat SDK is optional.

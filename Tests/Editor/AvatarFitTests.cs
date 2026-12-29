@@ -419,6 +419,30 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ChoosingACordUnderSpineNeverMovesTheBone()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            Build(.06f);
+            PlaceLoop(Neck, Quaternion.identity);
+            var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            var before = spine.localToWorldMatrix;
+            loop.transform.SetParent(spine);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            avatar.SetActive(false);
+            Selection.activeGameObject = loop;
+            try { window.ReviewSelection(); }
+            finally { Selection.activeGameObject = null; }
+            Assert.That(window.Workflow.Necklace, Is.SameAs(loop));
+            avatar.SetActive(true);
+            window.ChooseNecklace(loop);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            Assert.That(window.Apply(), Is.True, window.Workflow.LastBakeError);
+            Assert.That(spine.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(avatar.GetComponentInChildren<FittedNecklace>().gameObject, Is.SameAs(loop));
+        }
+
+        [Test]
         public void ThePendantLeadsToTheWholeNecklace()
         {
             Build(.06f);
