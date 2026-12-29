@@ -220,6 +220,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void BothShouldersAreLevelOnACordWithAnOddNumberOfSections()
+        {
+            Object.DestroyImmediate(mesh);
+            loop.GetComponent<MeshFilter>().sharedMesh = mesh = PlainLoop(45);
+            fitter.SelectNecklace(loop);
+            Vector3 right = fitter.Landmark(CordLandmark.RightShoulder).Value, left = fitter.Landmark(CordLandmark.LeftShoulder).Value;
+            Assert.That(right.z, Is.EqualTo(left.z).Within(.0001f));
+            Assert.That(right.x - loop.transform.position.x, Is.EqualTo(loop.transform.position.x - left.x).Within(.0001f));
+        }
+
+        [Test]
         public void TheSameBoreMustSurroundBothEnds()
         {
             mesh.triangles = WithoutBackSpans(mesh);
