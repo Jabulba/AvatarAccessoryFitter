@@ -146,7 +146,7 @@ Most necklaces never need the **Advanced options**. The [advanced guide](Documen
 
 ## Report a problem
 
-Open an [issue](https://github.com/Jabulba/AvatarAccessoryFitter/issues) with a screenshot of the window and the Scene view, and name the avatar and necklace.
+Press **Report a problem** at the end of the window, or open the [issue tracker](https://github.com/Jabulba/AvatarAccessoryFitter/issues) here. Add a screenshot of the window and the Scene view, and name the avatar and necklace.
 
 Working on the tool itself? Start with [how to contribute](CONTRIBUTING.md).
 
