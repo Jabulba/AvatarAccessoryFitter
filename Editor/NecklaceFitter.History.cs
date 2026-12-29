@@ -62,7 +62,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 return Reject("Choose a retained fit on this necklace.");
             var renderer = Resolve<Renderer>(saved.rendererId);
             var root = Resolve<GameObject>(saved.rootId);
-            if (!renderer || root != necklace || !root || !renderer.transform.IsChildOf(root.transform))
+            bool onBone = root && IsAvatarBone(root.transform, AvatarAround(root.transform) ?? Avatar);
+            // A fit made on a joint by an older version can still give the cord
+            // its original mesh back. Never replay the joint's saved transform.
+            if (onBone && (action != SetupAction.Restore || root == necklace || OnAvatarBone))
+                return Reject("This fit was saved on an avatar bone. Select the cord, restore the original if needed, and fit the necklace on upload.");
+            if (!renderer || !necklace || !root || !renderer.transform.IsChildOf(necklace.transform) ||
+                !(onBone ? necklace.transform.IsChildOf(root.transform) : root == necklace))
                 return Reject("Select the original necklace root and check that its cord is still present.");
             if (version != null && !version.Mesh) return Reject("This fit's mesh is missing.");
             if (action != SetupAction.Switch && !saved.original.Mesh) return Reject("The original mesh is missing.");
@@ -81,14 +87,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
             // Attaching the necklace to a bone or moving it to another avatar gives it a new parent.
             // Its saved position means nothing there, so leave it in place and restore only what is inside it.
-            bool carried = Reparented(root.transform, setup.RootParentId) ||
+            bool carried = onBone || Reparented(root.transform, setup.RootParentId) ||
                 current?.RootParentId != null && setup.RootParentId != null && !Same(current.RootParentId, setup.RootParentId);
             if (renderer.transform != root.transform && Reparented(renderer.transform, setup.CordParentId))
                 return Reject("Return the cord to its saved parent before restoring its local position.");
             var parts = saved.RigidParts(setup, action == SetupAction.Switch ? version : null).ToArray();
             foreach (var (label, part) in parts)
             {
-                if (part == null || !part.Transform || !part.Transform.IsChildOf(root.transform))
+                if (part == null || !part.Transform || !part.Transform.IsChildOf(necklace.transform))
                     return Reject(label + " or its saved placement is missing from this necklace.");
                 if (Reparented(part.Transform, part.ParentId))
                     return Reject("Return the " + label + " to its saved parent before restoring its local position.");
@@ -141,7 +147,7 @@ namespace Jabulba.AvatarAccessoryFitter
             HistoryConflicts = conflicts;
             if (conflicts.Count > 0 && !overwriteEdits)
                 return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
-            ApplySetup(renderer, owner, setup, version, action, parts.Select(item => item.part).ToArray(), targets);
+            ApplySetup(root.transform, renderer, owner, setup, version, action, parts.Select(item => item.part).ToArray(), targets);
             return true;
         }
 
@@ -159,10 +165,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (t.localScale != scale) conflicts.Add(label + " scale");
         }
 
-        void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version,
+        void ApplySetup(Transform root, Renderer renderer, Component owner, CordSetup setup, FitVersion version,
             SetupAction operation, Placement[] parts, HashSet<Component> targets)
         {
-            var root = necklace.transform;
             string action = operation switch
             {
                 SetupAction.Restore => "Restore original necklace",

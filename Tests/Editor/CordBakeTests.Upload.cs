@@ -183,10 +183,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             AssetDatabase.DeleteAsset(Temporary);
         }
 
-        [Test]
-        public void AnOldFitOnABodyBoneCannotMoveItDuringUpload()
+        (GameObject avatar, Transform joint) FitOnExtraJoint()
         {
-            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
             var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, new List<Object>());
             var joint = new GameObject("Upper Spine").transform;
             joint.SetParent(avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine), false);
@@ -196,11 +194,60 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.ChooseNecklace(joint.gameObject);
             window.ChooseAvatar(avatar);
             window.StartFitting();
+            return (avatar, joint);
+        }
+
+        SkinnedMeshRenderer BindBody(GameObject avatar, Transform joint)
+        {
+            var body = Skin(avatar.transform.Find("Body").gameObject, joint);
+            body.localBounds = new Bounds(joint.InverseTransformPoint(body.transform.TransformPoint(body.sharedMesh.bounds.center)), body.sharedMesh.bounds.size);
+            return body;
+        }
+
+        [Test]
+        public void ASavedFitOnABodyBoneCannotMoveItAgain()
+        {
+            var (avatar, joint) = FitOnExtraJoint();
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var version = Bake();
+            Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            var body = BindBody(avatar, joint);
+            var before = joint.localToWorldMatrix;
+            var vertices = Drawn(body);
+            Assert.That(window.SwitchToFit(version, overwriteEdits: true), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("bone"));
+            window.ChooseNecklace(first);
+            Assert.That(Fitter.Necklace, Is.SameAs(first));
+            Assert.That(window.Refit(version, overwriteEdits: true), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("bone"));
+            Assert.That(joint.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Drawn(body), Is.EqualTo(vertices));
+            var filter = first.GetComponent<MeshFilter>();
+            Assert.That(filter.sharedMesh, Is.SameAs(source));
+
+            // If the cord still wears that fit, take it off without resetting the joint.
+            filter.sharedMesh = version.Mesh;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(filter);
+            joint.localPosition += Vector3.up * .002f;
+            before = joint.localToWorldMatrix;
+            vertices = Drawn(body);
+            Assert.That(window.RestoreOriginal(overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(joint.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Drawn(body), Is.EqualTo(vertices));
+            Assert.That(filter.sharedMesh, Is.SameAs(source));
+        }
+
+        [Test]
+        public void AnOldFitOnABodyBoneCannotMoveItDuringUpload()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var (avatar, joint) = FitOnExtraJoint();
             Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
             Assert.That(joint.GetComponent<FittedNecklace>(), Is.Not.Null);
 
             // An older plan can be on a joint used by another renderer.
-            Skin(avatar.transform.Find("Body").gameObject, joint);
+            BindBody(avatar, joint);
             Assert.That(window.Apply(), Is.False);
             Assert.That(Fitter.LastBakeError, Does.Contain("bone"));
             Assert.That(Fitter.AttachmentProblem, Does.Contain("bone"));
@@ -212,6 +259,16 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(NecklaceFitter.FitForUpload(copy, (_, message) => { problem = message; return true; }), Is.False);
             Assert.That(problem, Does.Contain("bone"));
             Assert.That(bone.localToWorldMatrix, Is.EqualTo(before));
+
+            Undo.DestroyObjectImmediate(joint.GetComponent<FittedNecklace>());
+            window.ChooseNecklace(first);
+            Assert.That(Fitter.Necklace, Is.SameAs(first));
+            window.ChooseAvatar(avatar);
+            window.ContinueSetup();
+            window.StartFitting();
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            Assert.That(first.GetComponent<FittedNecklace>(), Is.Not.Null);
+            Assert.That(joint.GetComponent<FittedNecklace>(), Is.Null);
         }
 
         [Test]
