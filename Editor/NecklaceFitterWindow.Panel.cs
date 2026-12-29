@@ -270,6 +270,7 @@ namespace Jabulba.AvatarAccessoryFitter
             ReadAttachment();
             ReadSwing();
             shown = FindStep();
+            ReadAppliedFit();
         }
 
         // Show the necklace on the avatar before the user asks for a fit. Nothing in the scene moves.
@@ -488,10 +489,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     }
                 GUILayout.FlexibleSpace();
                 if (Link(showOriginal ? "Show the new fit" : fitter.CurrentFit != null ? "Show the applied fit" : "Show the original"))
-                {
-                    showOriginal = !showOriginal;
-                    Refresh();
-                }
+                    Later(() => ShowOriginal(!showOriginal));
             }
             // Going back to the applied values does not close the step under the user’s hands.
             if (EditorGUI.EndChangeCheck()) step = FitStep.Adjust;

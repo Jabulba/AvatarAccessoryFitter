@@ -850,6 +850,25 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ComparingTheAppliedFitKeepsTheNewHeight()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            SetUpWindow();
+            var workflow = window.Workflow;
+            Assert.That(window.Apply(), Is.True, workflow.LastBakeError);
+            window.ChangeFit();
+            var applied = workflow.PreviewEditedFit().Front;
+            var pose = loop.transform.localToWorldMatrix;
+            workflow.SetFrontDrop(20);
+            var draft = workflow.PreviewEditedFit().Front;
+            Assert.That(Vector3.Distance(applied, draft), Is.GreaterThan(.005f));
+            Assert.That(Vector3.Distance(window.ShowOriginal(true).Front, applied), Is.LessThan(.0001f));
+            Assert.That(loop.GetComponent<Renderer>().forceRenderingOff, Is.True);
+            Assert.That(Vector3.Distance(window.ShowOriginal(false).Front, draft), Is.LessThan(.0001f));
+            AssertSame(pose);
+        }
+
+        [Test]
         public void ANecklaceUnderAnotherAvatarStillNeedsAttaching()
         {
             if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
