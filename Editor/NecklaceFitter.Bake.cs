@@ -404,6 +404,12 @@ namespace Jabulba.AvatarAccessoryFitter
                     newRisk = measured;
                     throw new InvalidOperationException("The assigned result changed since review. " + measured.Problem);
                 }
+                // A permanent fit never changes the avatar's fur. Pressing it needs an upload plan.
+                if (pressFur && !Building)
+                {
+                    Undo.RegisterCompleteObjectUndo(this, "Apply necklace fit");
+                    pressFur = false;
+                }
                 version = CaptureVersion(owner, AssetDatabase.AssetPathToGUID(assetPath), preview, sliders);
                 version.failures = measured.FailedChecks.ToArray();
                 version.advisories = measured.Advisories.ToArray();

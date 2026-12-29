@@ -144,7 +144,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var (avatar, humanoid) = AvatarFitTests.BuildAvatar(.06f, used);
             var necklace = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
             necklace.transform.SetParent(avatar.transform);
-            necklace.GetComponent<MeshFilter>().sharedMesh = CordPathTests.PlainLoop(96, 8);
+            necklace.GetComponent<MeshFilter>().sharedMesh = source;
             window.ChooseNecklace(necklace);
             window.ChooseAvatar(avatar);
             window.StartFitting();
@@ -182,8 +182,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Hang(.008f);
             Assert.That(window.CanPressFur, Is.True);
 
+            // A permanent fit has no upload step, even when pressing was checked before the bake.
             Fitter.SetPressFur(true);
-            Assert.That(Fitter.FitOnUpload(), Is.True, Fitter.LastBakeError);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            window.ChangeFit();
+            Assert.That(Fitter.PressesFur, Is.False);
+            Fitter.SetPressFur(true);
+            Assert.That(window.ShowsWornFit, Is.False);
+            Fitter.SetPressFur(false);
+            Assert.That(window.ShowsWornFit, Is.True);
+            Fitter.SetPressFur(true);
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(necklace);
+            Assert.That(Fitter.FitsOnUpload && Fitter.PressesFur, Is.True);
+
             (float weight, float front, GameObject copy) Uploaded()
             {
                 var fur = Upload(avatar, "Tuft").necklace.GetComponent<SkinnedMeshRenderer>();

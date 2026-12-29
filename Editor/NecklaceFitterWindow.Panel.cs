@@ -46,8 +46,9 @@ namespace Jabulba.AvatarAccessoryFitter
         // Moving the necklace to another parent rounds its place, and fitting again from there can end up to half a millimeter away.
         // As long as the user decided nothing new and the necklace and the body stayed as they were, that is still the baked fit.
         // A fit that waits for the upload is made from the choices alone.
-        bool ShowsBakedResult => wearsFit && displayedFit != null && fitter.FitsOnUpload || wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion is FitVersion worn &&
-            worn.Mesh == bakedMesh && fitter.WearsFollow && (nothingNew || SameShape(displayedFit, bakedFit));
+        bool ShowsBakedResult => wearsFit && displayedFit != null && (fitter.FitsOnUpload ||
+            bakedFit != null && fitter.BakedVersion is FitVersion worn && worn.Mesh == bakedMesh &&
+            !fitter.PressesFur && fitter.WearsFollow && (nothingNew || SameShape(displayedFit, bakedFit)));
         bool wearsFit;
 
         /// <summary>How often this window has worked out the fit. It stays the same while nothing changes.</summary>
