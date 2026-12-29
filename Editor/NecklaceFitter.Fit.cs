@@ -104,7 +104,6 @@ namespace Jabulba.AvatarAccessoryFitter
         readonly float[] rightShoulderWeights, leftShoulderWeights, widthWeights;
         CordClearanceSection inspectedSection;
         int inspectedIndex = int.MinValue;
-        ClearanceReading? rightShoulderClearance, leftShoulderClearance;
 
         public ClearanceReading SectionClearance(int section) => InspectSection(section).Reading
             ?? throw new System.InvalidOperationException("This section does not cross the fitted cord.");
@@ -176,17 +175,17 @@ namespace Jabulba.AvatarAccessoryFitter
             VertexTurns = turns;
         }
 
-        internal ClearanceReading? ShoulderClearance(CordLandmark shoulder)
+        /// <param name="faces">The gap of every face of the cord.</param>
+        internal ClearanceReading? ShoulderClearance(CordLandmark shoulder, IReadOnlyList<ClearanceReading> faces)
         {
-            ref var cached = ref (shoulder == CordLandmark.RightShoulder ? ref rightShoulderClearance : ref leftShoulderClearance);
-            if (cached.HasValue) return cached;
+            ClearanceReading? least = null;
             var weights = shoulder == CordLandmark.RightShoulder ? rightShoulderWeights : leftShoulderWeights;
-            foreach (var reading in FaceClearances)
+            foreach (var reading in faces)
             {
-                if (cached.HasValue && reading.MeasuredMm >= cached.Value.MeasuredMm) continue;
-                if (InLiftSpan(reading.OutsidePoint, weights)) cached = reading;
+                if (least.HasValue && reading.MeasuredMm >= least.Value.MeasuredMm) continue;
+                if (InLiftSpan(reading.OutsidePoint, weights)) least = reading;
             }
-            return cached;
+            return least;
         }
 
         bool InLiftSpan(Vector3 point, float[] weights)

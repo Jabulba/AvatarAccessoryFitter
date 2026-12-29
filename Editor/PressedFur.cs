@@ -29,8 +29,22 @@ namespace Jabulba.AvatarAccessoryFitter
         const float Step = .004f, Cell = .02f, Margin = .003f;
 
         internal readonly List<Coat> Coats = new();
+        // Where fur still lies over the necklace, as small cells on its back.
+        readonly HashSet<Vector3Int> left = new();
+        readonly float grid;
         /// <summary>Some of the fur stays as it is, because it is too thick.</summary>
-        internal bool TooThick { get; private set; }
+        internal bool TooThick => left.Count > 0;
+
+        /// <summary>Fur stays over the necklace around this point on its back.</summary>
+        internal bool Stays(Vector3 point)
+        {
+            var place = Vector3Int.FloorToInt(point / grid);
+            for (int x = -1; x <= 1; x++)
+            for (int y = -1; y <= 1; y++)
+            for (int z = -1; z <= 1; z++)
+                if (left.Contains(place + new Vector3Int(x, y, z))) return true;
+            return false;
+        }
 
         /// <summary>A face over the necklace: a place on it, and how far that has to move.</summary>
         readonly struct Cover
@@ -46,6 +60,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal PressedFur(CordFitPreview fit, IEnumerable<Coat> coats, float shoulders, Func<Vector3, Vector3> outward, Func<Vector3, float> room)
         {
             float most = shoulders * Most;
+            grid = shoulders * Cell * .5f;
             Necklace necklace = null;
             foreach (var coat in coats)
             {
@@ -83,16 +98,22 @@ namespace Jabulba.AvatarAccessoryFitter
                 Parallel.For(0, count, i => outwards[i] = outward(places[i] = coat.Points[vertices[i]]));
                 var moves = new float[count];
                 var moved = new bool[count];
+                Array.Copy(places, now, count);
+                var over = new List<Cover>[faces.Length];
                 List<Cover> Covering()
                 {
-                    for (int i = 0; i < count; i++) now[i] = moved[twins[i]] ? places[i] - outwards[i] * moves[twins[i]] : places[i];
-                    var parts = new List<Cover>[(faces.Length + 63) / 64];
-                    Parallel.For(0, parts.Length, part =>
+                    // Faces that stayed in place cover the same as before.
+                    for (int i = 0; i < count; i++) if (moved[twins[i]]) now[i] = places[i] - outwards[i] * moves[twins[i]];
+                    Parallel.ForEach(Partitioner.Create(0, faces.Length), range =>
                     {
-                        parts[part] = new List<Cover>();
-                        for (int i = 64 * part; i < Mathf.Min(faces.Length, 64 * (part + 1)); i++) Over(i, now[faces[i].A], now[faces[i].B], now[faces[i].C], parts[part]);
+                        for (int i = range.Item1; i < range.Item2; i++)
+                        {
+                            var (a, b, c) = faces[i];
+                            if (over[i] != null && !moved[twins[a]] && !moved[twins[b]] && !moved[twins[c]]) continue;
+                            Over(i, now[a], now[b], now[c], over[i] = new List<Cover>());
+                        }
                     });
-                    return parts.SelectMany(part => part).ToList();
+                    return over.SelectMany(covers => covers).ToList();
                 }
                 void Over(int face, Vector3 a, Vector3 b, Vector3 c, List<Cover> covers)
                 {
@@ -122,9 +143,9 @@ namespace Jabulba.AvatarAccessoryFitter
                     group[Root(twins[faces[face].C])] = Tuft(face);
                 }
                 var thick = covering.Where(cover => cover.Need > most).Select(cover => Tuft(cover.Face)).ToHashSet();
-                TooThick |= thick.Count > 0;
                 var limits = new float[count];
                 for (int i = 0; i < count; i++) if (twins[i] == i) limits[i] = Mathf.Clamp(room(places[i]) + shoulders * Into, 0, most * 1.5f);
+                var last = covering.ToArray();
                 for (int round = 0; round < 5; round++)
                 {
                     covering.RemoveAll(cover => thick.Contains(Tuft(cover.Face)) || cover.Need > most);
@@ -146,6 +167,13 @@ namespace Jabulba.AvatarAccessoryFitter
                         }
                     for (int i = 0; i < count; i++) moves[i] += more[i];
                     covering = Covering();
+                    last = covering.ToArray();
+                }
+                foreach (var cover in last)
+                {
+                    var (a, b, c) = faces[cover.Face];
+                    var point = now[a] * cover.Weights.x + now[b] * cover.Weights.y + now[c] * cover.Weights.z;
+                    left.Add(Vector3Int.FloorToInt((point - outward(point) * (cover.Need - shoulders * Margin)) / grid));
                 }
                 for (int i = 0; i < count; i++)
                     if (moves[twins[i]] > 0) coat.Moves[vertices[i]] = outwards[i] * -moves[twins[i]];

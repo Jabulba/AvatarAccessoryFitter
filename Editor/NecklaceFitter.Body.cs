@@ -22,13 +22,16 @@ namespace Jabulba.AvatarAccessoryFitter
             /// <summary>What holds the cord and the pendant. This is one and the same unless they are set to different amounts of fur.</summary>
             internal BodyVolume Volume, PendantVolume;
             internal FittingSurfacePreview Support, PendantSupport;
+            FittingSurfacePreview bareSupport;
+            /// <summary>The body without any fur that holds the necklace.</summary>
+            internal FittingSurfacePreview BareSupport => bareSupport ??= Volume == Bare ? Support : FittingSurfacePreview.Layer(Bare.Skin, Support.Selections[0]);
 
             /// <summary>The same meshes, for other amounts of fur.</summary>
             internal BodyCache(Hash128 meshes, Hash128 signature, BodyCache same)
             {
                 (Meshes, Signature) = (meshes, signature);
                 if (same?.Meshes != meshes) return;
-                (Bare, Skin, Fur, Body) = (same.Bare, same.Skin, same.Fur, same.Body);
+                (Bare, Skin, Fur, Body, bareSupport) = (same.Bare, same.Skin, same.Fur, same.Body, same.bareSupport);
                 Sunk.AddRange(same.Sunk);
             }
         }
