@@ -77,16 +77,14 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // Fur over the necklace is no reason to stop an upload.
-        static bool TryPress(string necklace, Action press)
+        static void TryPress(string necklace, Action press)
         {
             try { press(); }
             catch (Exception error)
             {
                 Debug.LogException(error);
                 Debug.LogWarning($"The fur over “{necklace}” could not be pressed under it.");
-                return false;
             }
-            return true;
         }
 
         static (string stop, string warning) Fit(GameObject avatar, FittedNecklace waiting, out PressedFur fur)
