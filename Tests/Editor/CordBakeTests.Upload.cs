@@ -277,6 +277,46 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(joint.GetComponent<FittedNecklace>(), Is.Null);
         }
 
+        GameObject FitOffsetLoop(float offset)
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, new List<Object>());
+            first.transform.localScale = Vector3.one;
+            first.transform.position = new Vector3(offset, 1.45f, 0);
+            first.transform.SetParent(avatar.transform);
+            window.Select(first);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            return avatar;
+        }
+
+        [Test]
+        public void SwingChecksIgnoredDetailsWhereTheyWillBeOnUpload()
+        {
+            if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var avatar = FitOffsetLoop(.55f);
+            var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            first.transform.SetParent(spine);
+            var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            detail.name = "Ignore";
+            detail.transform.SetParent(first.transform, false);
+            detail.transform.position = Fitter.Landmark(CordLandmark.Front).Value;
+            detail.transform.localScale = Vector3.one * .004f;
+            window.Select(first);
+            Assert.That(Fitter.Pieces.Single(p => p.Renderer.gameObject == detail).Role, Is.EqualTo(PieceRole.Ignore));
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(30);
+            var before = detail.transform.localToWorldMatrix;
+            Assert.That(window.Apply(_ => true), Is.True, Fitter.LastBakeError);
+            Assert.That(window.SetUpSwing(new SwingSettings { on = true }), Is.False);
+            Assert.That(Fitter.SwingError, Does.Contain("something else hangs on it"));
+            var result = Upload(avatar, first.name);
+            Assert.That(result.uploads, Is.True);
+            Assert.That(PhysBones(result.necklace), Is.Empty);
+            Assert.That(detail.transform.localToWorldMatrix, Is.EqualTo(before));
+            AssetDatabase.DeleteAsset(Temporary);
+        }
+
         [Test]
         public void AnUploadStopsForAProblemThatNobodySaw()
         {

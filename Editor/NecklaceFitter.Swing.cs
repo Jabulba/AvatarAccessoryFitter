@@ -567,11 +567,14 @@ namespace Jabulba.AvatarAccessoryFitter
         // A charm that the tool leaves alone would stay behind in the air.
         bool HangsOnTheCord(CordFitPreview fit, CordWeight[] weights)
         {
+            var details = pieces.Where(piece => piece.Role is PieceRole.Ignore or PieceRole.Unknown && Draws(piece.Renderer)).ToArray();
+            if (details.Length == 0) return false;
+            // The scene may still have the whole necklace off to one side.
+            using var pose = PoseIn(fit);
             float loop = Vector3.Distance(fit.Front, fit.Path[fit.LandmarkSection(CordLandmark.Back)]);
-            return pieces.Any(piece =>
+            return details.Any(piece =>
             {
-                if (piece.Role is not (PieceRole.Ignore or PieceRole.Unknown) || !Draws(piece.Renderer)) return false;
-                var center = piece.Renderer.transform.TransformPoint(piece.Bounds.center);
+                var center = pose.Copy(piece.Renderer.transform).TransformPoint(piece.Bounds.center);
                 int near = Enumerable.Range(0, fit.Path.Count).OrderBy(i => (fit.Path[i] - center).sqrMagnitude).First();
                 return weights[near].Moving > .05f && Vector3.Distance(fit.Path[near], center) < loop * .3f;
             });
