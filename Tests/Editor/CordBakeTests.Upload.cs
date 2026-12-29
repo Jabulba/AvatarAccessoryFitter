@@ -49,11 +49,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var holder = necklace.GetComponent<FittedNecklace>();
             Assert.That(holder, Is.Not.Null);
             Assert.That(Parts(necklace).Replace($"\n{name} FittedNecklace 0 True ", ""), Is.EqualTo(original));
-            Assert.That(Vector3.Distance(necklace.transform.position, place), Is.GreaterThan(.01f), "It is not in its place.");
+            Assert.That(necklace.transform.position, Is.EqualTo(place));
             bool fromEarlierVersion = swings && model == "GoodRig";
             void MakeOlder(bool bends)
             {
                 using var values = new SerializedObject(necklace.GetComponent<FittedNecklace>());
+                // Earlier versions moved the necklace and recorded where it had been.
+                values.FindProperty("plan.keepsPlacement").boolValue = false;
+                values.FindProperty("plan.position").vector3Value = Vector3.right;
+                values.FindProperty("plan.rotation").quaternionValue = Quaternion.identity;
                 values.FindProperty("plan.choices.swing.settings.bends").boolValue = bends;
                 values.FindProperty("plan.choices.swing.settings.falls").boolValue = false;
                 values.ApplyModifiedPropertiesWithoutUndo();
@@ -102,7 +106,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(AssetDatabase.GetAllAssetPaths().Except(files).All(path => path.StartsWith(Temporary)), Is.True);
             AssetDatabase.DeleteAsset(Temporary);
 
-            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            if (fromEarlierVersion)
+            {
+                Assert.That(window.RestoreOriginal(), Is.False);
+                Assert.That(Fitter.HistoryProblem, Does.Contain("placement"));
+                Assert.That(Fitter.FitsOnUpload, Is.True);
+                Assert.That(necklace.transform.position, Is.EqualTo(place));
+            }
+            Assert.That(window.RestoreOriginal(fromEarlierVersion), Is.True, Fitter.HistoryProblem);
             Assert.That(Parts(necklace), Is.EqualTo(original));
             Assert.That(Vector3.Distance(necklace.transform.position, place), Is.LessThan(.00001f));
             Undo.PerformUndo();

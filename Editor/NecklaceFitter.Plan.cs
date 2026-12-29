@@ -12,11 +12,13 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         // Points at objects directly, so that a copy of the necklace or of the whole avatar finds its own.
         [SerializeField] internal FitVersion choices;
-        // Where the necklace was before the fit.
+        [SerializeField] internal bool attachesByHand;
+        [SerializeField] internal bool keepsPlacement;
+        // Earlier versions moved the necklace. Keep their original placement on file
+        // until the user removes the fit, even when they save the scene again.
         [SerializeField] internal Transform parent;
         [SerializeField] internal Vector3 position;
         [SerializeField] internal Quaternion rotation;
-        [SerializeField] internal bool attachesByHand;
 
         internal PlannedFit With(Action<PlannedFit> change)
         {
@@ -28,7 +30,7 @@ namespace Jabulba.AvatarAccessoryFitter
         }
     }
 
-    // The scene only gets the necklace in its place. NecklaceFitter.Build makes the rest.
+    // The scene only gets the choices. NecklaceFitter.Build fits the copy of the avatar.
     public sealed partial class NecklaceFitter
     {
         /// <summary>The VRChat SDK is in this project, so a fit can wait until the avatar is uploaded or played.</summary>
@@ -44,7 +46,7 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>The fit that the necklace has in the scene, or gets during the upload.</summary>
         internal FitVersion CurrentFit => BakedVersion ?? Planned?.choices;
 
-        /// <summary>Put the necklace in its place and remember this fit for the upload and for Play mode. This is one step to undo.</summary>
+        /// <summary>Remember this fit for the upload and for Play mode. This is one step to undo.</summary>
         public bool FitOnUpload(bool overwriteEdits = false) => FitOnUpload(null, overwriteEdits);
 
         internal bool FitOnUpload(Func<BakeReview, bool> confirm, bool overwriteEdits = false)
@@ -74,8 +76,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     fit = PathConfirmed ? PreviewEditedFit() : null;
                     if (fit == null) throw new InvalidOperationException(PathProblem ?? AutomaticFitProblem);
                 }
-                var root = necklace.transform;
-                var plan = (Planned ?? new PlannedFit { choices = new FitVersion(), parent = root.parent, position = root.localPosition, rotation = root.localRotation }).With(next =>
+                var plan = (Planned ?? new PlannedFit { choices = new FitVersion(), keepsPlacement = true }).With(next =>
                 {
                     next.choices = CaptureChoices(true);
                     next.choices.failures = review.FailedChecks.ToArray();
@@ -83,11 +84,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     next.choices.measuredClearanceMm = fit.Clearance.MeasuredMm;
                     next.choices.swing = new SavedSwing { settings = swing.Copy() };
                 });
-                var (position, rotation) = RootPose(fit);
                 Progress.Report(.7f);
-                Undo.RecordObject(root, "Apply necklace fit");
-                MoveRoot(root, position, rotation);
-                KeepOverride(root);
                 if (!PlanHolder) Undo.AddComponent<FittedNecklace>(necklace);
                 Remember(plan);
                 return true;
@@ -127,29 +124,13 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>Every other way to change the necklace starts from the original.</summary>
         bool WithoutPlan(string action, Func<bool> change) => !PlanHolder ? change() : AsOneStep(action, () =>
         {
-            TakeOffPlan(action);
+            Undo.DestroyObjectImmediate(PlanHolder);
             return change();
         });
 
-        void TakeOffPlan(string action)
+        /// <summary>The upload will use the same choices as the preview.</summary>
+        bool Plans()
         {
-            var root = necklace.transform;
-            // Under another parent the old position means nothing.
-            if (Planned is PlannedFit plan && plan.parent == root.parent)
-            {
-                Undo.RecordObject(root, action);
-                root.SetLocalPositionAndRotation(plan.position, plan.rotation);
-                KeepOverride(root);
-            }
-            Undo.DestroyObjectImmediate(PlanHolder);
-        }
-
-        /// <summary>The upload would make exactly this fit, and the necklace is already where that puts it.</summary>
-        bool Plans(CordFitPreview fit)
-        {
-            var root = necklace.transform;
-            var (position, rotation) = RootPose(fit);
-            if ((position - root.position).sqrMagnitude > 1e-10f || Quaternion.Angle(rotation, root.rotation) > .01f) return false;
             FitVersion now = CaptureChoices(true), then = Planned.choices;
             // Following the marks on the mesh rounds them.
             float limit = geometry.Mesh.bounds.size.magnitude * 1e-4f;
@@ -194,7 +175,7 @@ namespace Jabulba.AvatarAccessoryFitter
             });
         }
 
-        /// <summary>The necklace with this fit. A fit that waits for the upload has not moved anything in the scene but the necklace itself.</summary>
+        /// <summary>Place the preview copies where they will be on upload.</summary>
         CandidatePose PoseIn(CordFitPreview fit)
         {
             var pose = new CandidatePose();

@@ -32,7 +32,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return solid == null ? null : solidFit;
         }
 
-        // A planned fit only moved the necklace in the scene. Read its saved choices without touching the draft.
+        // A planned fit lives on the component. Read its saved choices without touching the draft.
         void ReadAppliedFit()
         {
             if (!showOriginal || shown != FitStep.Adjust || !fitter.FitsOnUpload)
