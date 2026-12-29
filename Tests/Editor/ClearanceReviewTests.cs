@@ -86,6 +86,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ACordInsideUnevenSkinIsMeasuredInAMoment()
+        {
+            // Every face of the skin cuts what is left of the space inside the cord into more pieces.
+            var thick = CordPathTests.PlainLoop(48, 12, .004f);
+            loop.GetComponent<MeshFilter>().sharedMesh = thick;
+            const int squares = 24;
+            var random = new System.Random(1);
+            seam.triangles = System.Array.Empty<int>();
+            seam.vertices = Enumerable.Range(0, (squares + 1) * (squares + 1)).Select(i => new Vector3((i % (squares + 1) - squares / 2) * .008f,
+                (float)random.NextDouble() * .006f - .003f, (i / (squares + 1) - squares / 2) * .008f)).ToArray();
+            seam.triangles = Enumerable.Range(0, squares * squares).SelectMany(i =>
+            {
+                int a = i / squares * (squares + 1) + i % squares, b = a + squares + 1;
+                return new[] { a, b, a + 1, a + 1, b, b + 1 };
+            }).ToArray();
+            try
+            {
+                var review = window.Workflow;
+                window.Select(loop);
+                Assert.That(review.ConfirmPath(), Is.True, review.PathProblem);
+                review.SetCordClearance(-10);
+                var fit = review.PreviewAutomaticFit();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Assert.That(fit.Clearance.MeasuredMm, Is.LessThan(-1));
+                Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(10));
+            }
+            finally { Object.DestroyImmediate(thick); }
+        }
+
+        [Test]
         public void ASeamInsideOneClaspFaceShowsTheInheritedOrOverriddenShortfall()
         {
             var barrel = GameObject.CreatePrimitive(PrimitiveType.Cube);
