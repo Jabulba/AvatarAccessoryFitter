@@ -134,6 +134,24 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.CaptureFittingSurface().Selections[1].Pieces[collar].Included, Is.False);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ClippingPicksFromTheNewMeshBeforeTheWindowRefreshes(bool keepCollar)
+        {
+            var body = Surface("Body", Chest);
+            body.transform.localScale = Vector3.one * 2;
+            Fitter.AddFittingSurface(body);
+            var shirt = Surface("Shirt", Chest, Collar);
+            Fitter.AddFittingSurface(shirt);
+            _ = window.Step; // The window now shows the old shirt.
+
+            shirt.GetComponent<MeshFilter>().sharedMesh = keepCollar ? MeshWithPatches(Collar, Chest) : MeshWithPatches(Chest);
+            Assert.That(window.ToggleClipping(Neck, alone: true), Is.EqualTo(keepCollar));
+            var pieces = Fitter.CaptureFittingSurface().Selections[1].Pieces;
+            Assert.That(pieces.Last().Included, Is.True, "Clicking at the neck must leave the chest alone.");
+            if (keepCollar) Assert.That(pieces[0].Included, Is.False);
+        }
+
         [Test]
         public void ReplacingAShirtRetainsRecognizableExclusionsAndFlagsEveryLostOrAmbiguousOne()
         {

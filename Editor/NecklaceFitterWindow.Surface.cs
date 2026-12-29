@@ -12,8 +12,9 @@ namespace Jabulba.AvatarAccessoryFitter
         FittingSurfacePreview displayedSurface;
         IReadOnlyList<FittingSurfaceSelection> SurfaceChoices =>
             displayedSurface?.Selections ?? System.Array.Empty<FittingSurfaceSelection>();
-        // While the window still works on a change, what it shows is a step behind.
-        FittingSurfacePreview SurfaceNow => stale || displayedSurface == null ? fitter.CaptureFittingSurface() : displayedSurface;
+        // A mesh can be replaced between checks. Its piece numbers may already mean something else.
+        FittingSurfacePreview SurfaceNow => stale || displayedSurface == null || fitter.SceneChanged()
+            ? fitter.CaptureFittingSurface() : displayedSurface;
         FittingSurfacePreview wiredSurface;
         Mesh surfaceWire;
         // The mesh under the mouse in this window is tinted in the Scene view.
