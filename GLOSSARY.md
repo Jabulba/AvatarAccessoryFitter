@@ -96,9 +96,9 @@ The proposed shape and placement of the necklace on the chosen **fitting surface
 
 An adjustment the creator makes to the **cord path** relative to the **automatic fit**, such as lifting the **cord** at one shoulder or widening the **drape**.
 
-**Breath**
+**Body change**
 
-The movement of the **fitting surface** while an animation of the avatar changes its shape. The necklace can follow it, with the **cord** bending and the **pendant** moving as one rigid part.
+A change of the **fitting surface** that a blend shape of the avatar makes in game, such as breathing or a muscle slider. The necklace can follow it, with the **cord** bending and the **pendant** moving as one rigid part.
 
 **Original setup**
 

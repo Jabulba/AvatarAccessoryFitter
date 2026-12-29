@@ -10,7 +10,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         sealed partial class CandidatePose
         {
-            /// <summary>A part that moves with a breath needs a skinned copy.</summary>
+            /// <summary>A part that moves with the body needs a skinned copy.</summary>
             internal Renderer Show(Renderer source, Mesh mesh, bool moves = false)
             {
                 Renderer shown;
@@ -60,9 +60,10 @@ namespace Jabulba.AvatarAccessoryFitter
             readonly CandidatePose pose = new();
             readonly List<Renderer> hidden = new();
             readonly List<Mesh> meshes = new();
-            readonly List<(SkinnedMeshRenderer skin, int index, AnimationCurve curve)> moving = new();
+            readonly List<(SkinnedMeshRenderer skin, int index)> moving = new();
 
-            internal SolidPreview(NecklaceFitter fitter, CordFitPreview fit, BreathFit breath = null, PressedFur fur = null)
+            /// <param name="follow">How the necklace follows the one shape that <see cref="MoveBody"/> changes.</param>
+            internal SolidPreview(NecklaceFitter fitter, CordFitPreview fit, BodyFollow follow = null, PressedFur fur = null)
             {
                 try
                 {
@@ -70,38 +71,37 @@ namespace Jabulba.AvatarAccessoryFitter
                     var placed = fitter.PlaceCord(fit);
                     fitter.ShapeCord(mesh, fit, placed);
                     var others = fitter.ShapeOthers(fit);
-                    if (breath != null && fitter.cord is SkinnedMeshRenderer) fitter.AddCordShapes(mesh, breath, placed);
+                    if (follow != null && fitter.cord is SkinnedMeshRenderer) fitter.AddCordShapes(mesh, follow, placed);
                     fitter.PlaceParts(fit, pose.Copy);
                     fitter.Rebind(fitter.cord, mesh, placed, pose.Copy);
                     foreach (var shaped in others) fitter.Rebind(shaped.Renderer, Keep(shaped.Mesh), shaped.Placed, pose.Copy);
-                    var parts = breath == null ? Array.Empty<Renderer>() : fitter.BreathingParts(fit);
+                    var parts = follow == null ? Array.Empty<Renderer>() : fitter.FollowingParts(fit);
                     foreach (var renderer in RenderersOf(fitter.necklace).ToArray())
                     {
                         if (!Draws(renderer) || renderer.forceRenderingOff || !Shown(renderer.transform)) continue;
                         bool moves = parts.Contains(renderer);
                         var shape = renderer == fitter.cord ? mesh : ShapeOf(renderer, others);
                         var shown = pose.Show(renderer, shape, moves);
-                        if (moves) ((SkinnedMeshRenderer)shown).sharedMesh = Keep(fitter.BreathMesh(renderer, shown, shape, breath, placed));
-                        if (moves || breath != null && renderer == fitter.cord)
+                        if (moves) ((SkinnedMeshRenderer)shown).sharedMesh = Keep(fitter.FollowMesh(renderer, shown, shape, follow, placed));
+                        if (moves || follow != null && renderer == fitter.cord)
                         {
                             var skin = (SkinnedMeshRenderer)shown;
-                            int first = skin.sharedMesh.blendShapeCount - breath.Channels.Count;
-                            for (int i = 0; i < breath.Channels.Count; i++) moving.Add((skin, first + i, breath.Channels[i].Shape.Curve));
+                            moving.Add((skin, skin.sharedMesh.blendShapeCount - 1));
                         }
                         Hide(renderer);
-                        if (BreathCopyOf(renderer) is SkinnedMeshRenderer baked && baked) Hide(baked);
+                        if (MovingCopyOf(renderer) is SkinnedMeshRenderer baked && baked) Hide(baked);
                     }
-                    // Press the fur of copies, and let them breathe too. The avatar itself does not change.
+                    // Press the fur of copies, and let them move too. The avatar itself does not change.
                     var bodies = new Dictionary<SkinnedMeshRenderer, SkinnedMeshRenderer>();
                     foreach (var coat in fur?.Coats ?? new())
                     {
                         if (!coat.Skin || coat.Skin.forceRenderingOff) continue;
-                        var (shown, pressed) = pose.Show(coat, breath?.Clip.Shapes.Any(shape => shape.Skins.Contains(coat.Skin)) == true);
+                        var (shown, pressed) = pose.Show(coat, follow?.Moves(coat.Skin) == true);
                         Keep(pressed);
                         if (shown is SkinnedMeshRenderer moves) bodies[coat.Skin] = moves;
                         Hide(coat.Skin);
                     }
-                    foreach (var skin in breath?.Clip.Shapes.SelectMany(shape => shape.Skins).Distinct() ?? Array.Empty<SkinnedMeshRenderer>())
+                    foreach (var skin in follow?.Channels[0].Shape.Skins ?? Array.Empty<SkinnedMeshRenderer>())
                     {
                         if (!bodies.TryGetValue(skin, out var copy))
                         {
@@ -109,9 +109,9 @@ namespace Jabulba.AvatarAccessoryFitter
                             copy = (SkinnedMeshRenderer)pose.Show(skin, skin.sharedMesh);
                             Hide(skin);
                         }
-                        foreach (var shape in breath.Clip.Shapes)
-                            if (shape.Skins.Contains(skin)) moving.Add((copy, skin.sharedMesh.GetBlendShapeIndex(shape.Name), shape.Curve));
+                        moving.Add((copy, skin.sharedMesh.GetBlendShapeIndex(follow.Channels[0].Shape.Name)));
                     }
+                    if (follow != null) MoveBody(follow.Channels[0].Value);
                     foreach (var root in pose.Roots) SceneVisibilityManager.instance.DisablePicking(root, true);
                 }
                 catch
@@ -145,10 +145,10 @@ namespace Jabulba.AvatarAccessoryFitter
 
             internal bool Alive => pose.Alive;
 
-            /// <summary>Show this moment of the breath.</summary>
-            internal void Breathe(float time)
+            /// <summary>Show the body and the necklace with another value of the shape.</summary>
+            internal void MoveBody(float value)
             {
-                foreach (var (skin, index, curve) in moving) if (skin) skin.SetBlendShapeWeight(index, curve.Evaluate(time));
+                foreach (var (skin, index) in moving) if (skin) skin.SetBlendShapeWeight(index, value);
             }
 
             public void Dispose()

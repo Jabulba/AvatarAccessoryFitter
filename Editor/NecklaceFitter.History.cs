@@ -108,10 +108,10 @@ namespace Jabulba.AvatarAccessoryFitter
                             if (inherited.GetBlendShapeWeight(i) != current.BlendShapeWeights[i])
                                 recorded.Add($"m_BlendShapeWeights.Array.data[{i}]");
                     var live = SetupOverride.Capture(target).Select(change => change.Path).Where(FittingField);
-                    // Trying out the breath in the Inspector changes nothing worth keeping.
-                    bool Breath(string path) => path == "m_BlendShapeWeights.Array.size" ||
+                    // Trying out the shapes of the body in the Inspector changes nothing worth keeping.
+                    bool OfTheBody(string path) => path == "m_BlendShapeWeights.Array.size" ||
                         path.StartsWith("m_BlendShapeWeights.") && !Enumerable.Range(0, current.BlendShapeWeights.Count).Any(i => path == $"m_BlendShapeWeights.Array.data[{i}]");
-                    if (!recorded.Where(path => !Breath(path)).ToHashSet().SetEquals(live.Where(path => !Breath(path)))) conflicts.Add(target.name + " prefab overrides");
+                    if (!recorded.Where(path => !OfTheBody(path)).ToHashSet().SetEquals(live.Where(path => !OfTheBody(path)))) conflicts.Add(target.name + " prefab overrides");
                 }
                 if (root.transform != renderer.transform || !carried)
                     CheckTransform(conflicts, "Cord", renderer.transform, current.LocalPosition, current.LocalRotation, current.LocalScale);
@@ -168,7 +168,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Undo.RegisterCompleteObjectUndo(this, action);
             try
             {
-                TakeOffBreath(action, operation == SetupAction.Restore);
+                TakeOffFollow(action, operation == SetupAction.Restore);
                 foreach (var target in targets.Where(setup.RecordsOverridesOf).ToArray())
                 {
                     RestorePrefabProperties(setup, target);
@@ -209,7 +209,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 else swing = new SwingSettings();
                 if (operation == SetupAction.Switch)
                 {
-                    WearBreath(version.breath);
+                    WearFollow(version.breath);
                     WearSwing(version.swing);
                 }
                 Undo.FlushUndoRecordObjects();
@@ -297,7 +297,8 @@ namespace Jabulba.AvatarAccessoryFitter
             rightShoulderLiftMm = version.rightShoulderLiftMm;
             leftShoulderLiftMm = version.leftShoulderLiftMm;
             breathing = version.breath?.clip;
-            breathingChosen = version.breathingChosen;
+            follow = version.follow;
+            followExceptions = version.followExceptions?.ToList() ?? new List<string>();
             swing = version.swing?.settings.Copy() ?? new SwingSettings();
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
 

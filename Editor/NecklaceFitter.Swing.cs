@@ -96,7 +96,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal SwingSettings settings = new();
         /// <summary>The pendant's own object when that already turns around the right point, or null for an added bone.</summary>
         [SerializeField] internal string node;
-        [SerializeField] internal SavedBreath.Carrier[] carriers = Array.Empty<SavedBreath.Carrier>();
+        [SerializeField] internal SavedFollow.Carrier[] carriers = Array.Empty<SavedFollow.Carrier>();
         [SerializeField] internal SavedJoint cord, pendant;
         [SerializeField] internal SavedJoint[] charms = Array.Empty<SavedJoint>();
         /// <summary>The bones of a cord that bends: upper and lower, and then left and right if the sides move on their own.
@@ -164,7 +164,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // Something else can have the same name.
         bool IsSwingBone(Transform node) => node.name is CordBone or SwingBone or CharmBone or AllBone or StillBone or FrontBone or LeftBone or RightBone && node.parent && (node.parent == necklace.transform
             ? node.name is not (FrontBone or LeftBone or RightBone) && (BakedVersion?.swing is { carriers: { Length: > 0 } } || necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true)
-                .Any(copy => IsBreathCopy(copy) && copy.bones.Any(bone => bone && bone.IsChildOf(node))))
+                .Any(copy => IsMovingCopy(copy) && copy.bones.Any(bone => bone && bone.IsChildOf(node))))
             : IsSwingBone(node.parent));
 
         bool AddedByUs(Transform node)
@@ -215,10 +215,10 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 swing = settings;
-                TakeOffBreath("Set up swing");
+                TakeOffFollow("Set up swing");
                 var next = swing.on ? WorkOutSwing(fit, version.swing, advice) : null;
                 Progress.Report(.7f);
-                WearBreath(version.breath);
+                WearFollow(version.breath);
                 WearSwing(next);
                 // The saved swing knows how to bring the necklace's own PhysBones back, so Undo has to change it together with
                 // the scene. Any other Undo call would close this record, so nothing may come between.
@@ -660,7 +660,7 @@ namespace Jabulba.AvatarAccessoryFitter
             .Concat(plan.CordBoneCount > 0 ? plan.Places.Beads.Where((_, i) => plan.Weights[plan.Places.Sections + i].Moving > 0).SelectMany(bead => bead.Parts).Select(part => part.Renderer) : Enumerable.Empty<Renderer>())
             .Distinct();
 
-        /// <summary>The mesh of this part with the applied fit, and with its breath if it has one.</summary>
+        /// <summary>The mesh of this part with the applied fit, and with the shapes of the body that it follows.</summary>
         Mesh FittedMesh(Renderer part)
         {
             string id = NecklaceHistory.Id(part);
@@ -668,12 +668,12 @@ namespace Jabulba.AvatarAccessoryFitter
             return worn ? worn : SharedMesh(part);
         }
 
-        SavedBreath.Carrier[] SwingMeshes(SavedSwing saved, SwingPlan plan)
+        SavedFollow.Carrier[] SwingMeshes(SavedSwing saved, SwingPlan plan)
         {
-            // The breathing copies are taken off now, but their meshes already hold the breath.
+            // The moving copies are taken off now, but their meshes already hold the shapes of the body.
             var version = BakedVersion;
             string path = AssetDatabase.GetAssetPath(version.Mesh);
-            var result = new List<SavedBreath.Carrier>();
+            var result = new List<SavedFollow.Carrier>();
             var root = necklace.transform.localToWorldMatrix;
             var frames = saved.Joints.Select(joint => root * joint.Frame).ToArray();
             foreach (var part in SwingingParts(plan).ToArray())
@@ -682,7 +682,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var mesh = SwingMesh(part, part, FittedMesh(part), plan, frames);
                 mesh.name = part.name + SwingSuffix;
                 AssetDatabase.AddObjectToAsset(mesh, path);
-                result.Add(new SavedBreath.Carrier { rendererId = id, mesh = mesh });
+                result.Add(new SavedFollow.Carrier { rendererId = id, mesh = mesh });
             }
             AssetDatabase.SaveAssetIfDirty(version.Mesh);
             return result.ToArray();
@@ -761,7 +761,12 @@ namespace Jabulba.AvatarAccessoryFitter
             for (int i = 0; i < points.Length; i++)
             {
                 points[i] = skin[i].MultiplyPoint3x4(points[i]);
-                if (normals.Length > 0) normals[i] = skin[i].inverse.transpose.MultiplyVector(normals[i]).normalized;
+                if (normals.Length > 0)
+                {
+                    // With the shapes of the body at 0 a normal can be shorter or longer, and is whole again with their values added.
+                    float length = normals[i].magnitude;
+                    normals[i] = skin[i].inverse.transpose.MultiplyVector(normals[i]).normalized * (Mathf.Abs(length - 1) < .001f ? 1 : length);
+                }
                 if (tangents.Length == 0) continue;
                 var along = skin[i].MultiplyVector(tangents[i]).normalized;
                 tangents[i] = new Vector4(along.x, along.y, along.z, tangents[i].w);
@@ -832,7 +837,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     var shown = pose.Show(part, shape, moving.Contains(part));
                     if (moving.Contains(part)) swinging.Add((part, (SkinnedMeshRenderer)shown, shape, ((SkinnedMeshRenderer)shown).bones));
                     Hide(part);
-                    if (BreathCopyOf(part) is SkinnedMeshRenderer worn && worn) Hide(worn);
+                    if (MovingCopyOf(part) is SkinnedMeshRenderer worn && worn) Hide(worn);
                 }
                 AddBones();
                 foreach (var coat in fur?.Coats ?? new())
@@ -876,6 +881,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     // Details in the same mesh stay still here.
                     copy.bones = BonesFor(copy, mesh, copy.transform, added);
                     copy.sharedMesh = mesh;
+                    fitter.BakedVersion?.breath?.Pose(copy);
                 }
 
                 static Transform Node(Vector3 place)
@@ -1031,18 +1037,19 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     var part = NecklaceHistory.Resolve<Renderer>(carrier.rendererId);
                     if (!part || !part.transform.IsChildOf(necklace.transform)) continue;
-                    // One copy can both breathe and swing.
-                    var copy = BreathCopyOf(part);
+                    // One copy can both follow the body and swing.
+                    var copy = MovingCopyOf(part);
                     bool linked = copy;
-                    if (!copy) copy = AddBreathCopy(part, SharedMesh(part), 0, SwingSuffix);
+                    if (!copy) copy = AddMovingCopy(part, SharedMesh(part), 0, SwingSuffix);
                     // Redo would bring the copy back as it was when it was made.
                     SceneEdit.Record(copy, action);
                     // Unity complains about a mesh that has more bones than its renderer.
                     copy.bones = BonesFor(part, carrier.mesh, copy.transform, bones);
                     copy.sharedMesh = carrier.mesh;
+                    BakedVersion?.breath?.Pose(copy);
                     copy.localBounds = Grown(copy.localBounds, copy.rootBone ? copy.rootBone : copy.transform, (saved.charms.Append(saved.pendant).Max(joint => Vector3.Distance(joint.pivot, joint.end)) * 2 +
                         travel) * 1000 * Mathf.Abs(necklace.transform.lossyScale.x));
-                    if (part == cord && !linked) RelinkBreath(copy);
+                    if (part == cord && !linked) RelinkFollow(copy);
                 }
             }
             RemoveOwn(saved);
@@ -1089,12 +1096,12 @@ namespace Jabulba.AvatarAccessoryFitter
         bool SwingWasEdited => WornSwing is SavedSwing worn && SwingDriver(worn) is Component bone && bone &&
             (worn.OnlyLimits ? worn.Before.Zip(worn.After, (before, after) => OwnBone(before) is Component own && own && !ReadLimits(own).Same(after)).Any(edited => edited) : !string.IsNullOrEmpty(worn.written) && Describe(bone) != worn.written);
 
-        // The breath moves the cord that is drawn.
-        void RelinkBreath(SkinnedMeshRenderer copy)
+        // The body moves the cord that is drawn.
+        void RelinkFollow(SkinnedMeshRenderer copy)
         {
-            if (BakedVersion?.breath is not { cordShapes: > 0 } breath) return;
-            RemoveBreathLinks();
-            LinkBreath(breath, necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(IsBreathCopy).Append(copy).Distinct().ToList());
+            if (BakedVersion?.breath is not { cordShapes: > 0 } body) return;
+            RemoveFollowLinks();
+            LinkFollow(body, necklace.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(IsMovingCopy).Append(copy).Distinct().ToList());
         }
 
         /// <summary>One PhysBone moves the cord, the pendant that hangs from it and all charms. Any of them can be missing.</summary>

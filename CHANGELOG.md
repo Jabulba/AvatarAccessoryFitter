@@ -14,7 +14,7 @@ First release.
 - Click fur in the Scene view to let the necklace pass through it instead of going around.
 - Attaches the necklace to a bone, directly or with a VRCFury Armature Link.
 - Lets the pendant, the charms and the front of the cord swing with one PhysBone that stops before the body, with one slider from heavy to light. The cord bends softly and falls away from the chest when the avatar bends down or lies on its side. Its sides can also move on their own. Checks PhysBones that the necklace came with. Needs the VRChat Avatars SDK.
-- Moves the necklace with the avatar's breathing. The animation is found for you, or choose your own. Needs VRCFury.
+- Moves the necklace along when the body changes in game, such as breathing, muscle sliders and flexing. What changes is found for you, and you can switch each of them off. Needs VRCFury.
 - Solid preview, a switch between the fitted and original necklace, and an option to hide fur and hair while you work.
 - Leaves the necklace in your scene as it is. The fit is made on the copy of the avatar that is uploaded or played, like VRCFury and Modular Avatar do. It can also change the necklace for good, and you can always adjust the fit or restore the original.
 - Works with PC and mobile versions of a necklace.

@@ -169,6 +169,33 @@ namespace Jabulba.AvatarAccessoryFitter
             return open;
         }
 
+        /// <summary>A bar like that with a checkbox for everything in it.</summary>
+        static bool CheckedBar(bool open, string title, string tip, string count, bool on, bool some, out bool clicked)
+        {
+            var rect = GUILayoutUtility.GetRect(0, 22, GUILayout.ExpandWidth(true));
+            Hand(rect);
+            var box = new Rect(rect.x + 22, rect.y + 2, 18, 18);
+            if (Event.current.type == EventType.Repaint)
+            {
+                bool hover = rect.Contains(Event.current.mousePosition);
+                Fill(rect, open || hover ? BarColor : BoxColor);
+                Edge(rect, EdgeColor);
+                EditorStyles.foldout.Draw(new Rect(rect.x + 6, rect.y + 3, 14, 16), false, false, open, false);
+                var style = Letters(EditorStyles.label, EditorStyles.label.normal.textColor, 0, false, TextAnchor.MiddleLeft);
+                style.Draw(new Rect(box.xMax + 2, rect.y, rect.width - box.width - 92, rect.height), title, false, false, false, false);
+                Letters(EditorStyles.label, MutedColor, 11, false, TextAnchor.MiddleRight).Draw(new Rect(rect.xMax - 68, rect.y, 60, rect.height), count, false, false, false, false);
+            }
+            EditorGUI.showMixedValue = some;
+            // The checkbox comes first, so that the bar does not take its click.
+            EditorGUI.BeginChangeCheck();
+            EditorGUI.Toggle(box, on);
+            clicked = EditorGUI.EndChangeCheck();
+            EditorGUI.showMixedValue = false;
+            if (GUI.Button(rect, new GUIContent("", tip), GUIStyle.none)) open = !open;
+            GUILayout.Space(4);
+            return open;
+        }
+
         static void Gap(float pixels = 6) => GUILayout.Space(pixels);
 
         static IDisposable Inset() => new EditorGUILayout.VerticalScope(new GUIStyle { padding = new RectOffset(8, 0, 0, 4) });

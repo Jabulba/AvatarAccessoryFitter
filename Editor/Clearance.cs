@@ -877,6 +877,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     rivals.Insert(0, face);
                 }
 
+                const int MostCuts = 1000;
+
                 void Deepest(Span<Point> polygon, in Triangle face, Layer layer)
                 {
                     region ??= new List<Point>(12);
@@ -885,7 +887,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     trimmed?.Clear();
                     foreach (var p in polygon) region.Add(p);
 
-                    while (region.Count > 0 && Depth < Maximum)
+                    for (int step = 0; region.Count > 0 && Depth < Maximum; step++)
                     {
                         if (layer.solids != null)
                         {
@@ -913,6 +915,16 @@ namespace Jabulba.AvatarAccessoryFitter
                         var a = region[peak];
                         var origin = face.Closest(a);
                         var n = (origin - a) * (1 / depth);
+                        // Very uneven skin can leave more corners after every cut. Nothing that is left is deeper than this one,
+                        // so the part is never said to be less deep than it is. Other skin needs far fewer steps.
+                        if (step == MostCuts)
+                        {
+                            Depth = depth;
+                            Outside = a;
+                            Surface = origin;
+                            Normal = n;
+                            return;
+                        }
                         // A known face will do if it shows that this corner is not deeper than the best so far.
                         int closer = -1;
                         double least = squared;

@@ -54,23 +54,28 @@ Only the copy that is uploaded or played gets the pressed fur, as one more blend
 - Fur behind the neck is only pressed with **Also lie on fur at the back**.
 - If a VRCFury toggle hides the necklace, the fur springs back. If you hide the necklace in another way, the fur stays pressed. It also stays pressed if one toggle shows the necklace while another one hides the object around it.
 
-## How breathing works
+## How the necklace follows the body
 
-The body breathes with blend shapes. The tool measures the skin under the necklace at every key of the animation and gives the necklace a blend shape of the same name, with one step for each key. A VRCFury Blendshape Link then copies the weight of the body’s shape to the necklace when you upload. It links only the breathing, never the necklace’s own sliders.
+The tool looks at every animation on your avatar and at every VRCFury toggle and slider, and lists the blend shapes that they change and that move the skin close to the necklace. For each of them it works out where the necklace goes with the shape at 0 and at 100, and gives the necklace a blend shape of the same name. Skin moves in a straight line between the two, and so does the necklace. A VRCFury Blendshape Link then copies the value of the body’s shape to the necklace when you upload. It links only these shapes, never the necklace’s own sliders.
 
+- The body can have any value from 0 to 100 while you fit. With that value, the necklace looks exactly like the fit. A shape with a value outside of that range is not in the list.
+- Several changes at the same time add up, like they do on the body.
 - The necklace gets closer to the body than at rest only if it cannot be avoided. The window tells you by how much when you press **Play**.
-- A pendant that is a separate object stays in one piece and keeps its swing. Unity can only move skinned meshes this way, so the pendant is drawn by a skinned copy named **(breathing)** underneath it, and its own renderer is switched off. This adds one skinned mesh to the avatar.
+- A shape counts as one that hides something if its name says so, or if it moves the skin by more than 8 cm. You can still switch it on.
+- Every shape makes the necklace’s meshes a bit larger, and an upload takes a few seconds longer with many of them. Switch off what you never use.
+- Necklaces that you fitted with an earlier version only follow the breathing animation that was chosen then, until you change something in the list.
+- A pendant that is a separate object stays in one piece and keeps its swing. Unity can only move skinned meshes this way, so the pendant is drawn by a skinned copy named **(moving)** underneath it, and its own renderer is switched off. This adds one skinned mesh to the avatar.
 - Toggles that switch the whole necklace or pendant on and off keep working. An animation that changes the pendant’s own renderer or material has to use the copy instead.
 - Charms move with the cord in the same way. Each charm that is a separate object also gets a skinned copy.
-- Several charms in one mesh go to different places, so the fit has to reshape that mesh. Without breathing or a swing, a copy named **(fitted)** then draws it. Something that you had hidden stays hidden.
-- A clasp that is a separate object stays still, because the neck hardly moves.
-- The body’s breathing shapes must be at 0 while you fit.
+- Several charms in one mesh go to different places, so the fit has to reshape that mesh. If it neither follows the body nor swings, a copy named **(fitted)** then draws it. Something that you had hidden stays hidden.
+- A clasp that is a separate object moves and turns with the cord at the neck, and gets a skinned copy too.
+- The bones of a swing stay where they are when the body changes. While the pendant swings, it can come off its ring by a few millimeters.
 
 All of this is added to the copy that is uploaded or played.
 
 ## How the swing works
 
-- The tool adds bones to the necklace, and draws the cord and the pendant with skinned copies named **(swinging)**. **Cord Swing** moves the upper half of the cord’s front, and **Front Swing** inside it the lower half. **Pendant Swing** hangs from that. If only the cord or the pendant can move, only its bones are added. Charms each get a **Charm Swing**, and everything is then inside an object named **Necklace Swing**. Their own renderers are switched off. With breathing, one copy does both. Your model and prefab files do not change.
+- The tool adds bones to the necklace, and draws the cord and the pendant with skinned copies named **(swinging)**. **Cord Swing** moves the upper half of the cord’s front, and **Front Swing** inside it the lower half. **Pendant Swing** hangs from that. If only the cord or the pendant can move, only its bones are added. Charms each get a **Charm Swing**, and everything is then inside an object named **Necklace Swing**. Their own renderers are switched off. If a part also follows the body, one copy does both. Your model and prefab files do not change.
 - If only the pendant swings and it is an object of its own that already turns around the right point, it gets the PhysBone itself and nothing else is added.
 - With **Also on their own**, the cord also gets a **Left Swing** and a **Right Swing**. They bend the sides between the shoulder and the front, and hang from a few more bones named **Still**. If the sides have no room to move on their own, these bones are left out.
 - Only the front of the cord moves. The movement fades out towards the shoulders, or towards the place you choose with **Swing ends at**. It always ends before the clasp and before the first hanging charm on each side, and the cord stays still if a charm hangs close to its middle. A cord that lies flat on the body stays still, and so does one with a detail on it that you set to **Ignore**, because the detail would stay behind.

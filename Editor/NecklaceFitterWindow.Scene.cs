@@ -13,7 +13,7 @@ namespace Jabulba.AvatarAccessoryFitter
         bool showOriginal;
         NecklaceFitter.SolidPreview solid;
         CordFitPreview solidFit;
-        BreathFit solidBreath;
+        BodyFollow solidFollow;
         PressedFur solidFur;
         bool solidHides;
 
@@ -25,24 +25,24 @@ namespace Jabulba.AvatarAccessoryFitter
             // Only while adjusting. The later steps show the necklace as it will really look.
             bool hide = showAutomaticFit && hideCovering && !Playing && shown == FitStep.Adjust;
             CordFitPreview wanted = null;
-            if (showAutomaticFit && !showOriginal && !Playing && !PlaysSwing && (PlaysBreath || Moving != null || !ShowsBakedResult || fitter.FitsOnUpload))
+            if (showAutomaticFit && !showOriginal && !Playing && !PlaysSwing && (PlaysFollow || Moving != null || !ShowsBakedResult || fitter.FitsOnUpload))
                 wanted = Moving ?? displayedFit;
             else if (shown == FitStep.Choose && !Playing) wanted = triedOn;
-            var breath = wanted != null && playing?.Rest == wanted ? playing : null;
+            var follow = wanted != null && playing?.Rest == wanted ? playing : null;
             var fur = wanted != null && wanted == furFit ? PressedNow : null;
             // The copies belong to the scene that was open and can vanish with it. Hidden fur has no copy.
-            bool keep = wanted == solidFit && breath == solidBreath && fur == solidFur && (fur == null || hide == solidHides) && (solid == null || solid.Alive);
+            bool keep = wanted == solidFit && follow == solidFollow && fur == solidFur && (fur == null || hide == solidHides) && (solid == null || solid.Alive);
             if (!keep) RemoveSolidPreview();
-            // The whole body breathes, including the parts that the necklace may pass through.
-            UpdateTrimmed(hide && !clipping && breath == null, fur);
+            // The whole body changes, including the parts that the necklace may pass through.
+            UpdateTrimmed(hide && !clipping && follow == null, fur);
             UpdateCovering(hide);
             if (keep) return;
             solidFit = wanted;
-            solidBreath = breath;
+            solidFollow = follow;
             solidFur = fur;
             solidHides = hide;
             if (wanted == null) return;
-            try { solid = new NecklaceFitter.SolidPreview(fitter, wanted, breath, fur); }
+            try { solid = new NecklaceFitter.SolidPreview(fitter, wanted, follow, fur); }
             // The bake review explains a fit that cannot become a mesh. Keep the window usable.
             catch (InvalidOperationException) { solid = null; }
         }
@@ -61,7 +61,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void RestoreScene()
         {
-            StopBreath();
+            StopFollow();
             StopSwing();
             StopClipping();
             UpdateCovering(false);
@@ -74,7 +74,7 @@ namespace Jabulba.AvatarAccessoryFitter
             solid?.Dispose();
             solid = null;
             solidFit = null;
-            solidBreath = null;
+            solidFollow = null;
             solidFur = null;
         }
 
@@ -92,7 +92,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             var fit = Moving ?? displayedFit;
             // The handles mark the fit at rest.
-            if (fit == null || showOriginal || PlaysBreath) return;
+            if (fit == null || showOriginal || PlaysFollow) return;
             using var draw = new Handles.DrawingScope(Color.white, Matrix4x4.identity);
             if (Event.current.type == EventType.Repaint && !Dragging && Moving == null) DrawProblems(fit);
             if (!clipping && shown == FitStep.Adjust) DrawGrips(fit);

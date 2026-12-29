@@ -168,12 +168,12 @@ namespace Jabulba.AvatarAccessoryFitter
             if (renderer == cord || !HasBones(renderer) || !necklace) return null;
             // This is also needed before the cord is known.
             var carriers = Histories.Where(item => item.Key && item.Value).SelectMany(item => item.Value.versions.Where(version => version.Mesh && version.Mesh == SharedMesh(item.Key)))
-                .SelectMany(version => version.breath?.carriers ?? Array.Empty<SavedBreath.Carrier>()).ToArray();
+                .SelectMany(version => version.breath?.carriers ?? Array.Empty<SavedFollow.Carrier>()).ToArray();
             if (carriers.Length == 0) return null;
             string id = NecklaceHistory.Id(renderer);
             var mesh = SharedMesh(renderer);
             var fitted = carriers.FirstOrDefault(carrier => carrier.rendererId == id).mesh;
-            // A breathing copy of a part that was not reshaped still has the original ones.
+            // A moving copy of a part that was not reshaped still has the original ones.
             return fitted && fitted.bindposeCount == mesh.bindposeCount && !fitted.bindposes.SequenceEqual(mesh.bindposes) ? fitted.bindposes : null;
         }
 

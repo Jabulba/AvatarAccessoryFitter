@@ -33,7 +33,7 @@ The window says **Your necklace is ready** when nothing is left to do. Save the 
 
 ### See the finished necklace
 
-The tool works like VRCFury and Modular Avatar: it leaves the necklace in your scene alone and makes the fit, the breathing and the swing on the copy of your avatar that is uploaded. You see the finished necklace
+The tool works like VRCFury and Modular Avatar: it leaves the necklace in your scene alone and makes the fit, the movement with the body and the swing on the copy of your avatar that is uploaded. You see the finished necklace
 
 - in the Scene view while the Necklace Fitter window is open,
 - in Play mode, if [VRCFury](https://vrcfury.com) or Modular Avatar is in your project,
@@ -82,13 +82,15 @@ A big mane that is part of the body can still push the cord away. To let it clip
 
 **Hide fur and hair near the neck** keeps the necklace in sight while you adjust it. It only affects the view during this step. Your avatar does not change.
 
-### Breathing
+### Follow body changes
 
-If your avatar has a breathing animation, the necklace can rise and fall with the chest. This needs [VRCFury](https://vrcfury.com).
+Breathing, muscle sliders, flexing: many avatars change the shape of their body in game. The necklace moves along, so it doesn’t sink into the chest or float in front of it. This needs [VRCFury](https://vrcfury.com) and works by itself.
 
-The tool looks for the animation and shows it under **Breathing** in the **Adjust** step. Press **Play** to watch it in the Scene view. If it is the wrong one, open the menu to pick another, choose **Use another animation…** to drag one in, or choose **Don’t breathe**.
+Open **Follow body changes** in the **Adjust** step to see everything that moves the skin under the necklace. The checkbox on the bar switches all of it on or off, and every line has its own. Press **Play** to watch one of them in the Scene view.
 
-The necklace follows the same blend shapes as the body, so it stays in step however the breathing is switched on or mixed. Breathing that moves bones instead of blend shapes is not supported yet. The necklace still follows the bone it is attached to.
+Changes that hide or shrink a part of the avatar are at the end of the list and switched off, because the necklace would follow them into the body.
+
+The necklace follows blend shapes. A body that changes by moving or scaling bones only takes the necklace along if it moves the bone that the necklace is attached to.
 
 ### Let the necklace swing
 
@@ -135,7 +137,8 @@ Fit each version of the necklace on its own avatar. Each one keeps its own setti
 | **“The necklace goes through …”** | Press **Lay It Over** to put it on top of that clothing, or **Leave It**. |
 | **“The cord bends sharply”** | This is only a hint. Press **Show** and check that you like how it looks. |
 | **“This necklace needs a hand”** | The tool could not tell the cord, clasp and pendant apart, or lost the cord’s path. Choose each piece’s role, or see [Trace the cord yourself](Documentation~/advanced.md#trace-the-cord-yourself). |
-| **“This animation does not change the shape of the body under the necklace”** | The animation moves bones or another mesh. Choose another animation, or **Don’t breathe**. |
+| **The necklace sinks into the body when I use a slider in game** | Open **Follow body changes** in the **Adjust** step and check that the slider’s shape is switched on. If it is not in the list, it does not move the skin under the necklace with a blend shape. |
+| **The pendant comes off its ring for a moment** | The pendant swings around the place where its ring was when you made the fit. If a body change moves it far away from there, a small gap can show while it swings. Set the body in the scene the way you wear it most, or let the pendant swing less. |
 | **“add a VRCFury Blendshape Link”** | The link is missing, or this version of VRCFury could not be set up automatically. Add the component to the necklace and fill it in as the message says. |
 | **“One step left”** | The necklace is not attached to your avatar yet. Choose **Chest** or **Neck** and press the green button. |
 | **“Upload with this necklace?”** | Something changed since you applied the fit, and now it has the problem that the message names. Press **Stop** and open the window to look at it, or **Upload Anyway**. |
