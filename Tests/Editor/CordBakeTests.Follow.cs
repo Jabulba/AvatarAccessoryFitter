@@ -158,17 +158,29 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [TestCase(0)]
         [TestCase(40)]
         [TestCase(100)]
-        public void TheCordKeepsItsGapWithEveryValueOfTheBody(float fitted)
+        [TestCase(40, true)]
+        public void TheCordKeepsItsGapWithEveryValueOfTheBody(float fitted, bool onUpload = false)
         {
             Breather(fitted);
-            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
-            var cord = Breathing(first).Single();
+            var necklace = first;
+            if (onUpload)
+            {
+                first.transform.SetParent(breather.transform, true);
+                Assert.That(Fitter.FitOnUpload(), Is.True, Fitter.LastBakeError);
+                Object.DestroyImmediate(window);
+                window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                window.Select(first);
+                Assert.That(Fitter.Avatar, Is.SameAs(breather));
+                necklace = Upload(breather, first.name).necklace;
+            }
+            else Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            var cord = Breathing(necklace).Single();
             var mesh = cord.sharedMesh;
             int index = mesh.GetBlendShapeIndex("Breathing");
             Assert.That(Enumerable.Range(0, mesh.GetBlendShapeFrameCount(index)).Select(i => mesh.GetBlendShapeFrameWeight(index, i)),
                 Is.EqualTo(fitted == 40 ? new[] { 40f, 100f } : new[] { 100f }));
             Assert.That(cord.GetBlendShapeWeight(index), Is.EqualTo(fitted));
-            Assert.That(first.GetComponent<MeshRenderer>().enabled, Is.False);
+            Assert.That(necklace.GetComponent<MeshRenderer>().enabled, Is.False);
 
             float Gap() => Drawn(cord).Min(point => point.y) - Drawn(chest).Max(point => point.y);
             float rest = Gap();
@@ -178,12 +190,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.PreviewEditedFit().Vertices.Max(point => still.Min(drawn => Vector3.Distance(drawn, point))), Is.LessThan(.00001f));
             foreach (float value in new[] { 0f, 20, 40, 75, 100 })
             {
-                Breathe(first, value);
+                Breathe(necklace, value);
                 Assert.That(Gap(), Is.EqualTo(rest).Within(.0001f), $"at {value}");
                 // The whole body rises straight up, so the cord has no reason to change its shape.
                 Assert.That(Drawn(cord).Select((point, i) => Vector3.Distance(point, still[i] + Vector3.up * (Rise * (value - fitted) * .01f))).Max(),
                     Is.LessThan(.0001f), $"at {value}");
             }
+            if (onUpload) AssetDatabase.DeleteAsset(Temporary);
         }
 
         [Test]
