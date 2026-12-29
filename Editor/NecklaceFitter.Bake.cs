@@ -105,13 +105,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 reviewedFit = null;
                 return new BakeReview { HardStop = issue };
             }
-            if (preview != reviewedFit || rolledBackChoices != null &&
-                (rolledBackMesh != SharedMesh(cord) || rolledBackChoices != JsonUtility.ToJson(CaptureChoices())))
+            bool pressed = pressFur && (onUpload || Building);
+            if (preview != reviewedFit || pressed != reviewedPressed || pressed && reviewedFur != furReview ||
+                rolledBackChoices != null && (rolledBackMesh != SharedMesh(cord) || rolledBackChoices != JsonUtility.ToJson(CaptureChoices())))
             {
                 rolledBackChoices = null;
                 rolledBackMesh = null;
-                lastReview = ReviewFit(preview);
-                reviewedFit = preview;
+                lastReview = ReviewFit(preview, pressed);
+                (reviewedFit, reviewedPressed, reviewedFur) = (preview, pressed, furReview);
             }
             return lastReview;
         }
@@ -119,6 +120,8 @@ namespace Jabulba.AvatarAccessoryFitter
         // Reuse measured output failures while this exact pose, geometry
         // and set of corrections remain current. Never retain consent.
         CordFitPreview reviewedFit;
+        bool reviewedPressed;
+        FurReview reviewedFur;
         BakeReview lastReview;
         string rolledBackChoices;
         Mesh rolledBackMesh;
@@ -393,7 +396,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 KeepOverride(owner);
                 Undo.FlushUndoRecordObjects();
                 Progress.Report(.7f);
-                var measured = MeasureOutput(preview, pose, null, others, out var clearance);
+                var measured = MeasureOutput(preview, pose, null, others, pressFur && Building, out var clearance);
                 Progress.Report(.8f);
                 if (!review.Includes(measured))
                 {

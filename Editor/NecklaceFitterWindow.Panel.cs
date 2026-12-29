@@ -241,14 +241,16 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 inTheWay = fitter.ClothingInTheWay(displayedFit, NearNeck);
                 Progress.Report(.6f);
+                // The review measures with the fur pressed, so find that first.
+                FindCoveringFur();
+                Progress.Report(.75f);
                 status = fitter.ReviewBake(displayedFit, NecklaceFitter.CanFitOnUpload);
-                offered = status.FailedChecks.Count > 0 ? FixFor(status.FailedChecks[0]) : default;
+                offered.Clear();
+                if (status.FailedChecks.Count > 0) offered.AddRange(FixesFor(status.FailedChecks[0]));
                 needsSceneSave = status.HardStop != null && fitter.NeedsSceneSave;
                 // This also finds fur right under the necklace, so the slider stays once the necklace lies on top.
                 onFur = fitter.OnFur(displayedFit, fitter.FurAtBack);
                 onFurAtBack = onFur || fitter.OnFur(displayedFit, true);
-                Progress.Report(.75f);
-                FindCoveringFur();
                 Progress.Report(.9f);
             }
             if (displayedFit != null && reachOf != fitter)
@@ -564,21 +566,20 @@ namespace Jabulba.AvatarAccessoryFitter
         // Fur that covers the shown fit, and what it was found for.
         PressedFur covering;
         CordFitPreview furFit;
-        List<AvatarMesh> furMeshes;
-        bool furBack;
         // Fur is only told apart from the body on an avatar with a neck.
         bool nearFur;
 
         PressedFur PressedNow => fitter.PressesFur ? covering : null;
+        // The upload presses the fur before it checks the fit.
+        bool ChecksPressed => fitter.PressesFur && NecklaceFitter.CanFitOnUpload;
 
         /// <summary>There is fur over the necklace that can be pressed under it.</summary>
         public bool CanPressFur => displayedFit != null && covering?.Coats.Count > 0;
 
         void FindCoveringFur()
         {
-            if (furFit == displayedFit && furMeshes == NearNeck && furBack == fitter.FurAtBack) return;
-            (furFit, furMeshes, furBack) = (displayedFit, NearNeck, fitter.FurAtBack);
-            covering = NecklaceFitter.CanFitOnUpload ? fitter.FurOver(displayedFit, NearNeck) : null;
+            furFit = displayedFit;
+            covering = NecklaceFitter.CanFitOnUpload ? fitter.ReviewFur(displayedFit, NearNeck).Fur : null;
         }
 
         void DrawPressFur()
@@ -593,7 +594,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             // Say what was found, so that nobody has to guess why nothing changes.
             if (Dragging) return;
-            if (covering == null) Whisper(fitter.FurAtBack ? "No fur covers the necklace right now." : "No fur covers the front of the necklace right now.");
+            if (covering == null) Whisper("No fur covers the necklace right now.");
             else if (covering.Coats.Count == 0) Whisper("The fur over the necklace is too thick to press and stays as it is.");
             else if (covering.TooThick) Whisper("Some fur is too thick to press and stays as it is.");
         }
@@ -651,7 +652,7 @@ namespace Jabulba.AvatarAccessoryFitter
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Show")) Locate(issue);
-                if (offered.label != null && GUILayout.Button(offered.label)) offered.fix();
+                foreach (var (label, fix) in offered) if (GUILayout.Button(label)) Later(fix);
             }
         }
 
@@ -664,21 +665,37 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // Worked out together with the review. Asking again for every step of a drag would measure the whole cord each time.
-        (string label, System.Action fix) offered;
+        readonly List<(string label, System.Action fix)> offered = new();
 
-        (string label, System.Action fix) FixFor(FailedFitCheck issue)
+        /// <summary>The red box offers to press the fur, because that is enough to solve the problem.</summary>
+        public bool OffersToPressFur => offered.Exists(item => item.label == PressLabel);
+        const string PressLabel = "Press the Fur";
+
+        IEnumerable<(string label, System.Action fix)> FixesFor(FailedFitCheck issue)
         {
+            if (issue.Check == "clearance" && NecklaceFitter.CanFitOnUpload && !fitter.PressesFur && fitter.PressingClears(displayedFit, issue.Part))
+                yield return (PressLabel, () =>
+                {
+                    fitter.SetPressFur(true);
+                    Refresh();
+                });
             if (issue.Part == "Cord" && issue.Check == "clearance")
                 foreach (var shoulder in new[] { CordLandmark.LeftShoulder, CordLandmark.RightShoulder })
-                    if (displayedFit.ShoulderClearance(shoulder) is ClearanceReading reading && reading.MeasuredMm <= issue.MeasuredMm + .001)
-                        return (shoulder == CordLandmark.LeftShoulder ? "Lift Left Shoulder" : "Lift Right Shoulder", () => LiftUntilClear(shoulder));
-            if (!fitter.HasAdjustments) return default;
-            return ("Reset Adjustments", () =>
-            {
-                fitter.ResetAdjustments();
-                Refresh();
-            });
+                    if (ShoulderGap(displayedFit, shoulder) is ClearanceReading reading && reading.MeasuredMm <= issue.MeasuredMm + .001)
+                    {
+                        yield return (shoulder == CordLandmark.LeftShoulder ? "Lift Left Shoulder" : "Lift Right Shoulder", () => LiftUntilClear(shoulder));
+                        yield break;
+                    }
+            if (fitter.HasAdjustments)
+                yield return ("Reset Adjustments", () =>
+                {
+                    fitter.ResetAdjustments();
+                    Refresh();
+                });
         }
+
+        ClearanceReading? ShoulderGap(CordFitPreview fit, CordLandmark shoulder) =>
+            fit.ShoulderClearance(shoulder, fitter.GapsOf(fit, "Cord", ChecksPressed).First().Faces);
 
         /// <summary>Lift the cord on this shoulder until it keeps its gap. Return to the automatic height if lifting cannot do that.</summary>
         public void LiftUntilClear(CordLandmark shoulder)
@@ -690,7 +707,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // Lifting one spot can make another the closest, so measure again after each step.
             for (int i = 0; i < 8; i++)
             {
-                var reading = baseline.WithCorrections(fitter, edits).ShoulderClearance(shoulder);
+                var reading = ShoulderGap(baseline.WithCorrections(fitter, edits), shoulder);
                 if (!reading.HasValue || reading.Value.Passes)
                 {
                     CommitShoulderLift(shoulder, lift);
@@ -703,8 +720,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         void Locate(FailedFitCheck issue)
         {
-            var reading = issue.Check != "clearance" ? (ClearanceReading?)null : issue.Part == "Cord" ? displayedFit.Clearance : displayedFit.PartNamed(issue.Part)?.Clearance;
-            if (reading.HasValue) Frame(reading.Value.OutsidePoint);
+            if (issue.Reading is ClearanceReading reading) Frame(reading.OutsidePoint);
             else if (displayedFit.PathFindings.Where(finding => finding.IsFailure).Select(finding => (int?)finding.Section).FirstOrDefault() is int section)
                 Locate(section);
         }

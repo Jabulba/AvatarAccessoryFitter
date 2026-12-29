@@ -226,5 +226,66 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             AssetDatabase.DeleteAsset(Temporary);
             foreach (var item in used.Append(humanoid).Append(shape)) Object.DestroyImmediate(item);
         }
+
+        [Test]
+        public void PressedFurMakesRoomForTheNecklace()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("The VRChat SDK is not installed in this project.");
+            var used = new List<Object>();
+            var (avatar, humanoid) = AvatarFitTests.BuildAvatar(.06f, used);
+            var body = avatar.transform.Find("Body").gameObject;
+            var plain = body.GetComponent<MeshFilter>().sharedMesh;
+            Object.DestroyImmediate(body.GetComponent<MeshRenderer>());
+            Object.DestroyImmediate(body.GetComponent<MeshFilter>());
+            var skin = body.AddComponent<SkinnedMeshRenderer>();
+            (skin.bones, skin.rootBone, skin.sharedMesh) = (new[] { avatar.transform }, avatar.transform, plain);
+            var necklace = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
+                "Packages/com.jabulba.avatar-accessory-fitter/Tests/Editor/Necklaces/PlainCord.fbx"), avatar.transform);
+            window.ChooseNecklace(necklace);
+            window.ChooseAvatar(avatar);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.StartFitting();
+            var path = Fitter.PreviewEditedFit().Path;
+            Vector3 left = path.OrderBy(point => point.x).First(), back = path.OrderBy(point => point.z).First();
+
+            void Grow(Vector3 spot, float length, float up = 0)
+            {
+                var outward = Quaternion.LookRotation(Vector3.ProjectOnPlane(spot, Vector3.up).normalized + Vector3.up * up);
+                var tuft = Matrix4x4.TRS(spot, outward, new Vector3(.006f, .006f, length));
+                var furry = new Mesh();
+                furry.CombineMeshes(new[]
+                {
+                    new CombineInstance { mesh = plain, transform = Matrix4x4.identity },
+                    new CombineInstance { mesh = Resources.GetBuiltinResource<Mesh>("Sphere.fbx"), transform = tuft }
+                }, true, true);
+                furry.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, furry.vertexCount).ToArray();
+                furry.bindposes = new[] { Matrix4x4.identity };
+                used.Add(furry);
+                skin.sharedMesh = furry;
+                window.LookForChanges();
+            }
+            Grow(back, .014f);
+            Assert.That(window.CanPressFur, Is.True, "Fur behind the neck stays.");
+            Assert.That(Fitter.BakeProblem, Is.Null);
+
+            Grow(left, .014f);
+            window.CommitShoulderLift(CordLandmark.LeftShoulder, -6);
+            window.LookForChanges();
+            Assert.That(window.OffersToPressFur, Is.True);
+            Assert.That(Fitter.FitOnUpload(), Is.False);
+            Fitter.SetPressFur(true);
+            Assert.That(Fitter.FitOnUpload(), Is.True, Fitter.LastBakeError);
+            Assert.That(Upload(avatar, necklace.name).uploads, Is.True);
+            Assert.That(Fitter.BakeProblem, Does.StartWith("Cord clearance"), "Changing the necklace for good presses no fur.");
+
+            // Too long to press.
+            Grow(left, .05f, .5f);
+            Assert.That(Fitter.FitOnUpload(), Is.False);
+            Fitter.SetPressFur(false);
+            window.LookForChanges();
+            Assert.That(window.OffersToPressFur, Is.False);
+            AssetDatabase.DeleteAsset(Temporary);
+            foreach (var item in used.Append(humanoid)) Object.DestroyImmediate(item);
+        }
     }
 }

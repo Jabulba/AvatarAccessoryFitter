@@ -70,7 +70,7 @@ How far the accessory rises out of fur, from sinking in, where it rests on the b
 
 **Press fur**
 
-Move tips of fur that still cover the accessory underneath it, on the copy of the avatar that is uploaded or played. Fur that is too thick stays as it is.
+Move tips of fur that still cover the accessory underneath it, on the copy of the avatar that is uploaded or played. Fur that is too thick stays as it is. The accessory may sink into fur that is pressed, but not into the body.
 
 **Clearance**
 

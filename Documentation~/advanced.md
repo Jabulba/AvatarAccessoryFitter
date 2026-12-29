@@ -51,7 +51,8 @@ Only the copy that is uploaded or played gets the pressed fur, as one more blend
 
 - A thick mane or ruff stays as it is, because pressing it would tear it open. Use **Lie on fur** for those, or tick the mane under **The necklace lies over**.
 - Other fur meshes are pressed even if they are not ticked. Clothing and fur that you let clip through stay as they are.
-- Fur behind the neck is only pressed with **Also lie on fur at the back**.
+- Fur behind the neck is pressed too, whether or not the necklace lies on top of it there.
+- Pressed fur no longer counts as too close, so a necklace may sink into it. If fur is too thick to press, or the cord reaches the body underneath, the red box stays.
 - If a VRCFury toggle hides the necklace, the fur springs back. If you hide the necklace in another way, the fur stays pressed. It also stays pressed if one toggle shows the necklace while another one hides the object around it.
 
 ## How the necklace follows the body

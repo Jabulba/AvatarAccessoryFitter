@@ -15,6 +15,8 @@ namespace Jabulba.AvatarAccessoryFitter
         public double MeasuredMm => measuredMm;
         public double RequestedMm => requestedMm;
         public string Message => message;
+        /// <summary>Where the gap is too small. This is only known right after measuring.</summary>
+        [field: NonSerialized] internal ClearanceReading? Reading { get; set; }
 
         internal FailedFitCheck(string part, string check, string message, double measured, double requested)
         {
@@ -54,8 +56,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 "Charm" => "Change the front drop or override the clearance of the pendant and charms.",
                 _ => "Lift the affected section or adjust cord clearance."
             };
-            Fail(part, "clearance", $"{part} clearance · {reading.Label}. {consequence} {correction}",
-                reading.MeasuredMm, reading.RequestedMm);
+            Fail(new FailedFitCheck(part, "clearance", $"{part} clearance · {reading.Label}. {consequence} {correction}",
+                reading.MeasuredMm, reading.RequestedMm) { Reading = reading });
         }
 
         // Clearance has a minimum. Deviations in placement, thickness

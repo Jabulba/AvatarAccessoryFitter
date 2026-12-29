@@ -21,6 +21,54 @@ namespace Jabulba.AvatarAccessoryFitter
             pressFur = press;
         }
 
+        /// <summary>The fur over one fit, and how much room the necklace has once it is pressed.</summary>
+        internal sealed class FurReview
+        {
+            /// <summary>What <see cref="FurOver"/> found.</summary>
+            internal readonly PressedFur Fur;
+            readonly FittingSurfacePreview bare;
+            readonly Dictionary<object, IReadOnlyList<ClearanceReading>> known = new();
+
+            internal FurReview(PressedFur fur, FittingSurfacePreview bare) => (Fur, this.bare) = (fur, bare);
+
+            /// <summary>The gaps of a part that is too close. Fur makes room, so only the body under it counts, unless some of it stays over the part.</summary>
+            /// <param name="before">The gaps with the fur as it is.</param>
+            internal IReadOnlyList<ClearanceReading> Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, float requestedMm, IReadOnlyList<ClearanceReading> before)
+            {
+                if (bare == null || before.All(face => face.Passes)) return before;
+                if (known.TryGetValue(vertices, out var gaps)) return gaps;
+                var under = bare.ClearanceIndex.Measure(vertices, triangles, requestedMm).Readings;
+                return known[vertices] = before.Select((face, i) => face.Passes || Fur?.Stays(face.OutsidePoint) == true ? face : under[i]).ToArray();
+            }
+        }
+
+        FurReview furReview;
+        CordFitPreview furReviewed;
+        IEnumerable<AvatarMesh> furMeshes;
+
+        /// <summary>The same as <see cref="FurOver"/>, with room to measure in. It is kept until the fit or the meshes change.</summary>
+        internal FurReview ReviewFur(CordFitPreview fit, IEnumerable<AvatarMesh> near = null)
+        {
+            if (furReview != null && furReviewed == fit && (near == null || near == furMeshes)) return furReview;
+            PressedFur over = null;
+            bool found = TryPress(necklace.name, () => over = FurOver(fit, near));
+            (furReviewed, furMeshes) = (fit, near);
+            return furReview = new FurReview(over, found ? lastBody?.BareSupport : null);
+        }
+
+        /// <summary>The gap of every face of a part, the way the upload checks them.</summary>
+        internal IEnumerable<(IReadOnlyList<Vector3> Vertices, IReadOnlyList<int> Triangles, IReadOnlyList<ClearanceReading> Faces)> GapsOf(CordFitPreview fit, string name, bool pressed)
+        {
+            IReadOnlyList<ClearanceReading> Gaps(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, float requestedMm, IReadOnlyList<ClearanceReading> faces) =>
+                pressed ? ReviewFur(fit).Measure(vertices, triangles, requestedMm, faces) : faces;
+            if (name == "Cord") return new[] { (fit.Vertices, fit.Triangles, Gaps(fit.Vertices, fit.Triangles, fit.RequestedClearanceMm, fit.FaceClearances)) };
+            var parts = name == "Charm" ? fit.Charms.SelectMany(charm => charm.Parts) : new[] { fit.PartNamed(name) }.Where(part => part != null);
+            return parts.Select(part => (part.Vertices, part.Triangles, Gaps(part.Vertices, part.Triangles, part.RequestedMm, part.FaceClearances)));
+        }
+
+        /// <summary>Pressing the fur is enough to give this part its gap.</summary>
+        internal bool PressingClears(CordFitPreview fit, string part) => GapsOf(fit, part, true).All(shape => shape.Faces.All(face => face.Passes));
+
         /// <summary>The fur that covers this fit, whether or not it should be pressed. Null when nothing does.</summary>
         internal PressedFur FurOver(CordFitPreview fit, IEnumerable<AvatarMesh> near = null)
         {
@@ -54,7 +102,7 @@ namespace Jabulba.AvatarAccessoryFitter
             // The pendant is seen from the front, and the cord from all around.
             Vector3 Outward(Vector3 point) => pendant is not Bounds hanging ? body.Outward(point) : Vector3.Slerp(body.Frame.Forward, body.Outward(point),
                 Mathf.Sqrt(hanging.SqrDistance(point)) / (shoulders * .05f));
-            var found = new PressedFur(fit, coats, shoulders, Outward, point => body.Holds(point, furAtBack) ? body.Distance(point) : 0);
+            var found = new PressedFur(fit, coats, shoulders, Outward, body.Distance);
             return found.Coats.Count > 0 || found.TooThick ? found : null;
 
             static IEnumerable<(int, int, int)> Faces(int[] triangles)

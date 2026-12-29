@@ -67,7 +67,7 @@ The window tells you when the necklace goes through a piece of clothing. Press *
 Under **More** you find three extras:
 
 - **Pendant on fur** is the same, but only for the pendant and the charms. They cannot bend, so on high fur they tilt or stand off the chest. It follows the first slider until you change it. Without a pendant it is called **Charms on fur**.
-- **Press fur under the necklace** pushes tips that still cover the necklace under it. Only the copy that is uploaded or played changes. The [advanced guide](Documentation~/advanced.md#press-fur-under-the-necklace) explains which fur it can press.
+- **Press fur under the necklace** pushes tips that still cover the necklace under it. Only the copy that is uploaded or played changes. If a tuft is the reason for a red box, **Press the Fur** in that box does the same. The [advanced guide](Documentation~/advanced.md#press-fur-under-the-necklace) explains which fur it can press.
 - **Also lie on fur at the back** puts the necklace on top of a mane behind the neck. Otherwise it goes under it.
 
 Separate fur meshes, such as a mane or hair, do not hold the necklace. Tick one under **The necklace lies over**, behind **Show fur and hair**, to put the necklace on top. **Lie on it** then lets the necklace sink into it a little.
@@ -133,7 +133,7 @@ Fit each version of the necklace on its own avatar. Each one keeps its own setti
 
 | You see | Try this |
 | --- | --- |
-| **“The cord goes … mm into the body”** or **“… is … mm from the body”** | Press **Show** to look at the spot, then **Lift Left Shoulder**, **Lift Right Shoulder** or **Reset Adjustments** if offered. **Apply Anyway** keeps the fit as it is. |
+| **“The cord goes … mm into the body”** or **“… is … mm from the body”** | Press **Show** to look at the spot, then **Press the Fur**, **Lift Left Shoulder**, **Lift Right Shoulder** or **Reset Adjustments** if offered. **Apply Anyway** keeps the fit as it is. |
 | **“The necklace goes through …”** | Press **Lay It Over** to put it on top of that clothing, or **Leave It**. |
 | **“The cord bends sharply”** | This is only a hint. Press **Show** and check that you like how it looks. |
 | **“This necklace needs a hand”** | The tool could not tell the cord, clasp and pendant apart, or lost the cord’s path. Choose each piece’s role, or see [Trace the cord yourself](Documentation~/advanced.md#trace-the-cord-yourself). |

@@ -60,7 +60,8 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        internal BakeReview ReviewFit(CordFitPreview preview)
+        /// <param name="pressed">The fur over the necklace gets pressed, see <see cref="PressesFur"/>.</param>
+        internal BakeReview ReviewFit(CordFitPreview preview, bool pressed = false)
         {
             Mesh mesh = null;
             ShapedMesh[] others = null;
@@ -74,7 +75,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 PlaceParts(preview, candidate.Copy);
                 Rebind(cord, mesh, placed, candidate.Copy);
                 foreach (var shaped in others) Rebind(shaped.Renderer, shaped.Mesh, shaped.Placed, candidate.Copy);
-                return MeasureOutput(preview, candidate.Pose(cord, mesh), candidate, others, out _);
+                return MeasureOutput(preview, candidate.Pose(cord, mesh), candidate, others, pressed, out _);
             }
             catch (Exception error)
             {
@@ -89,7 +90,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         // Measure the candidate before consent, then the live assignment
         // independently. Only the second report belongs to the saved version.
-        BakeReview MeasureOutput(CordFitPreview preview, Vector3[] pose, CandidatePose candidate, ShapedMesh[] others, out double measuredMm)
+        BakeReview MeasureOutput(CordFitPreview preview, Vector3[] pose, CandidatePose candidate, ShapedMesh[] others, bool pressed, out double measuredMm)
         {
             BakeReview result = new(), review = result;
             Transform Node(Transform node) => candidate == null ? node : candidate.Copy(node);
@@ -117,8 +118,8 @@ namespace Jabulba.AvatarAccessoryFitter
                 sameBody = preview.RestsOn(support) && (preview.Pendant ?? charms.FirstOrDefault())?.RestsOn(pendantSupport) != false;
             }
             // The result should be the preview up to rounding, on the same body. Then one measurement is enough for all of them.
-            var reading = sameBody && Matches(world, preview.Vertices) ? preview.Clearance
-                : surface.Measure(world, preview.Triangles, preview.RequestedClearanceMm).Least;
+            var reading = sameBody && Matches(world, preview.Vertices) ? Gap(preview.Clearance, preview.Vertices, preview.Triangles, () => preview.FaceClearances)
+                : GapTo(surface, world, preview.Triangles, preview.RequestedClearanceMm);
             measuredMm = reading.MeasuredMm;
             review.CheckClearance("Cord", reading);
             var path = preview.MeasuredPath(world);
@@ -132,6 +133,16 @@ namespace Jabulba.AvatarAccessoryFitter
             foreach (var same in problems.FailedChecks.GroupBy(failure => failure.Check))
                 review.Fail(same.OrderByDescending(failure => Math.Abs(failure.MeasuredMm - failure.RequestedMm)).First());
             return review;
+
+            ClearanceReading GapTo(ClearanceSurface body, IReadOnlyList<Vector3> points, IReadOnlyList<int> triangles, float requestedMm)
+            {
+                var measured = body.Measure(points, triangles, requestedMm);
+                return Gap(measured.Least, points, triangles, () => measured.Readings);
+            }
+
+            // Pressed fur only makes more room, so a gap that is large enough stays that way.
+            ClearanceReading Gap(ClearanceReading least, IReadOnlyList<Vector3> points, IReadOnlyList<int> triangles, Func<IReadOnlyList<ClearanceReading>> faces) =>
+                least.Passes || !pressed ? least : ReviewFur(preview).Measure(points, triangles, least.RequestedMm, faces()).OrderBy(face => face.MeasuredMm).First();
 
             Vector3[] PoseOf(Renderer renderer)
             {
@@ -156,8 +167,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
                 CheckRigidShape(name, part, points, review);
                 bool pendant = part == preview.Pendant || problems != null;
-                review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? part.Clearance
-                    : (pendant ? under : surface).Measure(points, part.Triangles, part.RequestedMm).Least);
+                review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? Gap(part.Clearance, part.Vertices, part.Triangles, () => part.FaceClearances)
+                    : GapTo(pendant ? under : surface, points, part.Triangles, part.RequestedMm));
 
                 // A charm keeps its distance to the cord by how it is placed.
                 if (problems != null) return;

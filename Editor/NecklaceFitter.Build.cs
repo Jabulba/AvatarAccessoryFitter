@@ -77,14 +77,16 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         // Fur over the necklace is no reason to stop an upload.
-        static void TryPress(string necklace, Action press)
+        static bool TryPress(string necklace, Action press)
         {
             try { press(); }
             catch (Exception error)
             {
                 Debug.LogException(error);
                 Debug.LogWarning($"The fur over “{necklace}” could not be pressed under it.");
+                return false;
             }
+            return true;
         }
 
         static (string stop, string warning) Fit(FittedNecklace waiting, out PressedFur fur)
@@ -104,8 +106,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 var accepted = new BakeReview();
                 foreach (var failure in plan.choices.FailedChecks) accepted.Fail(failure);
                 string warning = accepted.Includes(review) ? null : review.Problem;
-                PressedFur over = null;
-                if (fitter.pressFur) TryPress(waiting.name, () => over = fitter.FurOver(fitter.PreviewEditedFit()));
+                var over = fitter.pressFur ? fitter.ReviewFur(fitter.PreviewEditedFit()).Fur : null;
                 if (fitter.Bake(review.Failures.Count > 0 ? _ => true : null) == null) return (fitter.LastBakeError, null);
                 fur = over;
                 return (null, fitter.SwingError == null ? warning : $"{warning}\n{fitter.SwingError}".Trim());
