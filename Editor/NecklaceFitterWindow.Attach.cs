@@ -19,12 +19,16 @@ namespace Jabulba.AvatarAccessoryFitter
         Transform otherBone;
         [SerializeField] bool showOtherWays, moveIntoBone;
 
+        /// <summary>The attachment shown in the header of the Attach step.</summary>
+        public string AttachmentSummary { get; private set; }
+
         bool NeedsAttaching => wearer && attachment == null && !byHand;
 
         void ReadAttachment()
         {
             wearer = fitter.Necklace && fitter.CurrentFit != null ? fitter.AttachmentAvatar : null;
             attachment = null;
+            AttachmentSummary = null;
             if (!wearer) return;
             attachment = fitter.FindAttachment(out linkProblem);
             byHand = fitter.AttachesByHand;
@@ -33,6 +37,7 @@ namespace Jabulba.AvatarAccessoryFitter
             chestBone = bones.FirstOrDefault(bone => bone != HumanBodyBones.Neck);
             neckBone = bones.FirstOrDefault(bone => bone == HumanBodyBones.Neck);
             sitsHigh = fitter.SitsHigh;
+            AttachmentSummary = AttachSummary();
         }
 
         string AttachSummary() => attachment != null ? FirstUpper(FollowedName()) : byHand && wearer ? "By yourself" : null;
@@ -42,11 +47,12 @@ namespace Jabulba.AvatarAccessoryFitter
             var bone = attachment?.bone;
             if (!bone) return "avatar";
             var rig = wearer.GetComponent<Animator>();
-            bool Is(HumanBodyBones? wanted) => wanted is HumanBodyBones part && rig && rig.GetBoneTransform(part) == bone;
+            if (!rig || !rig.avatar || !rig.avatar.isValid || !rig.isHuman) return bone.name;
+            bool Is(HumanBodyBones? wanted) => wanted is HumanBodyBones part && rig.GetBoneTransform(part) == bone;
             return Is(HumanBodyBones.UpperChest) || Is(HumanBodyBones.Chest) || Is(chestBone) ? "chest" : Is(neckBone) ? "neck" : bone.name;
         }
 
-        static string FirstUpper(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+        static string FirstUpper(string text) => string.IsNullOrEmpty(text) ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
         void DrawAttach()
         {

@@ -96,6 +96,35 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AttachShowsTheChosenBoneOnAnAvatarWithoutAHumanoidRig()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            Breather();
+            var bone = new GameObject("Collarbone").transform;
+            bone.SetParent(breather.transform, false);
+            chest.bones = new[] { bone };
+            chest.rootBone = bone;
+            var mesh = chest.sharedMesh;
+            mesh.bindposes = new[] { bone.worldToLocalMatrix * chest.transform.localToWorldMatrix };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            window.SkipSwing();
+            Assert.That(Fitter.MoveUnderBone(bone), Is.True);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+            Assert.That(window.AttachmentSummary, Is.EqualTo(bone.name));
+
+            var generic = AvatarBuilder.BuildGenericAvatar(breather, bone.name);
+            try
+            {
+                Assert.That(generic.isValid && !generic.isHuman, Is.True);
+                breather.GetComponent<Animator>().avatar = generic;
+                Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+                Assert.That(window.AttachmentSummary, Is.EqualTo(bone.name));
+            }
+            finally { Object.DestroyImmediate(generic); }
+        }
+
+        [Test]
         public void ShapesThatChangeInGameAreFollowedUnlessTheyHideSomething()
         {
             var clip = Breather();

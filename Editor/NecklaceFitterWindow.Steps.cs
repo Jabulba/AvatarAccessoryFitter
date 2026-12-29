@@ -71,7 +71,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (Header(FitStep.Choose, "Choose", ChoiceSummary(), true)) DrawChoose();
             if (Header(FitStep.Adjust, "Adjust", shown > FitStep.Adjust ? "Applied" : null, CanFit || AlreadyFitted)) DrawAdjust();
             if (NecklaceFitter.HasPhysBones && Header(FitStep.Swing, "Swing", SwingSummary(), Applied && canSwing)) DrawSwing();
-            if (Header(FitStep.Attach, "Attach", AttachSummary(), Applied && wearer)) DrawAttach();
+            if (Header(FitStep.Attach, "Attach", AttachmentSummary, Applied && wearer)) DrawAttach();
             if (shown == FitStep.Done) DrawDone();
             DrawAdvanced();
             DrawReport();
