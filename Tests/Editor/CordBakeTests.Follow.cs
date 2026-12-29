@@ -199,10 +199,24 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             if (onUpload) AssetDatabase.DeleteAsset(Temporary);
         }
 
-        [Test]
-        public void ThePendantACharmAndTheClaspMoveAsRigidPartsWithoutLosingTheirTransform()
+        SkinnedMeshRenderer Skin(GameObject part, Transform bone)
         {
-            Breather();
+            var filter = part.GetComponent<MeshFilter>();
+            var mesh = Object.Instantiate(filter.sharedMesh);
+            mesh.bindposes = new[] { bone.worldToLocalMatrix * part.transform.localToWorldMatrix };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+            AssetDatabase.CreateAsset(mesh, folder + "/" + part.name + "Skin.asset");
+            Object.DestroyImmediate(part.GetComponent<MeshRenderer>());
+            Object.DestroyImmediate(filter);
+            var skin = part.AddComponent<SkinnedMeshRenderer>();
+            (skin.sharedMesh, skin.bones, skin.rootBone, skin.localBounds) = (mesh, new[] { bone }, bone, mesh.bounds);
+            return skin;
+        }
+
+        [Test]
+        public void ThePendantACharmAndTheClaspMoveAsRigidPartsWithoutLosingTheirTransform([Values] bool skinnedClasp)
+        {
+            Breather(skinnedClasp ? 40 : 0);
             Vector3 front = Fitter.Landmark(CordLandmark.Front).Value, middle = (front + Fitter.Landmark(CordLandmark.Back).Value) / 2;
             var charm = Object.Instantiate(HangPendant(), first.transform);
             charm.name = "Charm";
@@ -213,6 +227,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             clasp.name = "Clasp";
             clasp.transform.position = Fitter.Landmark(CordLandmark.Back).Value;
             clasp.transform.localScale = Vector3.one * .005f;
+            if (skinnedClasp)
+            {
+                var bone = new GameObject("ClaspBone").transform;
+                bone.SetParent(first.transform, false);
+                bone.position = clasp.transform.position;
+                Skin(clasp, bone);
+            }
             window.Select(first);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             Fitter.SelectAvatar(breather);
@@ -230,11 +251,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
             foreach (var part in new[] { pendant, charm, clasp })
             {
-                Breathe(first, 0);
+                Breathe(first, skinnedClasp ? 40 : 0);
                 var copy = Breathing(first).Single(skin => skin.transform.parent == part.transform);
-                Assert.That(part.GetComponent<MeshRenderer>().enabled, Is.False);
+                var original = part.GetComponent<Renderer>();
+                Assert.That(original.enabled, Is.False);
+                Assert.That(Apart(Drawn(copy), Drawn(original)), Is.LessThan(.00001f));
+                Breathe(first, 0);
                 var rest = Drawn(copy);
-                Assert.That(Apart(rest, Drawn(part.GetComponent<MeshRenderer>())), Is.LessThan(.00001f));
                 Breathe(first, 100);
                 var full = Drawn(copy);
                 var move = full[0] - rest[0];
