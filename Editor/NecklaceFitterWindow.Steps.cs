@@ -74,6 +74,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (Header(FitStep.Attach, "Attach", AttachSummary(), Applied && wearer)) DrawAttach();
             if (shown == FitStep.Done) DrawDone();
             DrawAdvanced();
+            DrawReport();
         }
 
         string ChoiceSummary() => (shown == FitStep.Choose ? null : wearer ? wearer : fitter.Avatar) is GameObject avatar && avatar ? avatar.name : null;
@@ -317,6 +318,14 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 using (new Box()) draw();
             }
+        }
+
+        /// <summary>The last line of the window, and of the component on a fitted necklace.</summary>
+        internal static void DrawReport()
+        {
+            Gap();
+            if (Link("Something not working? Report a problem", "Opens the issue tracker in your browser."))
+                Application.OpenURL("https://github.com/Jabulba/AvatarAccessoryFitter/issues");
         }
 
         [SerializeField] bool showForGood;
