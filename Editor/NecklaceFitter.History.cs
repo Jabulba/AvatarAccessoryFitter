@@ -62,7 +62,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 return Reject("Choose a retained fit on this necklace.");
             var renderer = Resolve<Renderer>(saved.rendererId);
             var root = Resolve<GameObject>(saved.rootId);
-            bool onBone = root && IsAvatarBone(root.transform, AvatarAround(root.transform) ?? Avatar);
+            bool onBone = root && IsAvatarBone(root.transform, AvatarOf(root) ?? Avatar);
             // A fit made on a joint by an older version can still give the cord
             // its original mesh back. Never replay the joint's saved transform.
             if (onBone && (action != SetupAction.Restore || root == necklace || OnAvatarBone))

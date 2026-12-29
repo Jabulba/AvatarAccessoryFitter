@@ -286,6 +286,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Undo.PerformRedo();
                 Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
             }
+            // An animator on the necklace itself does not make it an avatar.
+            first.AddComponent<Animator>();
             Assert.That(window.SwitchToFit(Fitter.FitVersions[0]), Is.True, Fitter.HistoryProblem);
             CheckPosition(clasp.transform.position, original - .008f * Vector3.up);
             Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);

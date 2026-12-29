@@ -128,7 +128,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 pickNote = "That is the prefab in your Project window. Drag it into the scene, then choose the copy in the Hierarchy.";
                 return;
             }
-            var avatar = chosen ? AvatarOf(chosen) : null;
+            var avatar = chosen ? NecklaceFitter.AvatarOf(chosen) : null;
             if (IsBody(chosen, avatar))
             {
                 pickNote = chosen == avatar ? "That is the avatar. Choose the necklace here." : "That is a part of the avatar. Choose the necklace here.";
