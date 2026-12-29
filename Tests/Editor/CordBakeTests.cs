@@ -234,28 +234,75 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
         }
 
-        [Test]
-        public void ASeparateClaspMovesWithItsSectionAndKeepsTheOriginalAnchorOnRevision()
+        GameObject AddClaspAtFront()
         {
             first.transform.localScale = Vector3.one;
             var clasp = GameObject.CreatePrimitive(PrimitiveType.Cube);
             clasp.name = "Clasp";
             clasp.transform.SetParent(first.transform, false);
             clasp.transform.localScale = new Vector3(.008f, .005f, .005f);
-            var original = Fitter.Landmark(CordLandmark.Front).Value;
-            clasp.transform.position = original;
+            clasp.transform.position = Fitter.Landmark(CordLandmark.Front).Value;
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             window.Select(first);
+            return clasp;
+        }
+
+        [Test]
+        public void MakingAnIgnoredDetailAClaspAsksBeforeReplacingAnEdit()
+        {
+            var clasp = AddClaspAtFront();
+            Fitter.SelectPiece(Fitter.Pieces.ToList().FindIndex(p => p.Renderer.gameObject == clasp));
+            Fitter.AssignRole(PieceRole.Ignore);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            clasp.transform.position += Vector3.right * .0015f;
+            var edited = clasp.transform.position;
+            Fitter.SelectPiece(Fitter.Pieces.ToList().FindIndex(p => p.Renderer.gameObject == clasp));
+            Fitter.AssignRole(PieceRole.Clasp);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(14);
+            Assert.That(window.Bake(_ => false), Is.Null);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("Clasp position"));
+            Assert.That(clasp.transform.position, Is.EqualTo(edited));
+            Assert.That(Fitter.FitVersions, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void ASeparateClaspMovesWithItsSectionAndKeepsTheOriginalAnchorOnRevision()
+        {
+            var clasp = AddClaspAtFront();
+            var original = clasp.transform.position;
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             foreach (float drop in new[] { 8f, 14f })
             {
+                bool revision = drop == 14;
+                if (revision)
+                {
+                    clasp.transform.position += Vector3.right * .0015f;
+                    Reselect(first);
+                    window.ChangeFit();
+                }
                 var before = clasp.transform.localToWorldMatrix;
                 Fitter.SetFrontDrop(drop);
                 var fit = Fitter.PreviewEditedFit();
                 var expected = original - Vector3.up * (drop * .001f);
                 Assert.That(Vector3.Distance(fit.Clasp.RendererToWorld.MultiplyPoint3x4(Vector3.zero), expected),
                     Is.LessThan(.00005f));
-                Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+                if (revision)
+                {
+                    Assert.That(window.ShowsWornFit, Is.False);
+                    Assert.That(window.Bake(_ => false), Is.Null);
+                    Assert.That(Fitter.HistoryProblem, Does.Contain("Clasp position"));
+                    Assert.That(clasp.transform.localToWorldMatrix, Is.EqualTo(before));
+                    Assert.That(Fitter.FitVersions, Has.Count.EqualTo(1));
+                    Assert.That(first.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(Fitter.FitVersions[0].Mesh));
+                }
+                int asked = 0;
+                var version = window.Bake(_ => { asked++; return true; });
+                Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
+                generatedIds.Add(version.MeshGuid);
+                Assert.That(asked, Is.EqualTo(revision ? 1 : 0));
+                Assert.That(Fitter.HistoryProblem, Is.Null);
                 Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
                 Assert.That(Fitter.OriginalSetup.Clasp.LocalPosition, Is.EqualTo(original));
                 Undo.PerformUndo();
@@ -263,6 +310,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Undo.PerformRedo();
                 Assert.That(Vector3.Distance(clasp.transform.position, expected), Is.LessThan(.00005f));
             }
+            // An animator on the necklace itself does not make it an avatar.
+            first.AddComponent<Animator>();
             Assert.That(window.SwitchToFit(Fitter.FitVersions[0]), Is.True, Fitter.HistoryProblem);
             CheckPosition(clasp.transform.position, original - .008f * Vector3.up);
             Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
@@ -585,6 +634,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 }
                 Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
                 Assert.That(Fitter.FitVersions.Select(v => v.Setup.BlendShapeWeights[0]), Is.EqualTo(new[] { 35f, 85f }));
+                if (quality == SkinQuality.Auto)
+                {
+                    var larger = skinned.localBounds;
+                    larger.Expand(.05f);
+                    skinned.localBounds = larger;
+                    Assert.That(window.Bake(_ => false), Is.Null);
+                    Assert.That(Fitter.HistoryConflicts, Does.Contain("Cord bounds"));
+                    Assert.That(skinned.localBounds, Is.EqualTo(larger));
+                }
             }
             finally { Object.DestroyImmediate(pose); }
         }

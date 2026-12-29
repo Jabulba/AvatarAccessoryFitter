@@ -45,19 +45,11 @@ namespace Jabulba.AvatarAccessoryFitter
         // Anything can be selected, so take it only when it is clearly a necklace.
         GameObject NecklaceIn(GameObject selected, out GameObject avatar)
         {
-            avatar = AvatarOf(selected);
+            avatar = NecklaceFitter.AvatarOf(selected);
             if (IsBody(selected, avatar)) return null;
             var whole = WholeNecklace(selected, avatar);
             var draft = DraftFor(whole);
             return draft.PathProblem == null || !avatar && draft.HasDetectedCord ? whole : null;
-        }
-
-        static GameObject AvatarOf(GameObject part)
-        {
-            var avatars = NecklaceFitter.AvatarsInScene(FindObjectsInactive.Include);
-            for (var node = part.transform; node; node = node.parent)
-                if (avatars.Contains(node.gameObject)) return node.gameObject;
-            return null;
         }
 
         // The avatar itself, a bone that carries it, or a mesh that moves with its legs.
@@ -96,21 +88,24 @@ namespace Jabulba.AvatarAccessoryFitter
             if (!selection || !selection.scene.isLoaded) return selection;
             if (selection.GetComponentInParent<FittedNecklace>(true) is { } planned && planned) return planned.gameObject;
             var renderer = selection.GetComponent<Renderer>();
+            // Old versions could put a fit on a body joint. Neither its history nor
+            // a draft left after removing the component makes that joint a necklace.
+            var avatar = renderer ? NecklaceFitter.AvatarOf(selection) : null;
+            bool CanUse(GameObject root) => root == selection ||
+                selection.transform.IsChildOf(root.transform) && !IsBody(root, avatar);
             if (renderer && NecklaceHistory.ForNecklaceOrCopy(renderer) is { } saved && saved)
             {
                 var root = NecklaceHistory.Resolve<GameObject>(saved.rootId);
-                if (root && renderer.transform.IsChildOf(root.transform)) return root;
+                if (root && CanUse(root)) return root;
             }
             var known = drafts.FirstOrDefault(draft => draft && draft.Necklace &&
-                (draft.Necklace == selection || (draft.CordRenderer &&
-                    draft.CordRenderer.gameObject == selection &&
-                    selection.transform.IsChildOf(draft.Necklace.transform))));
+                (draft.Necklace == selection || renderer && draft.CordRenderer == renderer && CanUse(draft.Necklace)));
             if (known) return known.Necklace;
 
             // A renderer selected directly can represent the same assembly as
             // its parent when the other meshes have known companion roles.
             var scope = renderer ? selection.transform.parent : selection.transform;
-            if (!scope || renderer && IsBody(scope.gameObject, AvatarOf(scope.gameObject))) return selection;
+            if (!scope || renderer && IsBody(scope.gameObject, avatar)) return selection;
             var possibleCords = NecklaceFitter.RenderersOf(scope.gameObject).Where(other =>
                 NecklaceFitter.SharedMesh(other) && NecklacePiece.AuthoredRole(other) == PieceRole.Unknown)
                 .Take(2).ToArray();

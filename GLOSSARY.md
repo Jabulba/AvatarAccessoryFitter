@@ -110,7 +110,7 @@ Save the adjusted shape as a new **fit version** on the selected accessory in th
 
 **Planned fit**
 
-The fitting choices of an accessory without the resulting shape. The accessory in the scene is only moved to its place. The fit is made on a copy of the avatar for every upload and in Play mode. The window calls this applying the fit.
+The fitting choices saved on **Fitted Necklace**. Applying the fit leaves the accessory in place in the scene. The fitter places and shapes it on a copy of the avatar for every upload and in Play mode.
 
 **Bake anyway**
 

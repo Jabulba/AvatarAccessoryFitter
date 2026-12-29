@@ -4,6 +4,8 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.TestTools;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
@@ -64,10 +66,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
             var permanent = Parts(necklace);
             var drivers = PhysBones(necklace);
-            Object.DestroyImmediate(window);
-            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            window.Select(necklace);
-            window.ChangeFit();
+            Reselect(necklace);
+            if (swings && model == "GoodRig")
+            {
+                window.OpenSwing();
+                Assert.That(window.Step, Is.EqualTo(FitStep.Swing));
+            }
+            else window.ChangeFit();
+            Assert.That(window.ShowsWornFit, Is.True);
             Assert.That(PhysBones(necklace), Is.EqualTo(drivers));
             Assert.That(window.Apply(), Is.False);
             Assert.That(Fitter.LastBakeError, Does.Contain("permanent"));
@@ -83,6 +89,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 using var values = new SerializedObject(necklace.GetComponent<FittedNecklace>());
                 // Earlier versions moved the necklace and recorded where it had been.
                 values.FindProperty("plan.keepsPlacement").boolValue = false;
+                values.FindProperty("plan.parent").objectReferenceValue = necklace.transform.parent;
                 values.FindProperty("plan.position").vector3Value = Vector3.right;
                 values.FindProperty("plan.rotation").quaternionValue = Quaternion.identity;
                 values.FindProperty("plan.choices.swing.settings.bends").boolValue = bends;
@@ -93,9 +100,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
 
             // The choices are read from the necklace.
-            Object.DestroyImmediate(window);
-            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            window.Select(necklace);
+            Reselect(necklace);
             Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
             Assert.That(window.ShowsWornFit, Is.True);
             Assert.That(Fitter.Swings, Is.EqualTo(swings));
@@ -148,9 +153,45 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void AnOldFitOnABodyBoneCannotMoveItDuringUpload()
+        public void UploadCannotMoveAPendantBoneLeftOnAnotherAvatar()
         {
-            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var avatar = new GameObject("Avatar");
+            first.transform.localScale = Vector3.one;
+            first.transform.SetParent(avatar.transform);
+            support.transform.SetParent(avatar.transform);
+            var pendant = HangPendant();
+            var hinge = new GameObject("Pendant bone").transform;
+            hinge.position = pendant.transform.position;
+            var skin = Skin(pendant, hinge);
+            AddPhysBone(first, hinge);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var before = hinge.localToWorldMatrix;
+            var vertices = Drawn(skin);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(12);
+            Assert.That(Fitter.PreviewEditedFit().SwingPivot, Is.SameAs(hinge));
+            Assert.That(Fitter.ReviewBake().HardStop, Does.Contain("outside the necklace"));
+            Assert.That(window.Apply(_ => true), Is.True, Fitter.LastBakeError);
+            Assert.That(hinge.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Drawn(skin), Is.EqualTo(vertices));
+            string problem = null;
+            var result = Upload(avatar, first.name, (_, message) => { problem = message; return true; });
+            Assert.That(hinge.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Drawn(skin), Is.EqualTo(vertices));
+            Assert.That(result.uploads, Is.False);
+            Assert.That(problem, Does.Contain("pendant").And.Contain("outside"));
+
+            hinge.SetParent(avatar.transform);
+            Assert.That(Fitter.ReviewBake().HardStop, Does.Contain("outside the necklace"));
+            Assert.That(Upload(avatar, first.name, (_, _) => true).uploads, Is.True);
+            Assert.That(hinge.localToWorldMatrix, Is.EqualTo(before));
+            AssetDatabase.DeleteAsset(Temporary);
+        }
+
+        (GameObject avatar, Transform joint) FitOnExtraJoint()
+        {
             var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, new List<Object>());
             var joint = new GameObject("Upper Spine").transform;
             joint.SetParent(avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine), false);
@@ -160,11 +201,60 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             window.ChooseNecklace(joint.gameObject);
             window.ChooseAvatar(avatar);
             window.StartFitting();
+            return (avatar, joint);
+        }
+
+        SkinnedMeshRenderer BindBody(GameObject avatar, Transform joint)
+        {
+            var body = Skin(avatar.transform.Find("Body").gameObject, joint);
+            body.localBounds = new Bounds(joint.InverseTransformPoint(body.transform.TransformPoint(body.sharedMesh.bounds.center)), body.sharedMesh.bounds.size);
+            return body;
+        }
+
+        [Test]
+        public void ASavedFitOnABodyBoneCannotMoveItAgain()
+        {
+            var (avatar, joint) = FitOnExtraJoint();
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var version = Bake();
+            Assert.That(version, Is.Not.Null, Fitter.LastBakeError);
+            Assert.That(window.RestoreOriginal(), Is.True, Fitter.HistoryProblem);
+            var body = BindBody(avatar, joint);
+            var before = joint.localToWorldMatrix;
+            var vertices = Drawn(body);
+            Assert.That(window.SwitchToFit(version, overwriteEdits: true), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("bone"));
+            window.ChooseNecklace(first);
+            Assert.That(Fitter.Necklace, Is.SameAs(first));
+            Assert.That(window.Refit(version, overwriteEdits: true), Is.False);
+            Assert.That(Fitter.HistoryProblem, Does.Contain("bone"));
+            Assert.That(joint.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Drawn(body), Is.EqualTo(vertices));
+            var filter = first.GetComponent<MeshFilter>();
+            Assert.That(filter.sharedMesh, Is.SameAs(source));
+
+            // If the cord still wears that fit, take it off without resetting the joint.
+            filter.sharedMesh = version.Mesh;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(filter);
+            joint.localPosition += Vector3.up * .002f;
+            before = joint.localToWorldMatrix;
+            vertices = Drawn(body);
+            Assert.That(window.RestoreOriginal(overwriteEdits: true), Is.True, Fitter.HistoryProblem);
+            Assert.That(joint.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Drawn(body), Is.EqualTo(vertices));
+            Assert.That(filter.sharedMesh, Is.SameAs(source));
+        }
+
+        [Test]
+        public void AnOldFitOnABodyBoneCannotMoveItDuringUpload()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var (avatar, joint) = FitOnExtraJoint();
             Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
             Assert.That(joint.GetComponent<FittedNecklace>(), Is.Not.Null);
 
             // An older plan can be on a joint used by another renderer.
-            Skin(avatar.transform.Find("Body").gameObject, joint);
+            BindBody(avatar, joint);
             Assert.That(window.Apply(), Is.False);
             Assert.That(Fitter.LastBakeError, Does.Contain("bone"));
             Assert.That(Fitter.AttachmentProblem, Does.Contain("bone"));
@@ -176,6 +266,97 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(NecklaceFitter.FitForUpload(copy, (_, message) => { problem = message; return true; }), Is.False);
             Assert.That(problem, Does.Contain("bone"));
             Assert.That(bone.localToWorldMatrix, Is.EqualTo(before));
+
+            Undo.DestroyObjectImmediate(joint.GetComponent<FittedNecklace>());
+            window.ChooseNecklace(first);
+            Assert.That(Fitter.Necklace, Is.SameAs(first));
+            window.ChooseAvatar(avatar);
+            window.ContinueSetup();
+            window.StartFitting();
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            Assert.That(first.GetComponent<FittedNecklace>(), Is.Not.Null);
+            Assert.That(joint.GetComponent<FittedNecklace>(), Is.Null);
+        }
+
+        GameObject FitOffsetLoop(float offset)
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, new List<Object>());
+            first.transform.localScale = Vector3.one;
+            first.transform.position = new Vector3(offset, 1.45f, 0);
+            first.transform.SetParent(avatar.transform);
+            window.Select(first);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            return avatar;
+        }
+
+        [Test]
+        public void SwingChecksIgnoredDetailsWhereTheyWillBeOnUpload()
+        {
+            if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var avatar = FitOffsetLoop(.55f);
+            var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            first.transform.SetParent(spine);
+            var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            detail.name = "Ignore";
+            detail.transform.SetParent(first.transform, false);
+            detail.transform.position = Fitter.Landmark(CordLandmark.Front).Value;
+            detail.transform.localScale = Vector3.one * .004f;
+            window.Select(first);
+            Assert.That(Fitter.Pieces.Single(p => p.Renderer.gameObject == detail).Role, Is.EqualTo(PieceRole.Ignore));
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(30);
+            var before = detail.transform.localToWorldMatrix;
+            Assert.That(window.Apply(_ => true), Is.True, Fitter.LastBakeError);
+            Assert.That(window.SetUpSwing(new SwingSettings { on = true }), Is.False);
+            Assert.That(Fitter.SwingError, Does.Contain("something else hangs on it"));
+            var result = Upload(avatar, first.name);
+            Assert.That(result.uploads, Is.True);
+            Assert.That(PhysBones(result.necklace), Is.Empty);
+            Assert.That(detail.transform.localToWorldMatrix, Is.EqualTo(before));
+            AssetDatabase.DeleteAsset(Temporary);
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator ParentConstraintKeepsTheUploadedLoopOnTheNeck()
+        {
+            var avatar = FitOffsetLoop(.18f);
+            var wrapper = new GameObject("Necklace");
+            wrapper.transform.SetParent(avatar.transform, false);
+            first.transform.SetParent(wrapper.transform);
+            Reselect(wrapper);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            Assert.That(Fitter.Necklace, Is.SameAs(wrapper));
+            var fit = Fitter.PreviewEditedFit();
+            var before = first.transform.position;
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            var link = first.AddComponent<ParentConstraint>();
+            link.AddSource(new ConstraintSource { sourceTransform = spine, weight = 1 });
+            var offset = spine.InverseTransformPoint(before);
+            link.SetTranslationOffset(0, offset);
+            link.SetRotationOffset(0, (Quaternion.Inverse(spine.rotation) * first.transform.rotation).eulerAngles);
+            link.weight = 1;
+            link.locked = true;
+            link.constraintActive = true;
+
+            var copy = Object.Instantiate(avatar);
+            var loop = copy.GetComponentInChildren<FittedNecklace>().GetComponentInChildren<Renderer>();
+            Assert.That(NecklaceFitter.FitForUpload(copy), Is.True);
+            var travel = Vector3.up * .03f;
+            copy.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine).position += travel;
+            // Read the mesh after Unity has evaluated the constraint.
+            EditorApplication.QueuePlayerLoopUpdate();
+            yield return null;
+            yield return null;
+            var worn = Drawn(loop);
+            Assert.That(fit.Vertices.Select((point, i) => Vector3.Distance(worn[fit.SourceIndices[i]], point + travel)).Max(),
+                Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(first.transform.position, before), Is.LessThan(.0001f));
+            Assert.That(link.GetTranslationOffset(0), Is.EqualTo(offset));
+            AssetDatabase.DeleteAsset(Temporary);
         }
 
         [Test]

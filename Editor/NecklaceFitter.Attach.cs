@@ -92,6 +92,16 @@ namespace Jabulba.AvatarAccessoryFitter
         bool CarriesCord(Transform node) => node && (necklace.transform.IsChildOf(node) || cord && (cord.transform.IsChildOf(node) ||
             cord is SkinnedMeshRenderer skin && skin.bones.Any(bone => bone && bone.IsChildOf(node))));
 
+        static Transform ParentSource(Component component)
+        {
+            if (!component) return null;
+            if (component is UnityEngine.Animations.ParentConstraint constraint)
+                return Enumerable.Range(0, constraint.sourceCount).Select(i => constraint.GetSource(i).sourceTransform).FirstOrDefault(item => item);
+            if (component.GetType().Name != "VRCParentConstraint") return null;
+            using var data = new SerializedObject(component);
+            return data.FindProperty("Sources.source0.SourceTransform")?.objectReferenceValue as Transform;
+        }
+
         (string how, Transform bone)? LinkOf(Component component, GameObject root)
         {
             if (!component) return null;
@@ -100,12 +110,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 if (!CarriesCord(component.transform)) return null;
                 if (type.StartsWith("Modular")) return ("with Modular Avatar", null);
-                Transform source;
-                if (component is UnityEngine.Animations.ParentConstraint constraint)
-                    source = Enumerable.Range(0, constraint.sourceCount).Select(i => constraint.GetSource(i).sourceTransform).FirstOrDefault(item => item);
-                else
-                    using (var data = new SerializedObject(component))
-                        source = data.FindProperty("Sources.source0.SourceTransform")?.objectReferenceValue as Transform;
+                var source = ParentSource(component);
                 return source ? ("with a Parent Constraint", source) : null;
             }
             if (type != "VRCFury") return null;

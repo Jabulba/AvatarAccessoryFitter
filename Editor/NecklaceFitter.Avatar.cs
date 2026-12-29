@@ -171,6 +171,14 @@ namespace Jabulba.AvatarAccessoryFitter
             .Concat(Descriptor == null ? Array.Empty<GameObject>() : FindObjectsByType(Descriptor, inactive, FindObjectsSortMode.None).Select(item => ((Component)item).gameObject))
             .Distinct().OrderBy(root => root.name).ToList();
 
+        internal static GameObject AvatarOf(GameObject part)
+        {
+            var avatars = AvatarsInScene(FindObjectsInactive.Include);
+            for (var node = part.transform; node; node = node.parent)
+                if (avatars.Contains(node.gameObject)) return node.gameObject;
+            return null;
+        }
+
         // The VRChat SDK is optional.
         static readonly Type Descriptor = TypeCache.GetTypesDerivedFrom<MonoBehaviour>().FirstOrDefault(type => type.Name == "VRCAvatarDescriptor");
 

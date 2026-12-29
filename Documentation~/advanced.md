@@ -132,7 +132,9 @@ Every fit that changed the necklace for good is kept. Each one starts from the o
 - **Refit** starts a new fit from its settings.
 - **Restore Original** returns to the necklace from before the first fit.
 
-If you changed the necklace by hand after applying a fit, the tool asks before replacing your edits.
+If you changed the necklace by hand, the fitter asks before replacing your edits. This includes moving the clasp, changing the skinned cord’s bounds and adjusting the swing PhysBone. **Cancel** keeps your edit and leaves the list of saved fits alone.
+
+An earlier beta could save a fit on a bone that moves the body. The fitter blocks **Switch to fit** and **Refit** for that version. Select the cord, choose **Restore Original** if it still wears the fit, then apply the fit to the necklace for upload.
 
 Unpacking a prefab keeps the saved fits. A copy of a necklace, an avatar or a whole scene gets its own list when you choose the copy in the window, and changing one never changes the other. The copy must be wearing a fit at that moment. If it wears the original shape, it starts with an empty list.
 

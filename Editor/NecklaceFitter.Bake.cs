@@ -147,6 +147,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
             // The original stays in the scene, and nothing is written to the history.
             if (onUpload) return null;
+            var pivot = PendantRoot(preview);
+            if (pivot && !pivot.IsChildOf(necklace.transform))
+                return "The pendant's swing pivot is outside the necklace. Move it under the necklace or fit on upload instead.";
             if (!AssetDatabase.Contains(SourceMesh(cord)))
                 return "Save the original cord mesh as an asset before applying the fit.";
             if (!HasSceneId(necklace) || !HasSceneId(cord) || pieces.Select(p => p.Renderer).Distinct().Any(renderer => !HasSceneId(renderer)) ||
@@ -179,7 +182,7 @@ namespace Jabulba.AvatarAccessoryFitter
         public FitVersion Bake() => Bake(null);
 
         /// <param name="ready">The last chance to stop. The necklace is where the fit starts from by then.</param>
-        internal FitVersion Bake(Func<BakeReview, bool> confirm, Func<bool> ready = null, Func<bool> confirmReplacement = null)
+        internal FitVersion Bake(Func<BakeReview, bool> confirm, Func<bool> ready = null, Func<string, bool> confirmReplacement = null)
         {
             if (PlanHolder && !Building)
             {
@@ -207,7 +210,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
             else if (review.Failures.Count != 0) return null;
-            if (!Building && SwingWasEdited && confirmReplacement?.Invoke() != true) return null;
+            if (!Building && !CheckLaterEdits(preview, confirmReplacement)) return null;
             if (ready != null && !ready()) return null;
             var mesh = Instantiate(SourceMesh(cord));
             try
@@ -499,11 +502,13 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         bool AwaitingDecision => placement != Placement.None;
 
-        public FitVersion Bake()
+        public FitVersion Bake() => Bake(ReplaceLaterEdits);
+
+        public FitVersion Bake(Func<string, bool> confirmReplacement)
         {
             if (AwaitingDecision) return null;
             StopFollow();
-            return Finish(fitter.Bake(null, KnowsFollow, ReplaceEditedSwing));
+            return Finish(fitter.Bake(null, KnowsFollow, confirmReplacement));
         }
 
         /// <summary>Measure what the body does before anything changes, while the user can still cancel. False when they did.</summary>
@@ -519,7 +524,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (AwaitingDecision || confirm == null) return null;
             StopFollow();
             var draft = fitter;
-            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision, KnowsFollow, ReplaceEditedSwing);
+            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision, KnowsFollow, ReplaceLaterEdits);
             return Finish(result);
         }
 
@@ -535,8 +540,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (AwaitingDecision) return false;
             StopFollow();
             bool done = fitter.FitOnUpload(confirm, restorePermanent: restorePermanent);
-            if (!done && fitter.HistoryConflicts.Count > 0 && !Application.isBatchMode &&
-                Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
+            if (!done && fitter.HistoryConflicts.Count > 0 && ReplaceLaterEdits(fitter.HistoryProblem))
                 done = fitter.FitOnUpload(confirm, overwriteEdits: true, restorePermanent: restorePermanent);
             Finish(done);
             return done;

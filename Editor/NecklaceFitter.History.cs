@@ -62,7 +62,13 @@ namespace Jabulba.AvatarAccessoryFitter
                 return Reject("Choose a retained fit on this necklace.");
             var renderer = Resolve<Renderer>(saved.rendererId);
             var root = Resolve<GameObject>(saved.rootId);
-            if (!renderer || root != necklace || !root || !renderer.transform.IsChildOf(root.transform))
+            bool onBone = root && IsAvatarBone(root.transform, AvatarOf(root) ?? Avatar);
+            // A fit made on a joint by an older version can still give the cord
+            // its original mesh back. Never replay the joint's saved transform.
+            if (onBone && (action != SetupAction.Restore || root == necklace || OnAvatarBone))
+                return Reject("This fit was saved on an avatar bone. Select the cord, restore the original if needed, and fit the necklace on upload.");
+            if (!renderer || !necklace || !root || !renderer.transform.IsChildOf(necklace.transform) ||
+                !(onBone ? necklace.transform.IsChildOf(root.transform) : root == necklace))
                 return Reject("Select the original necklace root and check that its cord is still present.");
             if (version != null && !version.Mesh) return Reject("This fit's mesh is missing.");
             if (action != SetupAction.Switch && !saved.original.Mesh) return Reject("The original mesh is missing.");
@@ -81,14 +87,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 saved.versions.FirstOrDefault(v => v.Mesh == assigned)?.Setup;
             // Attaching the necklace to a bone or moving it to another avatar gives it a new parent.
             // Its saved position means nothing there, so leave it in place and restore only what is inside it.
-            bool carried = Reparented(root.transform, setup.RootParentId) ||
+            bool carried = onBone || Reparented(root.transform, setup.RootParentId) ||
                 current?.RootParentId != null && setup.RootParentId != null && !Same(current.RootParentId, setup.RootParentId);
             if (renderer.transform != root.transform && Reparented(renderer.transform, setup.CordParentId))
                 return Reject("Return the cord to its saved parent before restoring its local position.");
             var parts = saved.RigidParts(setup, action == SetupAction.Switch ? version : null).ToArray();
             foreach (var (label, part) in parts)
             {
-                if (part == null || !part.Transform || !part.Transform.IsChildOf(root.transform))
+                if (part == null || !part.Transform || !part.Transform.IsChildOf(necklace.transform))
                     return Reject(label + " or its saved placement is missing from this necklace.");
                 if (Reparented(part.Transform, part.ParentId))
                     return Reject("Return the " + label + " to its saved parent before restoring its local position.");
@@ -137,12 +143,44 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (skin.localBounds != current.LocalBounds) conflicts.Add("Cord bounds");
                 }
             }
+            if (!CheckConflicts(conflicts, overwriteEdits)) return false;
+            ApplySetup(root.transform, renderer, owner, setup, version, action, parts.Select(item => item.part).ToArray(), targets);
+            return true;
+        }
+
+        bool CheckConflicts(List<string> conflicts, bool overwriteEdits, System.Func<string, bool> confirm = null)
+        {
             if (SwingWasEdited) conflicts.Add("the PhysBone of the swing");
             HistoryConflicts = conflicts;
-            if (conflicts.Count > 0 && !overwriteEdits)
-                return Reject("This would replace later edits to " + string.Join(", ", conflicts) + ".");
-            ApplySetup(renderer, owner, setup, version, action, parts.Select(item => item.part).ToArray(), targets);
-            return true;
+            HistoryProblem = null;
+            if (conflicts.Count == 0 || overwriteEdits) return true;
+            string problem = "This would replace later edits to " + string.Join(", ", conflicts) + ".";
+            return confirm?.Invoke(problem) == true || Reject(problem);
+        }
+
+        // A new permanent fit can keep some hand edits. Only ask about placements
+        // that differ from the worn version and would change in the next fit.
+        bool CheckLaterEdits(CordFitPreview fit, System.Func<string, bool> confirm)
+        {
+            var conflicts = new List<string>();
+            if (BakedVersion?.Setup is CordSetup current)
+            {
+                using var pose = new CandidatePose();
+                PlaceParts(fit, pose.Copy);
+                void Check(string label, Transform node, Vector3 position, Quaternion rotation)
+                {
+                    if (!node || node.localPosition == position && node.localRotation == rotation) return;
+                    var next = pose.Copy(node);
+                    if (node.localPosition != position && node.localPosition != next.localPosition) conflicts.Add(label + " position");
+                    if (node.localRotation != rotation && node.localRotation != next.localRotation) conflicts.Add(label + " rotation");
+                }
+                Check("Necklace", necklace.transform, current.RootPosition, current.RootRotation);
+                foreach (var (label, part) in current.ActiveParts(includeCandidates: true))
+                    Check(label, part.Transform, part.LocalPosition, part.LocalRotation);
+                if (cord is SkinnedMeshRenderer skin && skin.localBounds != current.LocalBounds)
+                    conflicts.Add("Cord bounds");
+            }
+            return CheckConflicts(conflicts, false, confirm);
         }
 
         bool Reject(string reason)
@@ -159,10 +197,9 @@ namespace Jabulba.AvatarAccessoryFitter
             if (t.localScale != scale) conflicts.Add(label + " scale");
         }
 
-        void ApplySetup(Renderer renderer, Component owner, CordSetup setup, FitVersion version,
+        void ApplySetup(Transform root, Renderer renderer, Component owner, CordSetup setup, FitVersion version,
             SetupAction operation, Placement[] parts, HashSet<Component> targets)
         {
-            var root = necklace.transform;
             string action = operation switch
             {
                 SetupAction.Restore => "Restore original necklace",
@@ -350,6 +387,9 @@ namespace Jabulba.AvatarAccessoryFitter
 
     public sealed partial class NecklaceFitterWindow
     {
+        static bool ReplaceLaterEdits(string problem) => !Application.isBatchMode &&
+            Progress.Ask("Replace later edits?", problem, "Proceed", "Cancel");
+
         public bool SwitchToFit(FitVersion version, bool overwriteEdits = false) =>
             expectBaked = FinishHistoryAction(fitter.SwitchToFit(version, overwriteEdits));
 

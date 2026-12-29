@@ -128,13 +128,17 @@ namespace Jabulba.AvatarAccessoryFitter
 
         string[] Paths(string id) => overrides.Where(o => o.targetId == id).Select(o => o.Path).ToArray();
 
-        internal IEnumerable<(string label, Placement part)> ActiveParts()
+        internal IEnumerable<(string label, Placement part)> ActiveParts(bool includeCandidates = false)
         {
             if (pendant != null) yield return ("Pendant", pendant);
             if (pivot != null) yield return ("Swing pivot", pivot);
             if (clasp != null) yield return ("Clasp", clasp);
             if (pendantRenderer != null) yield return ("Pendant renderer", pendantRenderer);
             foreach (var bone in bones ?? Array.Empty<Placement>()) yield return (bone.Transform is Transform node && node && node.GetComponent<Renderer>() ? "Charm" : "Bone", bone);
+            // A detail ignored in this version can have a role in the next one.
+            if (includeCandidates)
+                foreach (var detail in candidates ?? Array.Empty<Placement>())
+                    if (detail.Transform is Transform item && item) yield return (item.name, detail);
         }
 
         internal bool IsBone(Placement part) => bones != null && Array.IndexOf(bones, part) >= 0;

@@ -117,9 +117,13 @@ A necklace beside the avatar is not uploaded with it, and one that only sits ins
 
 **Attach** can change the parent in the Hierarchy. The necklace keeps its position and rotation in world space. With [VRCFury](https://vrcfury.com), it adds an Armature Link and puts the necklace under the avatar if needed. The necklace joins the bone on upload. Without VRCFury, Attach makes the necklace a child of the bone right away. **Other ways** lets you pick another bone or attach directly even with VRCFury. If you prefer to do it yourself, press **I’ll Attach It Myself** there and the window stops reminding you.
 
+If you already use a Unity or VRChat Parent Constraint on the necklace, keep its offsets. The fitter shapes the necklace around the neck while the constraint keeps it attached.
+
 ## Change a fit later
 
 Open the window again. It comes back with your last necklace. After restarting Unity, select the necklace first. **Change the Fit** continues from your saved settings. A copy of the necklace or avatar keeps those settings.
+
+When copying just the necklace to another avatar, check the bones of a skinned pendant and the root of its PhysBone. If fitting would move a pivot on the first avatar, the upload stops. Point both at the new avatar or copy the whole avatar. For a permanent fit, the pivot must be inside the necklace so **Restore Original** can bring it back.
 
 For a fit saved for upload, **Restore Original** removes **Fitted Necklace**. Your attachment and any changes you made by hand stay in place. If an earlier beta moved the necklace, the fitter asks before discarding its old placement record. It keeps the current position and rotation.
 
