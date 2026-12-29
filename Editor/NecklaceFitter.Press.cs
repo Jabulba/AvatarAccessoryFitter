@@ -26,18 +26,20 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             /// <summary>What <see cref="FurOver"/> found.</summary>
             internal readonly PressedFur Fur;
-            readonly FittingSurfacePreview bare;
+            readonly FittingSurfacePreview cord, pendant;
             readonly Dictionary<object, IReadOnlyList<ClearanceReading>> known = new();
 
-            internal FurReview(PressedFur fur, FittingSurfacePreview bare) => (Fur, this.bare) = (fur, bare);
+            internal FurReview(PressedFur fur, FittingSurfacePreview cord = null, FittingSurfacePreview pendant = null) =>
+                (Fur, this.cord, this.pendant) = (fur, cord, pendant);
 
             /// <summary>The gaps of a part that is too close. Fur makes room, so only the body under it counts, unless some of it stays over the part.</summary>
             /// <param name="before">The gaps with the fur as it is.</param>
-            internal IReadOnlyList<ClearanceReading> Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, float requestedMm, IReadOnlyList<ClearanceReading> before)
+            internal IReadOnlyList<ClearanceReading> Measure(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, float requestedMm, IReadOnlyList<ClearanceReading> before, bool hanging)
             {
-                if (bare == null || before.All(face => face.Passes)) return before;
+                var support = hanging ? pendant : cord;
+                if (support == null || before.All(face => face.Passes)) return before;
                 if (known.TryGetValue(vertices, out var gaps)) return gaps;
-                var under = bare.ClearanceIndex.Measure(vertices, triangles, requestedMm).Readings;
+                var under = support.ClearanceIndex.Measure(vertices, triangles, requestedMm).Readings;
                 return known[vertices] = before.Select((face, i) => face.Passes || Fur?.Stays(face.OutsidePoint) == true ? face : under[i]).ToArray();
             }
         }
@@ -51,16 +53,36 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (furReview != null && furReviewed == fit && (near == null || near == furMeshes)) return furReview;
             PressedFur over = null;
-            bool found = TryPress(necklace.name, () => over = FurOver(fit, near));
+            TryPress(necklace.name, () => over = FurOver(fit, near));
             (furReviewed, furMeshes) = (fit, near);
-            return furReview = new FurReview(over, found ? lastBody?.BareSupport : null);
+            return furReview = RoomAfterPressing(over);
+        }
+
+        // Keep every layer that cannot move. Pressing a tuft on the chest cannot clear a static tuft on the shoulder.
+        FurReview RoomAfterPressing(PressedFur over)
+        {
+            if (over == null || over.Coats.Count == 0) return new FurReview(over);
+            var body = lastBody;
+            bool Pressed(GameObject source) => over.Coats.Any(coat => coat.Skin.gameObject == source);
+            bool main = Pressed(body.Body);
+            var left = body.Sunk.Where(item => !Pressed(item.Source) && FurOn(item.Source) > 0)
+                .Select(item => (item.Fur, FurOn(item.Source))).ToArray();
+            if (!main && !body.Sunk.Any(item => Pressed(item.Source) && FurOn(item.Source) > 0)) return new FurReview(over);
+            if (main && left.Length == 0) return new FurReview(over, body.BareSupport, body.BareSupport);
+            FittingSurfacePreview Support(float amount)
+            {
+                var layer = body.Bare.With(amount > 0 ? body.Fur : null, FurRise(amount) * body.Bare.Frame.Shoulders, FurAtBack, left);
+                return FittingSurfacePreview.Layer(layer.Skin, body.Support.Selections[0]);
+            }
+            var cord = Support(main ? 0 : Fur);
+            return new FurReview(over, cord, main || PendantFur == Fur ? cord : Support(PendantFur));
         }
 
         /// <summary>The gap of every face of a part, the way the upload checks them.</summary>
         internal IEnumerable<(IReadOnlyList<Vector3> Vertices, IReadOnlyList<int> Triangles, IReadOnlyList<ClearanceReading> Faces)> GapsOf(CordFitPreview fit, string name, bool pressed)
         {
             IReadOnlyList<ClearanceReading> Gaps(IReadOnlyList<Vector3> vertices, IReadOnlyList<int> triangles, float requestedMm, IReadOnlyList<ClearanceReading> faces) =>
-                pressed ? ReviewFur(fit).Measure(vertices, triangles, requestedMm, faces) : faces;
+                pressed ? ReviewFur(fit).Measure(vertices, triangles, requestedMm, faces, name is "Pendant" or "Charm") : faces;
             if (name == "Cord") return new[] { (fit.Vertices, fit.Triangles, Gaps(fit.Vertices, fit.Triangles, fit.RequestedClearanceMm, fit.FaceClearances)) };
             var parts = name == "Charm" ? fit.Charms.SelectMany(charm => charm.Parts) : new[] { fit.PartNamed(name) }.Where(part => part != null);
             return parts.Select(part => (part.Vertices, part.Triangles, Gaps(part.Vertices, part.Triangles, part.RequestedMm, part.FaceClearances)));
@@ -153,8 +175,10 @@ namespace Jabulba.AvatarAccessoryFitter
             catch (Exception error) { Debug.LogWarning($"The VRCFury toggle of “{necklace.name}” cannot switch the pressed fur. {error.Message}"); }
             foreach (var coat in fur.Coats)
             {
+                if (!coat.Skin.transform.IsChildOf(avatar.transform))
+                    throw new InvalidOperationException("Cannot press fur outside the avatar being uploaded.");
                 var mesh = coat.Skin.sharedMesh;
-                bool ours = AssetDatabase.GetAssetPath(mesh).StartsWith(Temporary);
+                bool ours = AssetDatabase.GetAssetPath(mesh).StartsWith(Temporary + "/", StringComparison.Ordinal);
                 if (!ours)
                 {
                     mesh = Instantiate(mesh);

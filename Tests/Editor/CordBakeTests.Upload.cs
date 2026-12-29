@@ -144,7 +144,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var (avatar, humanoid) = AvatarFitTests.BuildAvatar(.06f, used);
             var necklace = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
             necklace.transform.SetParent(avatar.transform);
-            necklace.GetComponent<MeshFilter>().sharedMesh = CordPathTests.PlainLoop(96, 8);
+            necklace.GetComponent<MeshFilter>().sharedMesh = source;
             window.ChooseNecklace(necklace);
             window.ChooseAvatar(avatar);
             window.StartFitting();
@@ -176,14 +176,37 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
             Hang(.05f);
             Assert.That(window.CanPressFur, Is.False, "This is too far to press it.");
+            // Moving only the tuft changes what can be pressed, without choosing the avatar again.
+            bone.position = cord + Vector3.forward * .008f;
+            window.LookForChanges();
+            Assert.That(window.CanPressFur, Is.True, "The tuft moved over the cord.");
+            bone.position = cord + Vector3.forward * .05f;
+            window.LookForChanges();
+            Assert.That(window.CanPressFur, Is.False, "The tuft moved away again.");
+
             // Clothing in the same place stays as it is.
             var collar = Object.Instantiate(tuft, avatar.transform);
             collar.name = "Collar";
             Hang(.008f);
             Assert.That(window.CanPressFur, Is.True);
 
+            // A permanent fit has no upload step, even when pressing was checked before the bake.
             Fitter.SetPressFur(true);
-            Assert.That(Fitter.FitOnUpload(), Is.True, Fitter.LastBakeError);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            window.ChangeFit();
+            Assert.That(Fitter.PressesFur, Is.False);
+            Fitter.SetPressFur(true);
+            Assert.That(window.ShowsWornFit, Is.False);
+            Fitter.SetPressFur(false);
+            Assert.That(window.ShowsWornFit, Is.True);
+            Fitter.SetPressFur(true);
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(necklace);
+            Assert.That(Fitter.FitsOnUpload && Fitter.PressesFur, Is.True);
+
             (float weight, float front, GameObject copy) Uploaded()
             {
                 var fur = Upload(avatar, "Tuft").necklace.GetComponent<SkinnedMeshRenderer>();
@@ -203,6 +226,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(worn.weight, Is.EqualTo(100));
             Assert.That(worn.front, Is.LessThan(cord.z), "The fur still covers the cord.");
             Assert.That((tuft.sharedMesh, shape.blendShapeCount), Is.EqualTo((shape, 0)));
+
+            // Copying just the necklace keeps references to the first avatar. Even accepting warnings must leave it alone.
+            var (other, otherRig) = AvatarFitTests.BuildAvatar(.06f, used);
+            used.Add(otherRig);
+            var duplicate = Object.Instantiate(necklace, other.transform, false);
+            string reason = null;
+            Assert.That(Upload(other, duplicate.name, (_, problem) => { reason = problem; return true; }).uploads, Is.False);
+            Assert.That(reason, Does.Contain("Choose the avatar"));
+            Assert.That(tuft.sharedMesh, Is.SameAs(shape));
 
             // A toggle that turns the necklace on starts without it.
             if (NecklaceFitter.HasVRCFury)
@@ -224,6 +256,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(pressed, Is.EqualTo(new[] { ("Fur under Loop", 100f) }));
             }
             AssetDatabase.DeleteAsset(Temporary);
+            Assert.That(tuft.sharedMesh, Is.SameAs(shape));
             foreach (var item in used.Append(humanoid).Append(shape)) Object.DestroyImmediate(item);
         }
 
@@ -235,10 +268,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var (avatar, humanoid) = AvatarFitTests.BuildAvatar(.06f, used);
             var body = avatar.transform.Find("Body").gameObject;
             var plain = body.GetComponent<MeshFilter>().sharedMesh;
-            Object.DestroyImmediate(body.GetComponent<MeshRenderer>());
-            Object.DestroyImmediate(body.GetComponent<MeshFilter>());
-            var skin = body.AddComponent<SkinnedMeshRenderer>();
-            (skin.bones, skin.rootBone, skin.sharedMesh) = (new[] { avatar.transform }, avatar.transform, plain);
+            SkinnedMeshRenderer skin = null;
             var necklace = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(
                 "Packages/com.jabulba.avatar-accessory-fitter/Tests/Editor/Necklaces/PlainCord.fbx"), avatar.transform);
             window.ChooseNecklace(necklace);
@@ -261,15 +291,46 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 furry.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, furry.vertexCount).ToArray();
                 furry.bindposes = new[] { Matrix4x4.identity };
                 used.Add(furry);
-                skin.sharedMesh = furry;
+                if (skin) skin.sharedMesh = furry;
+                else body.GetComponent<MeshFilter>().sharedMesh = furry;
                 window.LookForChanges();
             }
-            Grow(back, .014f);
-            Assert.That(window.CanPressFur, Is.True, "Fur behind the neck stays.");
-            Assert.That(Fitter.BakeProblem, Is.Null);
-
             Grow(left, .014f);
             window.CommitShoulderLift(CordLandmark.LeftShoulder, -6);
+            window.LookForChanges();
+            Assert.That(window.OffersToPressFur, Is.False, "A static mesh cannot be pressed.");
+            Fitter.SetPressFur(true);
+            Assert.That(Fitter.FitOnUpload(), Is.False);
+            Assert.That(Fitter.LastBakeError, Does.StartWith("Cord clearance"));
+            Fitter.SetPressFur(false);
+
+            // A different tuft can be pressed at the front, but the shoulder still clips.
+            var front = new GameObject("Fur", typeof(SkinnedMeshRenderer)).GetComponent<SkinnedMeshRenderer>();
+            front.transform.SetParent(avatar.transform, false);
+            var tip = Fitter.PreviewEditedFit().Front + Vector3.forward * .008f;
+            var tuftMesh = new Mesh
+            {
+                vertices = new[] { tip + new Vector3(-.01f, .012f), tip + new Vector3(.01f, .012f), tip - Vector3.up * .012f },
+                triangles = new[] { 0, 2, 1, 0, 1, 2 },
+                bindposes = new[] { Matrix4x4.identity },
+                boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, 3).ToArray()
+            };
+            used.Add(tuftMesh);
+            (front.bones, front.rootBone, front.sharedMesh) = (new[] { avatar.transform }, avatar.transform, tuftMesh);
+            Fitter.SetRestsOn(front.gameObject, true);
+            Fitter.SetFurOn(front.gameObject, 0);
+            window.LookForChanges();
+            Assert.That(window.CanPressFur, Is.True);
+            Assert.That(window.OffersToPressFur, Is.False);
+            Fitter.SetRestsOn(front.gameObject, false);
+            Object.DestroyImmediate(front.gameObject);
+
+            // The same tuft on a skinned mesh can move.
+            var same = body.GetComponent<MeshFilter>().sharedMesh;
+            Object.DestroyImmediate(body.GetComponent<MeshRenderer>());
+            Object.DestroyImmediate(body.GetComponent<MeshFilter>());
+            skin = body.AddComponent<SkinnedMeshRenderer>();
+            (skin.bones, skin.rootBone, skin.sharedMesh) = (new[] { avatar.transform }, avatar.transform, same);
             window.LookForChanges();
             Assert.That(window.OffersToPressFur, Is.True);
             Assert.That(Fitter.FitOnUpload(), Is.False);
@@ -278,7 +339,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Upload(avatar, necklace.name).uploads, Is.True);
             Assert.That(Fitter.BakeProblem, Does.StartWith("Cord clearance"), "Changing the necklace for good presses no fur.");
 
+            window.ResetShoulderLift(CordLandmark.LeftShoulder);
+            Grow(back, .014f);
+            Assert.That(window.CanPressFur, Is.True, "Fur behind the neck stays.");
+            Assert.That(Fitter.BakeProblem, Is.Null);
+
             // Too long to press.
+            window.CommitShoulderLift(CordLandmark.LeftShoulder, -6);
             Grow(left, .05f, .5f);
             Assert.That(Fitter.FitOnUpload(), Is.False);
             Fitter.SetPressFur(false);

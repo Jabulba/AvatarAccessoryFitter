@@ -119,7 +119,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             // The result should be the preview up to rounding, on the same body. Then one measurement is enough for all of them.
             var reading = sameBody && Matches(world, preview.Vertices) ? Gap(preview.Clearance, preview.Vertices, preview.Triangles, () => preview.FaceClearances)
-                : GapTo(surface, world, preview.Triangles, preview.RequestedClearanceMm);
+                : GapTo(world, preview.Triangles, preview.RequestedClearanceMm);
             measuredMm = reading.MeasuredMm;
             review.CheckClearance("Cord", reading);
             var path = preview.MeasuredPath(world);
@@ -134,15 +134,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 review.Fail(same.OrderByDescending(failure => Math.Abs(failure.MeasuredMm - failure.RequestedMm)).First());
             return review;
 
-            ClearanceReading GapTo(ClearanceSurface body, IReadOnlyList<Vector3> points, IReadOnlyList<int> triangles, float requestedMm)
+            ClearanceReading GapTo(IReadOnlyList<Vector3> points, IReadOnlyList<int> triangles, float requestedMm, bool hanging = false)
             {
-                var measured = body.Measure(points, triangles, requestedMm);
-                return Gap(measured.Least, points, triangles, () => measured.Readings);
+                var measured = (hanging ? under : surface).Measure(points, triangles, requestedMm);
+                return Gap(measured.Least, points, triangles, () => measured.Readings, hanging);
             }
 
             // Pressed fur only makes more room, so a gap that is large enough stays that way.
-            ClearanceReading Gap(ClearanceReading least, IReadOnlyList<Vector3> points, IReadOnlyList<int> triangles, Func<IReadOnlyList<ClearanceReading>> faces) =>
-                least.Passes || !pressed ? least : ReviewFur(preview).Measure(points, triangles, least.RequestedMm, faces()).OrderBy(face => face.MeasuredMm).First();
+            ClearanceReading Gap(ClearanceReading least, IReadOnlyList<Vector3> points, IReadOnlyList<int> triangles, Func<IReadOnlyList<ClearanceReading>> faces, bool hanging = false) =>
+                least.Passes || !pressed ? least : ReviewFur(preview).Measure(points, triangles, least.RequestedMm, faces(), hanging).OrderBy(face => face.MeasuredMm).First();
 
             Vector3[] PoseOf(Renderer renderer)
             {
@@ -167,8 +167,8 @@ namespace Jabulba.AvatarAccessoryFitter
                     throw new InvalidOperationException($"Cannot generate usable {name} geometry. Check the scale and skinning.");
                 CheckRigidShape(name, part, points, review);
                 bool pendant = part == preview.Pendant || problems != null;
-                review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? Gap(part.Clearance, part.Vertices, part.Triangles, () => part.FaceClearances)
-                    : GapTo(pendant ? under : surface, points, part.Triangles, part.RequestedMm));
+                review.CheckClearance(name, sameBody && Matches(points, part.Vertices) ? Gap(part.Clearance, part.Vertices, part.Triangles, () => part.FaceClearances, pendant)
+                    : GapTo(points, part.Triangles, part.RequestedMm, pendant));
 
                 // A charm keeps its distance to the cord by how it is placed.
                 if (problems != null) return;

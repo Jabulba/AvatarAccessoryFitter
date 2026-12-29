@@ -301,6 +301,9 @@ namespace Jabulba.AvatarAccessoryFitter
             followExceptions = version.followExceptions?.ToList() ?? new List<string>();
             swing = version.swing?.settings.Copy() ?? new SwingSettings();
             surfaceChoices = version.surfaces.Select(saved => new SurfaceChoice(saved)).ToList();
+            // A non-humanoid avatar still has animations for the necklace to follow.
+            if (!avatar || UsesSurfaceOutside(avatar))
+                avatar = surfaceChoices.Where(choice => choice.Source).Select(choice => AvatarAround(choice.Source.transform)).FirstOrDefault(root => root);
 
             if (refitSource && version.Mesh && !SameTopology(refitSource, version)) return;
 

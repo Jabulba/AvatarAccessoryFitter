@@ -37,6 +37,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] GameObject avatar;
 
         internal bool HasFittingSurface => surfaceChoices.Count > 0;
+        bool UsesSurfaceOutside(GameObject root) => surfaceChoices.Exists(choice => choice.Source && !choice.Source.transform.IsChildOf(root.transform));
         internal bool KnowsMeshes => surfaceChoices.TrueForAll(choice => choice.Known);
 
         /// <summary>The avatar this necklace is fitted on, chosen directly or implied by its fitting surface.</summary>
@@ -144,10 +145,11 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>Avatars with a humanoid rig, and any other object that VRChat uploads as an avatar.</summary>
-        internal static List<GameObject> AvatarsInScene() => FindObjectsByType<Animator>(FindObjectsSortMode.None)
+        internal static List<GameObject> AvatarsInScene(FindObjectsInactive inactive = FindObjectsInactive.Exclude) =>
+            FindObjectsByType<Animator>(inactive, FindObjectsSortMode.None)
             .Where(animator => AvatarNeck.Find(new[] { animator.gameObject })?.Avatar == animator)
             .Select(animator => animator.gameObject)
-            .Concat(Descriptor == null ? Array.Empty<GameObject>() : FindObjectsByType(Descriptor, FindObjectsSortMode.None).Select(item => ((Component)item).gameObject))
+            .Concat(Descriptor == null ? Array.Empty<GameObject>() : FindObjectsByType(Descriptor, inactive, FindObjectsSortMode.None).Select(item => ((Component)item).gameObject))
             .Distinct().OrderBy(root => root.name).ToList();
 
         // The VRChat SDK is optional.

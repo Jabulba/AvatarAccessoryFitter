@@ -63,11 +63,16 @@ namespace Jabulba.AvatarAccessoryFitter
         /// <summary>Go on without changing how the necklace moves.</summary>
         public void SkipSwing() => Open(FitStep.Done);
 
-        /// <summary>Give the necklace this movement.</summary>
-        public bool SetUpSwing(SwingSettings settings)
+        static bool ReplaceEditedSwing() => !Application.isBatchMode &&
+            Progress.Ask("Replace later edits?", "This would replace later edits to the PhysBone of the swing.", "Proceed", "Cancel");
+
+        /// <summary>Give the necklace this movement. Ask first if it would replace hand edits.</summary>
+        public bool SetUpSwing(SwingSettings settings) => SetUpSwing(settings, ReplaceEditedSwing);
+
+        public bool SetUpSwing(SwingSettings settings, System.Func<bool> confirmReplacement)
         {
             StopSwing();
-            bool done = fitter.ApplySwing(settings);
+            bool done = fitter.ApplySwing(settings, confirmReplacement);
             if (done)
             {
                 expectBaked = true;

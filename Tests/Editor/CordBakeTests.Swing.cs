@@ -287,7 +287,23 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 }
                 int all = Moving();
                 chosen.endsAt = .6f;
-                Assert.That(window.SetUpSwing(chosen), Is.True, Fitter.SwingError);
+                if (!cameWithOne)
+                {
+                    // The user gave the added PhysBone a parameter in the Inspector.
+                    using var edit = new SerializedObject(physBone);
+                    edit.FindProperty("parameter").stringValue = "Touch";
+                    edit.ApplyModifiedProperties();
+                    Assert.That(Fitter.BakeProblem, Is.Null);
+                    Assert.That(Fitter.Bake(), Is.Null, "A second permanent fit would also replace the edit.");
+                    Assert.That(window.SetUpSwing(chosen, () => false), Is.False);
+                    Assert.That(window.SetUpSwing(new SwingSettings(), () => false), Is.False);
+                    Assert.That(PhysBones(necklace).Single(), Is.SameAs(physBone));
+                    edit.Update();
+                    Assert.That(edit.FindProperty("parameter").stringValue, Is.EqualTo("Touch"));
+                }
+                int asked = 0;
+                Assert.That(window.SetUpSwing(chosen, () => { asked++; return true; }), Is.True, Fitter.SwingError);
+                Assert.That(asked, Is.EqualTo(cameWithOne ? 0 : 1));
                 Assert.That(Moving(), Is.LessThan(all), "The swing does not end earlier.");
                 (chosen.endsAt, chosen.looseSides) = (1, !looseSides);
                 Assert.That(window.SetUpSwing(chosen), Is.True, Fitter.SwingError);

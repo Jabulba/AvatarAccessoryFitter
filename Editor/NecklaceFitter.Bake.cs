@@ -178,12 +178,12 @@ namespace Jabulba.AvatarAccessoryFitter
         public FitVersion Bake() => Bake(null);
 
         /// <param name="ready">The last chance to stop. The necklace is where the fit starts from by then.</param>
-        internal FitVersion Bake(Func<BakeReview, bool> confirm, Func<bool> ready = null)
+        internal FitVersion Bake(Func<BakeReview, bool> confirm, Func<bool> ready = null, Func<bool> confirmReplacement = null)
         {
             if (PlanHolder && !Building)
             {
                 FitVersion result = null;
-                WithoutPlan("Apply necklace fit", () => (result = Bake(confirm, ready)) != null);
+                WithoutPlan("Apply necklace fit", () => (result = Bake(confirm, ready, confirmReplacement)) != null);
                 return result;
             }
             var review = ReviewBake(out var preview);
@@ -206,6 +206,7 @@ namespace Jabulba.AvatarAccessoryFitter
                 }
             }
             else if (review.Failures.Count != 0) return null;
+            if (!Building && SwingWasEdited && confirmReplacement?.Invoke() != true) return null;
             if (ready != null && !ready()) return null;
             var mesh = Instantiate(SourceMesh(cord));
             try
@@ -403,6 +404,12 @@ namespace Jabulba.AvatarAccessoryFitter
                     newRisk = measured;
                     throw new InvalidOperationException("The assigned result changed since review. " + measured.Problem);
                 }
+                // A permanent fit never changes the avatar's fur. Pressing it needs an upload plan.
+                if (pressFur && !Building)
+                {
+                    Undo.RegisterCompleteObjectUndo(this, "Apply necklace fit");
+                    pressFur = false;
+                }
                 version = CaptureVersion(owner, AssetDatabase.AssetPathToGUID(assetPath), preview, sliders);
                 version.failures = measured.FailedChecks.ToArray();
                 version.advisories = measured.Advisories.ToArray();
@@ -495,7 +502,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (AwaitingDecision) return null;
             StopFollow();
-            return Finish(fitter.Bake(null, KnowsFollow));
+            return Finish(fitter.Bake(null, KnowsFollow, ReplaceEditedSwing));
         }
 
         /// <summary>Measure what the body does before anything changes, while the user can still cancel. False when they did.</summary>
@@ -511,7 +518,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (AwaitingDecision || confirm == null) return null;
             StopFollow();
             var draft = fitter;
-            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision, KnowsFollow);
+            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision, KnowsFollow, ReplaceEditedSwing);
             return Finish(result);
         }
 

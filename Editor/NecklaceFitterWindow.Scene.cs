@@ -16,6 +16,48 @@ namespace Jabulba.AvatarAccessoryFitter
         BodyFollow solidFollow;
         PressedFur solidFur;
         bool solidHides;
+        NecklaceFitter applied;
+        CordFitPreview appliedFit;
+        PressedFur appliedFur;
+
+        /// <summary>Compare the draft with the applied fit, or the original necklace on a first fit.
+        /// Returns the preview being drawn, or null when the necklace itself is visible.</summary>
+        public CordFitPreview ShowOriginal(bool show)
+        {
+            showOriginal = show;
+            Sync();
+            UpdateSolidPreview();
+            Repaint();
+            SceneView.RepaintAll();
+            return solid == null ? null : solidFit;
+        }
+
+        // A planned fit only moved the necklace in the scene. Read its saved choices without touching the draft.
+        void ReadAppliedFit()
+        {
+            if (!showOriginal || shown != FitStep.Adjust || !fitter.FitsOnUpload)
+            {
+                ForgetAppliedFit();
+                return;
+            }
+            if (!applied)
+            {
+                applied = CreateInstance<NecklaceFitter>();
+                applied.hideFlags = HideFlags.HideAndDontSave;
+            }
+            applied.SelectNecklace(fitter.Necklace);
+            appliedFit = applied.PathConfirmed ? applied.PreviewEditedFit() : null;
+            appliedFur = appliedFit != null && applied.PressesFur ? applied.ReviewFur(appliedFit).Fur : null;
+        }
+
+        void ForgetAppliedFit()
+        {
+            if (!applied) return;
+            Undo.ClearUndo(applied);
+            DestroyImmediate(applied);
+            appliedFit = null;
+            appliedFur = null;
+        }
 
         // Comparing two fits or explaining a measurement needs the technical overlay.
         bool ShowsMeasurements => showMeasurements || fitComparisonVisible;
@@ -28,8 +70,10 @@ namespace Jabulba.AvatarAccessoryFitter
             if (showAutomaticFit && !showOriginal && !Playing && !PlaysSwing && (PlaysFollow || Moving != null || !ShowsBakedResult || fitter.FitsOnUpload))
                 wanted = Moving ?? displayedFit;
             else if (shown == FitStep.Choose && !Playing) wanted = triedOn;
+            else if (showOriginal && !Playing && !PlaysSwing) wanted = appliedFit;
             var follow = wanted != null && playing?.Rest == wanted ? playing : null;
-            var fur = wanted != null && wanted == furFit ? PressedNow : null;
+            bool comparing = wanted != null && wanted == appliedFit;
+            var fur = comparing ? appliedFur : wanted != null && wanted == furFit ? PressedNow : null;
             // The copies belong to the scene that was open and can vanish with it. Hidden fur has no copy.
             bool keep = wanted == solidFit && follow == solidFollow && fur == solidFur && (fur == null || hide == solidHides) && (solid == null || solid.Alive);
             if (!keep) RemoveSolidPreview();
@@ -42,7 +86,7 @@ namespace Jabulba.AvatarAccessoryFitter
             solidFur = fur;
             solidHides = hide;
             if (wanted == null) return;
-            try { solid = new NecklaceFitter.SolidPreview(fitter, wanted, follow, fur); }
+            try { solid = new NecklaceFitter.SolidPreview(comparing ? applied : fitter, wanted, follow, fur); }
             // The bake review explains a fit that cannot become a mesh. Keep the window usable.
             catch (InvalidOperationException) { solid = null; }
         }
@@ -67,6 +111,7 @@ namespace Jabulba.AvatarAccessoryFitter
             UpdateCovering(false);
             UpdateTrimmed(false);
             RemoveSolidPreview();
+            ForgetAppliedFit();
         }
 
         void RemoveSolidPreview()

@@ -96,6 +96,35 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AttachShowsTheChosenBoneOnAnAvatarWithoutAHumanoidRig()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            Breather();
+            var bone = new GameObject("Collarbone").transform;
+            bone.SetParent(breather.transform, false);
+            chest.bones = new[] { bone };
+            chest.rootBone = bone;
+            var mesh = chest.sharedMesh;
+            mesh.bindposes = new[] { bone.worldToLocalMatrix * chest.transform.localToWorldMatrix };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            window.SkipSwing();
+            Assert.That(Fitter.MoveUnderBone(bone), Is.True);
+            Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+            Assert.That(window.AttachmentSummary, Is.EqualTo(bone.name));
+
+            var generic = AvatarBuilder.BuildGenericAvatar(breather, bone.name);
+            try
+            {
+                Assert.That(generic.isValid && !generic.isHuman, Is.True);
+                breather.GetComponent<Animator>().avatar = generic;
+                Assert.That(window.Step, Is.EqualTo(FitStep.Done));
+                Assert.That(window.AttachmentSummary, Is.EqualTo(bone.name));
+            }
+            finally { Object.DestroyImmediate(generic); }
+        }
+
+        [Test]
         public void ShapesThatChangeInGameAreFollowedUnlessTheyHideSomething()
         {
             var clip = Breather();
@@ -129,17 +158,29 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [TestCase(0)]
         [TestCase(40)]
         [TestCase(100)]
-        public void TheCordKeepsItsGapWithEveryValueOfTheBody(float fitted)
+        [TestCase(40, true)]
+        public void TheCordKeepsItsGapWithEveryValueOfTheBody(float fitted, bool onUpload = false)
         {
             Breather(fitted);
-            Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
-            var cord = Breathing(first).Single();
+            var necklace = first;
+            if (onUpload)
+            {
+                first.transform.SetParent(breather.transform, true);
+                Assert.That(Fitter.FitOnUpload(), Is.True, Fitter.LastBakeError);
+                Object.DestroyImmediate(window);
+                window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                window.Select(first);
+                Assert.That(Fitter.Avatar, Is.SameAs(breather));
+                necklace = Upload(breather, first.name).necklace;
+            }
+            else Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
+            var cord = Breathing(necklace).Single();
             var mesh = cord.sharedMesh;
             int index = mesh.GetBlendShapeIndex("Breathing");
             Assert.That(Enumerable.Range(0, mesh.GetBlendShapeFrameCount(index)).Select(i => mesh.GetBlendShapeFrameWeight(index, i)),
                 Is.EqualTo(fitted == 40 ? new[] { 40f, 100f } : new[] { 100f }));
             Assert.That(cord.GetBlendShapeWeight(index), Is.EqualTo(fitted));
-            Assert.That(first.GetComponent<MeshRenderer>().enabled, Is.False);
+            Assert.That(necklace.GetComponent<MeshRenderer>().enabled, Is.False);
 
             float Gap() => Drawn(cord).Min(point => point.y) - Drawn(chest).Max(point => point.y);
             float rest = Gap();
@@ -149,18 +190,33 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.PreviewEditedFit().Vertices.Max(point => still.Min(drawn => Vector3.Distance(drawn, point))), Is.LessThan(.00001f));
             foreach (float value in new[] { 0f, 20, 40, 75, 100 })
             {
-                Breathe(first, value);
+                Breathe(necklace, value);
                 Assert.That(Gap(), Is.EqualTo(rest).Within(.0001f), $"at {value}");
                 // The whole body rises straight up, so the cord has no reason to change its shape.
                 Assert.That(Drawn(cord).Select((point, i) => Vector3.Distance(point, still[i] + Vector3.up * (Rise * (value - fitted) * .01f))).Max(),
                     Is.LessThan(.0001f), $"at {value}");
             }
+            if (onUpload) AssetDatabase.DeleteAsset(Temporary);
+        }
+
+        SkinnedMeshRenderer Skin(GameObject part, Transform bone)
+        {
+            var filter = part.GetComponent<MeshFilter>();
+            var mesh = Object.Instantiate(filter.sharedMesh);
+            mesh.bindposes = new[] { bone.worldToLocalMatrix * part.transform.localToWorldMatrix };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+            AssetDatabase.CreateAsset(mesh, folder + "/" + part.name + "Skin.asset");
+            Object.DestroyImmediate(part.GetComponent<MeshRenderer>());
+            Object.DestroyImmediate(filter);
+            var skin = part.AddComponent<SkinnedMeshRenderer>();
+            (skin.sharedMesh, skin.bones, skin.rootBone, skin.localBounds) = (mesh, new[] { bone }, bone, mesh.bounds);
+            return skin;
         }
 
         [Test]
-        public void ThePendantACharmAndTheClaspMoveAsRigidPartsWithoutLosingTheirTransform()
+        public void ThePendantACharmAndTheClaspMoveAsRigidPartsWithoutLosingTheirTransform([Values] bool skinnedClasp)
         {
-            Breather();
+            Breather(skinnedClasp ? 40 : 0);
             Vector3 front = Fitter.Landmark(CordLandmark.Front).Value, middle = (front + Fitter.Landmark(CordLandmark.Back).Value) / 2;
             var charm = Object.Instantiate(HangPendant(), first.transform);
             charm.name = "Charm";
@@ -171,6 +227,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             clasp.name = "Clasp";
             clasp.transform.position = Fitter.Landmark(CordLandmark.Back).Value;
             clasp.transform.localScale = Vector3.one * .005f;
+            if (skinnedClasp)
+            {
+                var bone = new GameObject("ClaspBone").transform;
+                bone.SetParent(first.transform, false);
+                bone.position = clasp.transform.position;
+                Skin(clasp, bone);
+            }
             window.Select(first);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             Fitter.SelectAvatar(breather);
@@ -188,11 +251,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
             foreach (var part in new[] { pendant, charm, clasp })
             {
-                Breathe(first, 0);
+                Breathe(first, skinnedClasp ? 40 : 0);
                 var copy = Breathing(first).Single(skin => skin.transform.parent == part.transform);
-                Assert.That(part.GetComponent<MeshRenderer>().enabled, Is.False);
+                var original = part.GetComponent<Renderer>();
+                Assert.That(original.enabled, Is.False);
+                Assert.That(Apart(Drawn(copy), Drawn(original)), Is.LessThan(.00001f));
+                Breathe(first, 0);
                 var rest = Drawn(copy);
-                Assert.That(Apart(rest, Drawn(part.GetComponent<MeshRenderer>())), Is.LessThan(.00001f));
                 Breathe(first, 100);
                 var full = Drawn(copy);
                 var move = full[0] - rest[0];
@@ -383,6 +448,47 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             while (!Fitter.SceneChanged() && steps++ < 20) chest.transform.localPosition += Vector3.up * .000001f;
             Assert.That(steps, Is.InRange(2, 10));
             Assert.That(Fitter.PreviewAutomaticFit(), Is.Not.SameAs(fit));
+        }
+
+        [Test]
+        public void FollowingTheBodyLeavesTheNecklacesOwnSlidersAlone()
+        {
+            Breather(40);
+            first = new GameObject("Cord", typeof(MeshFilter), typeof(MeshRenderer));
+            first.GetComponent<MeshFilter>().sharedMesh = source;
+            var cord = Skin(first, first.transform);
+            void Slider(SkinnedMeshRenderer skin, string name)
+            {
+                var mesh = skin.sharedMesh;
+                mesh.AddBlendShapeFrame(name, 100, Enumerable.Repeat(Vector3.up * .01f, mesh.vertexCount).ToArray(), null, null);
+            }
+            Slider(cord, "Breathing");
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var pendant = HangPendant();
+            Slider(Skin(pendant, pendant.transform), "Breathing (body)");
+            Fitter.SelectNecklace(first);
+            Fitter.SelectAvatar(breather);
+            Fitter.SetFollowsAll(true);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var fit = window.BakeAnyway(_ => true) ?? Bake();
+            Assert.That(fit, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(fit.MeshGuid);
+            var skins = first.GetComponentsInChildren<SkinnedMeshRenderer>().Where(skin => skin.enabled).ToArray();
+            Assert.That(skins, Has.Length.EqualTo(2));
+            string generated = cord.sharedMesh.GetBlendShapeName(1);
+            foreach (var skin in skins)
+            {
+                Assert.That(skin.GetBlendShapeWeight(0), Is.Zero, skin.name);
+                Assert.That(skin.sharedMesh.GetBlendShapeName(1), Is.EqualTo(generated));
+                Assert.That(skin.GetBlendShapeWeight(1), Is.EqualTo(40));
+            }
+            if (!NecklaceFitter.HasVRCFuryLink) return;
+            using var data = new SerializedObject(first.GetComponents<Component>().Single(item => item.GetType().Name == "VRCFury"));
+            var shapes = data.FindProperty("content.includes");
+            Assert.That(shapes.arraySize, Is.EqualTo(1));
+            Assert.That(shapes.GetArrayElementAtIndex(0).FindPropertyRelative("nameOnLinked").stringValue, Is.EqualTo(generated));
         }
 
         [Test]

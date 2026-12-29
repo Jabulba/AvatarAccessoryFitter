@@ -46,8 +46,9 @@ namespace Jabulba.AvatarAccessoryFitter
         // Moving the necklace to another parent rounds its place, and fitting again from there can end up to half a millimeter away.
         // As long as the user decided nothing new and the necklace and the body stayed as they were, that is still the baked fit.
         // A fit that waits for the upload is made from the choices alone.
-        bool ShowsBakedResult => wearsFit && displayedFit != null && fitter.FitsOnUpload || wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion is FitVersion worn &&
-            worn.Mesh == bakedMesh && fitter.WearsFollow && (nothingNew || SameShape(displayedFit, bakedFit));
+        bool ShowsBakedResult => wearsFit && displayedFit != null && (fitter.FitsOnUpload ||
+            bakedFit != null && fitter.BakedVersion is FitVersion worn && worn.Mesh == bakedMesh &&
+            !fitter.PressesFur && fitter.WearsFollow && (nothingNew || SameShape(displayedFit, bakedFit)));
         bool wearsFit;
 
         /// <summary>How often this window has worked out the fit. It stays the same while nothing changes.</summary>
@@ -270,6 +271,7 @@ namespace Jabulba.AvatarAccessoryFitter
             ReadAttachment();
             ReadSwing();
             shown = FindStep();
+            ReadAppliedFit();
         }
 
         // Show the necklace on the avatar before the user asks for a fit. Nothing in the scene moves.
@@ -308,19 +310,23 @@ namespace Jabulba.AvatarAccessoryFitter
                 // Filling in a link by hand does not count as a change of the hierarchy.
                 if (shown != FitStep.Attach && shown != FitStep.Done) return;
                 var link = attachment;
+                var problem = linkProblem;
                 ReadAttachment();
-                if (Equals(link, attachment)) return;
+                if (Equals(link, attachment) && problem == linkProblem) return;
                 shown = FindStep();
                 Repaint();
                 return;
             }
             var fit = displayedFit ?? triedOn;
             var review = status;
+            // A separate tuft can move without changing the surface that holds the cord.
+            var previousFur = covering;
+            nearNeck = null;
             bool save = needsSceneSave;
             stale = true;
             if (atOnce) Sync();
             else if (!CatchUp()) return;
-            if (fit == (displayedFit ?? triedOn) && review?.Problem == status?.Problem && save == needsSceneSave) return;
+            if (fit == (displayedFit ?? triedOn) && review?.Problem == status?.Problem && save == needsSceneSave && previousFur == covering) return;
             Repaint();
             SceneView.RepaintAll();
         }
@@ -487,10 +493,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     }
                 GUILayout.FlexibleSpace();
                 if (Link(showOriginal ? "Show the new fit" : fitter.CurrentFit != null ? "Show the applied fit" : "Show the original"))
-                {
-                    showOriginal = !showOriginal;
-                    Refresh();
-                }
+                    Later(() => ShowOriginal(!showOriginal));
             }
             // Going back to the applied values does not close the step under the user’s hands.
             if (EditorGUI.EndChangeCheck()) step = FitStep.Adjust;
