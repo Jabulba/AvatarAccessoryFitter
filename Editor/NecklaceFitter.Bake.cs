@@ -147,6 +147,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 return "Cannot generate a usable mesh. Check the cord renderer and its scale.";
             // The original stays in the scene, and nothing is written to the history.
             if (onUpload) return null;
+            var pivot = PendantRoot(preview);
+            if (pivot && !pivot.IsChildOf(necklace.transform))
+                return "The pendant's swing pivot is outside the necklace. Move it under the necklace or fit on upload instead.";
             if (!AssetDatabase.Contains(SourceMesh(cord)))
                 return "Save the original cord mesh as an asset before applying the fit.";
             if (!HasSceneId(necklace) || !HasSceneId(cord) || pieces.Select(p => p.Renderer).Distinct().Any(renderer => !HasSceneId(renderer)) ||

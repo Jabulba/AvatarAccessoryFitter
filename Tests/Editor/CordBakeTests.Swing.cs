@@ -85,17 +85,20 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
 
         GameObject WithOwnBone(GameObject loose) => WithOwnBones(loose, "PendantBone");
 
-        GameObject WithOwnBones(GameObject loose, params string[] names)
+        static void AddPhysBone(GameObject loose, Transform moved)
         {
             var type = System.AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType("VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone")).First(found => found != null);
+            using var values = new SerializedObject(loose.AddComponent(type));
+            values.FindProperty("rootTransform").objectReferenceValue = moved;
+            values.FindProperty("endpointPosition").vector3Value = moved.InverseTransformPoint(moved.position + Vector3.down * .02f);
+            values.FindProperty("pull").floatValue = .33f;
+            values.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        GameObject WithOwnBones(GameObject loose, params string[] names)
+        {
             foreach (var moved in loose.GetComponentsInChildren<Transform>().Where(node => names.Contains(node.name)))
-            {
-                using var values = new SerializedObject(loose.AddComponent(type));
-                values.FindProperty("rootTransform").objectReferenceValue = moved;
-                values.FindProperty("endpointPosition").vector3Value = moved.InverseTransformPoint(moved.position + Vector3.down * .02f);
-                values.FindProperty("pull").floatValue = .33f;
-                values.ApplyModifiedPropertiesWithoutUndo();
-            }
+                AddPhysBone(loose, moved);
             PrefabUtility.SaveAsPrefabAssetAndConnect(loose, folder + "/Own.prefab", InteractionMode.AutomatedAction);
             return loose;
         }

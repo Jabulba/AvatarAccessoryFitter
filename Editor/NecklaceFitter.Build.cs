@@ -102,13 +102,17 @@ namespace Jabulba.AvatarAccessoryFitter
                 if (fitter.UsesSurfaceOutside(avatar))
                     return ("The fit uses a mesh outside this avatar. Choose the avatar again and apply the fit.", null);
                 Progress.Report(.1f);
-                var review = fitter.ReviewBake();
+                var review = fitter.ReviewBake(out var preview);
                 Progress.Report(.4f);
                 if (review.HardStop != null) return (review.HardStop, null);
+                // A copied PhysBone can still point to the other avatar, even after the surface was replaced.
+                var pivot = fitter.PendantRoot(preview);
+                if (pivot && !pivot.IsChildOf(avatar.transform))
+                    return ("The pendant's swing pivot is outside this avatar. Point the pendant's bones and PhysBone at this avatar before uploading.", null);
                 var accepted = new BakeReview();
                 foreach (var failure in plan.choices.FailedChecks) accepted.Fail(failure);
                 string warning = accepted.Includes(review) ? null : review.Problem;
-                var over = fitter.pressFur ? fitter.ReviewFur(fitter.PreviewEditedFit()).Fur : null;
+                var over = fitter.pressFur ? fitter.ReviewFur(preview).Fur : null;
                 if (fitter.Bake(review.Failures.Count > 0 ? _ => true : null) == null) return (fitter.LastBakeError, null);
                 fur = over;
                 return (null, fitter.SwingError == null ? warning : $"{warning}\n{fitter.SwingError}".Trim());

@@ -148,6 +148,42 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void UploadCannotMoveAPendantBoneLeftOnAnotherAvatar()
+        {
+            if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var avatar = new GameObject("Avatar");
+            first.transform.localScale = Vector3.one;
+            first.transform.SetParent(avatar.transform);
+            support.transform.SetParent(avatar.transform);
+            var pendant = HangPendant();
+            var hinge = new GameObject("Pendant bone").transform;
+            hinge.position = pendant.transform.position;
+            var skin = Skin(pendant, hinge);
+            AddPhysBone(first, hinge);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Fitter.SetFrontDrop(12);
+            Assert.That(Fitter.PreviewEditedFit().SwingPivot, Is.SameAs(hinge));
+            Assert.That(Fitter.BakeProblem, Does.Contain("outside the necklace"));
+            Assert.That(window.Apply(_ => true), Is.True, Fitter.LastBakeError);
+
+            var before = hinge.localToWorldMatrix;
+            var vertices = Drawn(skin);
+            string problem = null;
+            var result = Upload(avatar, first.name, (_, message) => { problem = message; return true; });
+            Assert.That(hinge.localToWorldMatrix, Is.EqualTo(before));
+            Assert.That(Drawn(skin), Is.EqualTo(vertices));
+            Assert.That(result.uploads, Is.False);
+            Assert.That(problem, Does.Contain("pendant").And.Contain("outside"));
+
+            hinge.SetParent(avatar.transform);
+            Assert.That(Upload(avatar, first.name, (_, _) => true).uploads, Is.True);
+            Assert.That(hinge.localToWorldMatrix, Is.EqualTo(before));
+            AssetDatabase.DeleteAsset(Temporary);
+        }
+
+        [Test]
         public void AnOldFitOnABodyBoneCannotMoveItDuringUpload()
         {
             if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
