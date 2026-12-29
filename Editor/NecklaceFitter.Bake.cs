@@ -140,6 +140,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         string ValidateBake(CordFitPreview preview, bool onUpload)
         {
+            if (!Building && OnAvatarBone) return BoneProblem;
             if (!PathConfirmed) return PathProblem ?? "Confirm the cord path before applying the fit.";
             if (preview == null) return AutomaticFitProblem ?? "Choose a usable fitting surface before applying the fit.";
             if (MeshOwner == null || cord.transform.localToWorldMatrix.determinant == 0)

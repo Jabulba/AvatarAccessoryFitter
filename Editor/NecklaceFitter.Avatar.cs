@@ -40,6 +40,25 @@ namespace Jabulba.AvatarAccessoryFitter
         bool UsesSurfaceOutside(GameObject root) => surfaceChoices.Exists(choice => choice.Source && !choice.Source.transform.IsChildOf(root.transform));
         internal bool KnowsMeshes => surfaceChoices.TrueForAll(choice => choice.Known);
 
+        const string BoneProblem = "The fit is on the avatar or one of its bones. Remove Fitted Necklace there and apply the fit to the necklace itself.";
+
+        // An older fit may already be on a bone, even if a different avatar is now selected.
+        bool OnAvatarBone => necklace && IsAvatarBone(necklace.transform, AvatarAround(necklace.transform.parent) ?? Avatar);
+
+        // A joint outside the humanoid map can still move the body. A necklace may have
+        // a skeleton of its own, so only consider meshes outside the candidate root.
+        internal static bool IsAvatarBone(Transform root, GameObject avatar)
+        {
+            if (!avatar || !root.IsChildOf(avatar.transform)) return false;
+            if (root == avatar.transform) return true;
+            var rig = avatar.GetComponent<Animator>();
+            if (rig && rig.avatar && rig.isHuman)
+                for (int i = 0; i < (int)HumanBodyBones.LastBone; i++)
+                    if (rig.GetBoneTransform((HumanBodyBones)i) == root) return true;
+            return avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(skin =>
+                !skin.transform.IsChildOf(root) && skin.bones.Any(bone => bone && bone.IsChildOf(root)));
+        }
+
         /// <summary>The avatar this necklace is fitted on, chosen directly or implied by its fitting surface.</summary>
         public GameObject Avatar
         {

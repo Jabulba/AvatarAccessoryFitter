@@ -149,6 +149,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         string CannotAttach(bool alreadyInside)
         {
+            if (OnAvatarBone) return BoneProblem;
             FindAttachment(out string problem);
             return problem ?? (alreadyInside ? null : ParentProblem);
         }

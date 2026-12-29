@@ -419,12 +419,27 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void ChoosingACordUnderSpineNeverMovesTheBone()
+        public void ChoosingACordUnderSpineNeverMovesTheBone([Values] bool extraBone)
         {
             if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
             Build(.06f);
             PlaceLoop(Neck, Quaternion.identity);
             var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            if (extraBone)
+            {
+                // The body also follows a joint outside the humanoid bone map.
+                var joint = new GameObject("Upper Spine").transform;
+                joint.SetParent(spine, false);
+                var body = avatar.transform.Find("Body").gameObject;
+                var mesh = body.GetComponent<MeshFilter>().sharedMesh;
+                Object.DestroyImmediate(body.GetComponent<MeshRenderer>());
+                Object.DestroyImmediate(body.GetComponent<MeshFilter>());
+                mesh.bindposes = new[] { joint.worldToLocalMatrix };
+                mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, mesh.vertexCount).ToArray();
+                var skin = body.AddComponent<SkinnedMeshRenderer>();
+                (skin.sharedMesh, skin.bones, skin.rootBone) = (mesh, new[] { joint }, spine);
+                spine = joint;
+            }
             var before = spine.localToWorldMatrix;
             loop.transform.SetParent(spine);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
@@ -434,7 +449,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally { Selection.activeGameObject = null; }
             Assert.That(window.Workflow.Necklace, Is.SameAs(loop));
             avatar.SetActive(true);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.ChooseNecklace(loop);
+            Assert.That(window.Workflow.Necklace, Is.SameAs(loop));
             window.ChooseAvatar(avatar);
             window.StartFitting();
             Assert.That(window.Apply(), Is.True, window.Workflow.LastBakeError);

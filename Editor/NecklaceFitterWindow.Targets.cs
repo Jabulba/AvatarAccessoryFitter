@@ -60,15 +60,14 @@ namespace Jabulba.AvatarAccessoryFitter
             return null;
         }
 
-        // The avatar itself, one of its main bones, or a mesh that moves with its legs.
+        // The avatar itself, a bone that carries it, or a mesh that moves with its legs.
         static bool IsBody(GameObject part, GameObject avatar)
         {
-            if (!avatar || part == avatar) return avatar;
+            if (!avatar) return false;
+            if (NecklaceFitter.IsAvatarBone(part.transform, avatar)) return true;
+            if (!part.TryGetComponent(out SkinnedMeshRenderer skin) || !skin.sharedMesh) return false;
             var rig = avatar.GetComponent<Animator>();
             if (!rig || !rig.avatar || !rig.isHuman) return false;
-            for (int i = 0; i < (int)HumanBodyBones.LastBone; i++)
-                if (rig.GetBoneTransform((HumanBodyBones)i) == part.transform) return true;
-            if (!part.TryGetComponent(out SkinnedMeshRenderer skin) || !skin.sharedMesh) return false;
             var legs = new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg }.Select(rig.GetBoneTransform)
                 .Where(bone => bone).Select(bone => System.Array.IndexOf(skin.bones, bone)).ToArray();
             using var weights = skin.sharedMesh.GetAllBoneWeights();

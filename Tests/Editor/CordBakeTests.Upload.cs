@@ -110,6 +110,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void AnOldFitOnABodyBoneCannotMoveItDuringUpload()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            var (avatar, _) = AvatarFitTests.BuildAvatar(.06f, new List<Object>());
+            var joint = new GameObject("Upper Spine").transform;
+            joint.SetParent(avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine), false);
+            first.transform.SetParent(joint);
+            Object.DestroyImmediate(window);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(joint.gameObject);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            Assert.That(joint.GetComponent<FittedNecklace>(), Is.Not.Null);
+
+            // An older plan can be on a joint used by another renderer.
+            Skin(avatar.transform.Find("Body").gameObject, joint);
+            Assert.That(window.Apply(), Is.False);
+            Assert.That(Fitter.LastBakeError, Does.Contain("bone"));
+            Assert.That(Fitter.MoveUnderBone(HumanBodyBones.Neck), Is.False);
+            var copy = Object.Instantiate(avatar);
+            var bone = copy.GetComponentInChildren<SkinnedMeshRenderer>().bones.Single();
+            var before = bone.localToWorldMatrix;
+            string problem = null;
+            Assert.That(NecklaceFitter.FitForUpload(copy, (_, message) => { problem = message; return true; }), Is.False);
+            Assert.That(problem, Does.Contain("bone"));
+            Assert.That(bone.localToWorldMatrix, Is.EqualTo(before));
+        }
+
+        [Test]
         public void AnUploadStopsForAProblemThatNobodySaw()
         {
             var avatar = new GameObject("Avatar");
