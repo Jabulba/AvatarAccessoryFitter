@@ -58,27 +58,29 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void OpeningTheWindowAgainBringsBackTheNecklace([Values("nothing", "another object", "a part of the necklace")] string selected)
+        public void OpeningTheWindowAgainBringsBackTheNecklace()
         {
             Assert.That(Bake(), Is.Not.Null, Fitter.LastBakeError);
-            Object.DestroyImmediate(window);
-            var item = new GameObject(selected);
-            if (selected == "a part of the necklace")
+            var other = new GameObject("Another object");
+            var part = new GameObject("A part of the necklace");
+            part.transform.SetParent(first.transform, false);
+            foreach (var selected in new[] { null, other, part })
             {
-                item.transform.SetParent(first.transform, false);
-                SessionState.EraseString("Jabulba.AvatarAccessoryFitter.LastNecklace");
+                string how = selected ? selected.name : "Nothing";
+                Object.DestroyImmediate(window);
+                if (selected == part) SessionState.EraseString("Jabulba.AvatarAccessoryFitter.LastNecklace");
+                try
+                {
+                    Selection.activeGameObject = selected;
+                    window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                    window.ReviewSelection();
+                    Assert.That(Fitter.Necklace, Is.EqualTo(first), how);
+                    Assert.That(window.Step, Is.EqualTo(FitStep.Done), how);
+                    window.ChangeFit();
+                    Assert.That(window.Step, Is.EqualTo(FitStep.Adjust), how);
+                }
+                finally { Selection.activeGameObject = null; }
             }
-            try
-            {
-                Selection.activeGameObject = selected == "nothing" ? null : item;
-                window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-                window.ReviewSelection();
-                Assert.That(Fitter.Necklace, Is.EqualTo(first));
-                Assert.That(window.Step, Is.EqualTo(FitStep.Done));
-                window.ChangeFit();
-                Assert.That(window.Step, Is.EqualTo(FitStep.Adjust));
-            }
-            finally { Selection.activeGameObject = null; }
         }
 
         [Test]
@@ -233,9 +235,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             string path = scene.path, copied = folder + "/Copy.unity";
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             Assert.That(AssetDatabase.CopyAsset(path, copied), Is.True);
-            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            EditorSceneManager.CloseScene(scene, true);
-            scene = EditorSceneManager.OpenScene(copied, OpenSceneMode.Additive);
+            scene = EditorSceneManager.OpenScene(copied, OpenSceneMode.Single);
             try
             {
                 var necklace = scene.GetRootGameObjects().Single(root => root.GetComponent<MeshFilter>()?.sharedMesh == fit.Mesh);
@@ -254,7 +254,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
         }
 
-        [TestCaseSource(nameof(GankyilModels))]
+        [TestCaseSource(nameof(OneGankyilModel))]
         public void ACopiedGankyilRestoresItsOwnPendant(string model)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");

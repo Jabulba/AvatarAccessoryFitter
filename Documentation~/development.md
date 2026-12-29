@@ -64,11 +64,15 @@ In a project you can throw away, with the Unity Test Framework installed, add th
 
 Then run the EditMode tests in **Window → General → Test Runner**.
 
+Unity runs one test at a time. To finish sooner, start several editors, each with its own copy of the project and its own part of the tests (`-testFilter`). Android and iOS can take half of the tests each: the tests that depend on the platform need the VRChat SDK, and nothing else differs between the two.
+
+Measuring an avatar and saving assets take most of the time. Check everything that needs the same avatar in one test, and use the necklace that `CordBakeTests` keeps for all its tests instead of making a new one.
+
 The test necklaces in `Tests/Editor/Necklaces` are made in Blender with `Source~/make_necklaces.py` and checked with `Source~/check_necklaces.py`. The checks leave out the models with charms and the tassel.
 
 Some tests skip themselves unless these files are present:
 
-- **Gankyil models:** `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`.
+- **Gankyil v4 models:** `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`.
 - **Swing and build checks:** the VRChat Avatars SDK, the shipped Pro and Mobile necklace packages, and the Rexouium and Quest Nardoragon avatars, each at its original import path.
 
 To check that saved fits survive closing Unity, run the two `GankyilHistorySurvivesSourceReimportAndProtectsLaterHandEdits` cases with the environment variable `AAF_HISTORY_RESTART=save`, close Unity, then run them again with `AAF_HISTORY_RESTART=reopen`.

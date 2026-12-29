@@ -149,11 +149,11 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
         // Cross-section centers measured from the original FBX rings with the
         // three source shape deltas applied at the selected weights.
-        [TestCase("PC", 100, 100, 100, .84f, .91f, .76f, .168389f, -.213999f, .089576f, .128969f, -.091227f)]
-        [TestCase("Mobile", 70, 60, 80, 1.24f, 1.09f, 1.31f, .162389f, -.199999f, .085097f, .123916f, -.085651f)]
+        [TestCase("PC", 100, 100, 100, .84f, .91f, .76f, .007194f, .168368f, -.213890f, .096534f, .150466f, -.137333f)]
+        [TestCase("Mobile", 70, 60, 80, 1.24f, 1.09f, 1.31f, .006834f, .162368f, -.199891f, .091378f, .141231f, -.118135f)]
         public void AStandaloneGankyilUsesItsOwnAdjustedStartingShape(string model,
             int width, int depth, int rise, float scaleX, float scaleY, float scaleZ,
-            float backY, float backZ, float shoulderX, float shoulderY, float shoulderZ)
+            float backX, float backY, float backZ, float shoulderX, float shoulderY, float shoulderZ)
         {
             var asset = LoadGankyil(model);
             var root = Object.Instantiate(asset);
@@ -168,7 +168,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 cord.SetBlendShapeWeight(mesh.GetBlendShapeIndex("Rise"), rise);
                 var ringCenters = new[]
                 {
-                    new Vector3(0, backY, backZ),
+                    new Vector3(backX, backY, backZ),
+                    new Vector3(-backX, backY, backZ),
                     new Vector3(shoulderX, shoulderY, shoulderZ),
                     new Vector3(-shoulderX, shoulderY, shoulderZ)
                 };

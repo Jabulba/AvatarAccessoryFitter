@@ -962,12 +962,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.SelectNecklace(loop);
             var cord = fitter.Pieces.Single(p => p.Role == PieceRole.Cord);
             var before = fitter.CordPath;
+            var front = fitter.Landmark(CordLandmark.Front).Value;
             // A flat chest just ahead of the current attachment point.
-            body.transform.position = before[0] - Vector3.forward * .105f;
+            body.transform.position = front - Vector3.forward * .105f;
             fitter.AddFittingSurface(body);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             var fit = fitter.PreviewAutomaticFit();
-            Assert.That(fit.Path[0].z - before[0].z, Is.GreaterThan(.011f));
+            Assert.That(fit.Front.z - front.z, Is.GreaterThan(.011f));
             Assert.That(fit.SourceIndices, Is.EquivalentTo(cord.SourceIndices));
             Assert.That(fit.Triangles.Select(i => fit.SourceIndices[i]),
                 Is.EqualTo(cord.Triangles.Select(i => cord.SourceIndices[i])));
@@ -995,7 +996,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fit = fitter.PreviewAutomaticFit();
             Assert.That(fit.Clearance.MeasuredMm, Is.EqualTo((fit.Vertices.Min(v => v.y) + .5f) * 1000).Within(.0001f));
             Assert.That(fit.Clearance.Passes, Is.True);
-            Assert.That(fit.FaceClearances.Count, Is.EqualTo(model == "PC" ? 960 : 400));
+            Assert.That(fit.FaceClearances.Count, Is.EqualTo(model == "PC" ? 1280 : 440));
         }
 
         [Test]

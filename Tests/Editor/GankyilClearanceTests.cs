@@ -9,8 +9,8 @@ using Object = UnityEngine.Object;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
-    [TestFixture("PC", 60, 8, .84f, .91f, .76f, 100, 100, 100)]
-    [TestFixture("Mobile", 40, 5, 1.24f, 1.09f, 1.31f, 70, 60, 80)]
+    [TestFixture("PC", 81, 8, .84f, .91f, .76f, 100, 100, 100)]
+    [TestFixture("Mobile", 45, 5, 1.24f, 1.09f, 1.31f, 70, 60, 80)]
     public class GankyilClearanceTests
     {
         const float PositionTolerance = .0000002f;
@@ -93,6 +93,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Object.DestroyImmediate(surface);
             Object.DestroyImmediate(necklace);
         }
+
+        // The cord is open. Its two ends sit inside the barrel, the same distance from the middle.
+        internal static Vector3 BetweenEnds(IReadOnlyList<Vector3> path) => (path[0] + path[^1]) * .5f;
 
         NecklaceFitter PreviewOverShirt(NecklaceFitterWindow window)
         {
@@ -265,7 +268,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void FrontAndRearSupportLeaveRoomForTheAdjustedBarrel()
         {
-            var back = fitter.Landmark(CordLandmark.Back).Value;
+            var back = BetweenEnds(fitter.CordPath);
             var front = fitter.Landmark(CordLandmark.Front).Value;
             var x = Vector3.right * .012f;
             var y = Vector3.up * .012f;
@@ -280,13 +283,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Gap(baseline), Is.GreaterThanOrEqualTo(1));
             Assert.That(Gap(fit), Is.InRange(2d, 2.1d));
             Assert.That(fit.Clasp.Clearance.MeasuredMm, Is.EqualTo(Gap(fit)).Within(.0001));
-            Assert.That(fit.SectionClearance(ringCount / 2).Passes, Is.True);
+            Assert.That(fit.SectionClearance(0).Passes, Is.True);
             Assert.That(fit.Front, Is.EqualTo(baseline.Front));
             Assert.That(fit.HorizontalShiftMm, Is.EqualTo(0).Within(.0001));
             AssertRingProfiles(fit);
             for (int i = 0; i < fit.Clasp.Vertices.Count; i++)
             {
-                var expected = sourceVertices[fit.Clasp.SourceIndices[i]] + fit.Path[ringCount / 2] - back;
+                var expected = sourceVertices[fit.Clasp.SourceIndices[i]] + BetweenEnds(fit.Path) - back;
                 Assert.That(Vector3.Distance(fit.Clasp.Vertices[i], expected), Is.LessThanOrEqualTo(ThicknessTolerance));
             }
         }
@@ -294,14 +297,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void AdjustedBarrelFollowsTheBackOfTheTubeWithoutChangingShape()
         {
-            var back = fitter.Landmark(CordLandmark.Back).Value;
+            var back = BetweenEnds(fitter.CordPath);
             var wall = back + Vector3.back * .012f;
             SetSurface(wall + new Vector3(-.2f, -.1f, 0), wall + new Vector3(-.2f, .1f, 0),
                 wall + new Vector3(.2f, .1f, 0), wall + new Vector3(.2f, -.1f, 0));
             ConfirmFit();
             var fit = fitter.PreviewAutomaticFit();
             var clasp = fit.Clasp;
-            var destination = fit.Path[ringCount / 2];
+            var destination = BetweenEnds(fit.Path);
             Assert.That(destination.z, Is.LessThan(wall.z));
             var cordFaces = SourceCordFaces(SourceEdges());
             var tube = cordFaces.SelectMany(face => new[] { face.a, face.b, face.c }).ToHashSet();
@@ -315,17 +318,17 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(clasp.Clearance.MeasuredMm, Is.EqualTo((wall.z - clasp.Vertices.Max(p => p.z)) * 1000).Within(.0001));
             Assert.That(clasp.Clearance.RequestedMm, Is.EqualTo(1));
             var fitted = BySourceIndex(fit);
-            for (int ring = ringCount / 2 - 1; ring <= ringCount / 2 + 1; ring++)
+            foreach (int ring in new[] { 0, 1, ringCount - 2, ringCount - 1 })
             {
                 var center = fitter.CordPath[ring];
-                var indices = tube.Where(i => Vector3.Distance(sourceVertices[i], center) < .004f).ToArray();
+                var indices = tube.Where(i => Vector3.Distance(sourceVertices[i], center) < .002f).ToArray();
                 Assert.That(indices.Select(i => sourceVertices[i]).Distinct().Count(), Is.EqualTo(sides));
                 foreach (int i in indices)
                 foreach (int j in indices)
                     Assert.That(Vector3.Distance(fitted[i], fitted[j]),
                         Is.EqualTo(Vector3.Distance(sourceVertices[i], sourceVertices[j])).Within(ThicknessTolerance));
 
-                if (ring != ringCount / 2) continue;
+                if (ring != 0) continue;
                 // The wall is parallel to the barrel axis. After translating
                 // this ring, its greatest z is its nearest point to the wall.
                 float nearest = indices.Max(i => sourceVertices[i].z) + (destination.z - back.z);
@@ -535,7 +538,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 window.UpdateFrontDrag(20);
                 window.EndFrontDrag();
                 var automatic = workflow.PreviewAutomaticFit();
-                Assert.That(automatic.Front.y, Is.EqualTo(fitter.CordPath[0].y - .02f).Within(.00001));
+                Assert.That(automatic.Front.y, Is.EqualTo(fitter.Landmark(CordLandmark.Front).Value.y - .02f).Within(.00001));
                 window.BeginFrontDrag(FrontHandle.Width);
                 window.UpdateFrontDrag(4);
                 window.UpdateFrontDrag(8);
@@ -544,8 +547,9 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 var shifts = wider.Path.Zip(automatic.Path, (b, a) => b.x - a.x).ToArray();
                 Assert.That(shifts.Max(), Is.EqualTo(.008f).Within(.00001));
                 Assert.That(shifts.Min(), Is.EqualTo(-.008f).Within(.00001));
-                for (int i = ringCount / 4; i <= ringCount * 3 / 4; i++)
-                    Assert.That(wider.Path[i], Is.EqualTo(automatic.Path[i]));
+                float shoulders = workflow.Landmark(CordLandmark.RightShoulder).Value.z;
+                for (int i = 0; i < ringCount; i++)
+                    if (workflow.CordPath[i].z <= shoulders) Assert.That(wider.Path[i], Is.EqualTo(automatic.Path[i]));
                 Assert.That(wider.Pendant.Vertices, Is.EqualTo(automatic.Pendant.Vertices));
                 Assert.That(wider.Clasp.Vertices, Is.EqualTo(automatic.Clasp.Vertices));
                 Assert.That(workflow.DrapeWidthMm, Is.EqualTo(8));
@@ -560,13 +564,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void EverySourceRingKeepsItsAdjustedProfileAfterBending()
         {
-            var front = fitter.CordPath[0];
+            var front = fitter.Landmark(CordLandmark.Front).Value;
             var chest = front + Vector3.forward * .012f;
             SetSurface(chest + new Vector3(-.2f, -.1f, 0), chest + new Vector3(.2f, -.1f, 0),
                 chest + new Vector3(.2f, .1f, 0), chest + new Vector3(-.2f, .1f, 0));
             ConfirmFit();
             var fit = fitter.PreviewAutomaticFit();
-            Assert.That(fit.Path[0].z - front.z, Is.GreaterThan(.012f));
+            Assert.That(fit.Front.z - front.z, Is.GreaterThan(.012f));
             AssertRingProfiles(fit);
         }
 
@@ -625,15 +629,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             var edges = SourceEdges(sourceVertices, sourceTriangles);
             var faces = SourceCordFaces(edges, sourceVertices, sourceTriangles, ringCount * sides);
-            Assert.That(faces.Length, Is.EqualTo(ringCount * sides * 2));
+            Assert.That(faces.Length, Is.EqualTo((ringCount - 1) * sides * 2));
             var cordIndices = faces.SelectMany(face => new[] { face.a, face.b, face.c }).Distinct().ToArray();
             var sourcePositions = cordIndices.ToLookup(i => sourceVertices[i]);
 
-            // In the adjusted fixtures, ring edges are under 4 mm while
-            // edges between rings are longer than 4 mm. Connectivity therefore
+            // In the adjusted fixtures, ring edges are under 2 mm while
+            // edges between rings are longer than 2 mm. Connectivity therefore
             // identifies each polygon directly from the source triangles.
             var rings = ConnectedSets(sourcePositions.Select(group => group.Key), p =>
-                edges[p].Where(q => Vector3.Distance(p, q) < .004f)).ToArray();
+                edges[p].Where(q => Vector3.Distance(p, q) < .002f)).ToArray();
             Assert.That(rings.Length, Is.EqualTo(ringCount));
             Assert.That(rings.Select(ring => ring.Count), Has.All.EqualTo(sides));
             var ringIndices = rings.Select(ring => ring.SelectMany(p => sourcePositions[p]).ToArray()).ToArray();

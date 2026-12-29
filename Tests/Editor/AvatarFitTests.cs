@@ -266,14 +266,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         [Test]
         public void ThePendantFollowsTheFurSliderUntilItHasItsOwn()
         {
-            var body = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V509_HD_OneMesh.fbx");
-            var necklace = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");
-            if (!body || !necklace) Assert.Ignore("Install the Rexouium and the split Gankyil PC fixture.");
-            avatar = Object.Instantiate(body);
-            loop = Object.Instantiate(necklace);
-            fitter.SelectNecklace(loop);
-            fitter.SelectAvatar(avatar);
-            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+            WearGankyil(Rexouium, "PC");
+            SelectBoth();
             float Lean()
             {
                 var fit = fitter.PreviewEditedFit();
@@ -293,6 +287,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             fitter.SetPendantFur(null);
             fitter.SetFur(.5f);
             Assert.That((fitter.OverridePendantFur, fitter.PendantFur), Is.EqualTo((false, .5f)));
+            BothKeepTheirGap(10, null, 25);
         }
 
         [Test]
@@ -384,7 +379,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
-        public void APartOfTheAvatarIsNotTakenForTheNecklace([Values("Body", "Spine", "Trousers")] string name, [Values] bool opening)
+        public void APartOfTheAvatarIsNotTakenForTheNecklace()
         {
             Build(.06f);
             PlaceLoop(Neck, Quaternion.identity);
@@ -396,21 +391,29 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             tube.bindposes = new[] { Matrix4x4.identity };
             trousers.sharedMesh = tube;
             trousers.bones = new[] { avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.LeftUpperLeg) };
-            var part = avatar.GetComponentsInChildren<Transform>().Single(node => node.name == name).gameObject;
 
-            SessionState.EraseString("Jabulba.AvatarAccessoryFitter.LastNecklace");
-            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            if (opening)
-            {
-                Selection.activeGameObject = part;
-                try { window.ReviewSelection(); }
-                finally { Selection.activeGameObject = null; }
-            }
-            // A mesh without a skeleton can be the necklace, so a choice made by hand is respected.
-            else if (name != "Body") window.ChooseNecklace(part);
-            Assert.That(!window.Workflow.Necklace, Is.True);
+            foreach (string name in new[] { "Body", "Spine", "Trousers" })
+                foreach (bool opening in new[] { true, false })
+                {
+                    string how = name + (opening ? " selected while opening the window" : " chosen by hand");
+                    var part = avatar.GetComponentsInChildren<Transform>().Single(node => node.name == name).gameObject;
+                    if (window) Object.DestroyImmediate(window);
+                    SessionState.EraseString("Jabulba.AvatarAccessoryFitter.LastNecklace");
+                    window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+                    if (opening)
+                    {
+                        Selection.activeGameObject = part;
+                        try { window.ReviewSelection(); }
+                        finally { Selection.activeGameObject = null; }
+                    }
+                    // A mesh without a skeleton can be the necklace, so a choice made by hand is respected.
+                    else if (name != "Body") window.ChooseNecklace(part);
+                    Assert.That(!window.Workflow.Necklace, Is.True, how);
 
-            window.ChooseNecklace(loop);
+                    window.ChooseNecklace(loop);
+                    Assert.That(window.Step, Is.EqualTo(FitStep.Choose), how);
+                    Assert.That(window.Workflow.Avatar, Is.EqualTo(avatar), how);
+                }
             window.ContinueSetup();
             Assert.That(window.Workflow.Avatar, Is.EqualTo(avatar));
         }
@@ -566,35 +569,42 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             finally { Object.DestroyImmediate(statue); }
         }
 
-        [TestCase(typeof(ParticleSystem))]
-        [TestCase(typeof(LineRenderer))]
-        [TestCase(typeof(TrailRenderer))]
-        [TestCase(typeof(MeshRenderer))]
-        public void AnEffectOnTheAvatarOrTheNecklaceIsIgnored(System.Type effect)
+        [Test]
+        public void EffectsOnTheAvatarAndTheNecklaceAreIgnored()
         {
             Build(.06f);
             PlaceLoop(Neck, Quaternion.identity);
-            foreach (var parent in new[] { avatar, loop }) new GameObject("Effect", effect).transform.SetParent(parent.transform, false);
+            foreach (var parent in new[] { avatar, loop })
+                foreach (var effect in new[] { typeof(ParticleSystem), typeof(LineRenderer), typeof(TrailRenderer), typeof(MeshRenderer) })
+                    new GameObject(effect.Name, effect).transform.SetParent(parent.transform, false);
             fitter.SelectNecklace(loop);
             fitter.SelectAvatar(avatar);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
             Assert.That(fitter.PreviewEditedFit().Clearance.Passes, Is.True);
         }
 
-        // The pendant holds the front of the cord. A smaller gap for the pendant must not leave the cord short there.
-        [TestCase("Assets/Dragon/Meshes/FBX/Quest Nardoragon.fbx", 3, -3f, 0)]
-        [TestCase("Assets/Dragon/Meshes/FBX/Quest Nardoragon.fbx", 1, -3f, 25)]
-        [TestCase("Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V509_HD_OneMesh.fbx", 10, null, 25)]
-        public void TheCordAndThePendantBothKeepTheirGap(string model, float gap, float? pendantGap, float drop)
+        const string Rexouium = "Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V509_HD_OneMesh.fbx";
+
+        // Real avatars take long to measure, so check everything that needs the same one together.
+        void WearGankyil(string body, params string[] models)
         {
-            var body = AssetDatabase.LoadAssetAtPath<GameObject>(model);
-            var necklace = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AAFTestFixtures/PC/Jabulba.fbx");
-            if (!body || !necklace) Assert.Ignore("Install the avatars and the split Gankyil PC fixture.");
-            avatar = Object.Instantiate(body);
-            loop = Object.Instantiate(necklace);
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(body);
+            var necklaces = models.Select(model => AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx")).ToArray();
+            if (!source || !necklaces.All(necklace => necklace)) Assert.Ignore("Install the avatars and the split Gankyil fixtures.");
+            avatar = Object.Instantiate(source);
+            loop = Object.Instantiate(necklaces[0]);
+        }
+
+        void SelectBoth()
+        {
             fitter.SelectNecklace(loop);
             fitter.SelectAvatar(avatar);
             Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
+        }
+
+        // The pendant holds the front of the cord. A smaller gap for the pendant must not leave the cord short there.
+        void BothKeepTheirGap(float gap, float? pendantGap, float drop)
+        {
             fitter.SetCordClearance(gap);
             fitter.SetPendantClearance(pendantGap);
             fitter.SetFrontDrop(drop);
@@ -604,30 +614,36 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(fit.PathFindings.Where(finding => finding.IsFailure), Is.Empty);
         }
 
+        [Test]
+        public void TheCordAndThePendantBothKeepTheirGap()
+        {
+            WearGankyil("Assets/Dragon/Meshes/FBX/Quest Nardoragon.fbx", "PC");
+            SelectBoth();
+            BothKeepTheirGap(3, -3, 0);
+            BothKeepTheirGap(1, -3, 25);
+        }
+
         // The cord hangs free between two contact points here, which smooth test bodies do not do.
         // ThePendantFollowsTheFurSliderUntilItHasItsOwn checks the PC necklace at size 1, to load this heavy avatar once less.
-        [TestCase("PC", 1.6f)]
-        [TestCase("PC", 2.4f)]
-        [TestCase("PC", 3)]
-        [TestCase("Mobile", 1)]
-        [TestCase("Mobile", 1.6f)]
-        [TestCase("Mobile", 2.4f)]
-        [TestCase("Mobile", 3)]
-        public void ALargeAvatarKeepsTheWholeGap(string model, float size)
+        [TestCase(1, "Mobile")]
+        [TestCase(1.6f, "PC", "Mobile")]
+        [TestCase(2.4f, "PC", "Mobile")]
+        [TestCase(3, "PC", "Mobile")]
+        public void ALargeAvatarKeepsTheWholeGap(float size, params string[] models)
         {
-            var body = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Avatars/Rexouium/FBX_Rigs/Rig1.7/RexouiumRig1.7_V509_HD_OneMesh.fbx");
-            var necklace = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
-            if (!body || !necklace) Assert.Ignore("Install the Rexouium and the split Gankyil fixtures.");
-            avatar = Object.Instantiate(body);
-            loop = Object.Instantiate(necklace);
+            WearGankyil(Rexouium, models);
             avatar.transform.localScale *= size;
-            loop.transform.localScale *= size;
-            fitter.SelectNecklace(loop);
-            fitter.SelectAvatar(avatar);
-            Assert.That(fitter.ConfirmPath(), Is.True, fitter.PathProblem);
-            var gap = fitter.PreviewEditedFit().Clearance;
-            Assert.That(gap.Passes, Is.True, gap.Label);
-            KeepsTheGapAtOtherHeights();
+            foreach (string model in models)
+            {
+                Object.DestroyImmediate(loop);
+                loop = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx"));
+                loop.transform.localScale *= size;
+                SelectBoth();
+                fitter.SetFrontDrop(0);
+                var gap = fitter.PreviewEditedFit().Clearance;
+                Assert.That(gap.Passes, Is.True, $"{model}: {gap.Label}");
+                KeepsTheGapAtOtherHeights();
+            }
         }
 
         void KeepsTheGapAtOtherHeights()

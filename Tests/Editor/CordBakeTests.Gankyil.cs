@@ -32,7 +32,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var tube = SourceRings(original, triangles, model).SelectMany(r => r);
             var barrel = triangles.Distinct().Except(tube).ToArray();
             window.Select(chosen);
-            var back = Fitter.Landmark(CordLandmark.Back).Value;
+            var back = GankyilClearanceTests.BetweenEnds(Fitter.CordPath);
             // A narrow raised tab moves only the back span. Its face also
             // supplies an independent signed distance across the barrel.
             var wall = back + Vector3.back * .012f;
@@ -46,7 +46,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
             Fitter.SetClaspClearance(0);
             var preview = Fitter.PreviewEditedFit();
-            var target = preview.Path[preview.Path.Count / 2];
+            var target = GankyilClearanceTests.BetweenEnds(preview.Path);
             Assert.That(back.z - target.z, Is.GreaterThan(.012f));
             var shortfall = (float)preview.Clasp.Clearance.MeasuredMm + .0001f;
             Fitter.SetClaspClearance(shortfall);
@@ -64,7 +64,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(gap, Is.GreaterThanOrEqualTo(0));
         }
 
-        [TestCaseSource(nameof(GankyilModels))]
+        [TestCaseSource(nameof(OneGankyilModel))]
         public void IgnoringAndReinstatingAPendantNeverAccumulatesEarlierDrops(string model)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx");
@@ -266,10 +266,8 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var id = GlobalObjectId.GetGlobalObjectIdSlow(chosen);
             Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
             var path = scene.path;
-            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             Object.DestroyImmediate(window);
-            EditorSceneManager.CloseScene(scene, true);
-            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
             chosen = (GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.Select(chosen);
@@ -297,7 +295,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             string package = platform == "PC" ? "Pro" : "Mobile";
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(
-                $"Assets/Jabulba Gankyil Split {package}/Jabulba Necklace.prefab");
+                $"Assets/Jabulba Gankyil v4 {package}/Jabulba Necklace.prefab");
             if (!prefab)
             {
                 var root = Object.Instantiate(model);
@@ -331,7 +329,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         static int[][] SourceRings(Vector3[] before, int[] triangles, string model) =>
-            GankyilClearanceTests.SourceRings(before, triangles, model == "PC" ? 60 : 40, model == "PC" ? 8 : 5);
+            GankyilClearanceTests.SourceRings(before, triangles, model == "PC" ? 81 : 45, model == "PC" ? 8 : 5);
 
         static void VerifyGankyilPose(SkinnedMeshRenderer cord, MeshFilter pendant, CordFitPreview fit,
             Vector3[] before, int[][] rings)

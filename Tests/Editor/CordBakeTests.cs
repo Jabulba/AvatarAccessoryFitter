@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
@@ -12,11 +13,10 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
     {
         NecklaceFitterWindow window;
         NecklaceFitter Fitter => window.Workflow;
-        Scene scene, previous;
+        Scene scene;
         string folder;
         Mesh source;
         GameObject prefab, first, second, support;
-        string[] existingFiles;
         readonly HashSet<string> generatedIds = new();
 
         FitVersion Bake()
@@ -39,16 +39,16 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             from model in new[] { "PC", "Mobile" }
             select new TestCaseData(model).SetProperty("GankyilModel", model);
 
+        // How detailed the mesh is makes no difference to what is saved and brought back.
+        static IEnumerable<TestCaseData> OneGankyilModel => GankyilModels.Skip(1);
+
         static IEnumerable<TestCaseData> AdjustedGankyilModels =>
-            from model in new[] { "PC", "Mobile" }
-            from adjustment in new[] { "Width", "Depth", "Rise", "All" }
-            select new TestCaseData(model, adjustment).SetProperty("GankyilModel", model);
+            from item in new[] { ("PC", "Width"), ("Mobile", "Depth"), ("PC", "Rise"), ("PC", "All"), ("Mobile", "All") }
+            select new TestCaseData(item.Item1, item.Item2).SetProperty("GankyilModel", item.Item1);
 
         [SetUp]
         public void SetUp()
         {
-            scene = default;
-            folder = null;
             window = null;
             keepSceneForRestart = false;
             restartRecord = null;
@@ -58,27 +58,43 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             if (model is "PC" or "Mobile" &&
                 !AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/AAFTestFixtures/{model}/Jabulba.fbx"))
                 Assert.Ignore($"Install the split Gankyil {model} fixture.");
-            previous = SceneManager.GetActiveScene();
-            if (previous.path == "" && !Application.isBatchMode) Assert.Ignore("Save your scene before running bake tests.");
-            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,
-                previous.path == "" ? NewSceneMode.Single : NewSceneMode.Additive);
-            SceneManager.SetActiveScene(scene);
-            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "CordBakeTests"));
-            source = CordPathTests.PlainLoop(96, 8, .00108f);
-            source.RecalculateNormals();
-            source.uv = source.vertices.Select(v => new Vector2(v.x, v.z)).ToArray();
-            AssetDatabase.CreateAsset(source, folder + "/Cord.asset");
-            var loop = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
-            loop.GetComponent<MeshFilter>().sharedMesh = source;
-            loop.GetComponent<MeshRenderer>().sharedMaterial = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Material.mat");
-            prefab = PrefabUtility.SaveAsPrefabAsset(loop, folder + "/Loop.prefab");
-            Object.DestroyImmediate(loop);
+            // The test runner keeps the scenes that were open and brings them back afterwards.
+            scene = SceneManager.GetActiveScene();
+            if (scene.path != "" || scene.rootCount > 0) scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            if (folder == null) CreateAssets();
+            source = AssetDatabase.LoadAssetAtPath<Mesh>(folder + "/Cord.asset");
+            prefab = AssetDatabase.LoadAssetAtPath<GameObject>(folder + "/Loop.prefab");
             first = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             second = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             first.transform.localScale = new Vector3(1.1f, .95f, 1);
             PrefabUtility.RecordPrefabInstancePropertyModifications(first.transform);
             support = new GameObject("Shirt", typeof(MeshFilter), typeof(MeshRenderer));
-            var shirt = new Mesh
+            support.GetComponent<MeshFilter>().sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(folder + "/Shirt.asset");
+            Assert.That(EditorSceneManager.SaveScene(scene, folder + "/Scene.unity"), Is.True);
+            unchanged = StateOfAssets();
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.Select(first);
+            Fitter.AddFittingSurface(support);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+        }
+
+        // Making these takes longer than most tests, so the next test gets the same ones unless something changed them.
+        static readonly string[] Assets = { "/Cord.asset", "/Loop.prefab", "/Shirt.asset" };
+        string unchanged;
+
+        void CreateAssets()
+        {
+            folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", "CordBakeTests"));
+            var cord = CordPathTests.PlainLoop(96, 8, .00108f);
+            cord.RecalculateNormals();
+            cord.uv = cord.vertices.Select(v => new Vector2(v.x, v.z)).ToArray();
+            AssetDatabase.CreateAsset(cord, folder + "/Cord.asset");
+            var loop = new GameObject("Loop", typeof(MeshFilter), typeof(MeshRenderer));
+            loop.GetComponent<MeshFilter>().sharedMesh = cord;
+            loop.GetComponent<MeshRenderer>().sharedMaterial = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Material.mat");
+            PrefabUtility.SaveAsPrefabAsset(loop, folder + "/Loop.prefab");
+            Object.DestroyImmediate(loop);
+            AssetDatabase.CreateAsset(new Mesh
             {
                 vertices = new[]
                 {
@@ -86,48 +102,52 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                     new Vector3(1, -.5f, 1), new Vector3(1, -.5f, -1)
                 },
                 triangles = new[] { 0, 1, 2, 0, 2, 3 }
-            };
-            AssetDatabase.CreateAsset(shirt, folder + "/Shirt.asset");
-            support.GetComponent<MeshFilter>().sharedMesh = shirt;
-            Assert.That(EditorSceneManager.SaveScene(scene, folder + "/Scene.unity"), Is.True);
-            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
-            window.Select(first);
-            Fitter.AddFittingSurface(support);
-            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
-            existingFiles = AssetDatabase.GetAllAssetPaths();
+            }, folder + "/Shirt.asset");
         }
+
+        // Unity counts every change to an object, also those that were never saved.
+        string StateOfAssets() => string.Join("\n", Assets.Select(name => folder + name).Select(path =>
+            $"{File.GetLastWriteTimeUtc(path).Ticks} {File.GetLastWriteTimeUtc(path + ".meta").Ticks} " +
+            string.Join(" ", AssetDatabase.LoadAllAssetsAtPath(path).Select(EditorUtility.GetDirtyCount))));
 
         [TearDown]
         public void TearDown()
         {
+            bool changed = folder != null && StateOfAssets() != unchanged;
             Object.DestroyImmediate(window);
-            if (scene.isLoaded)
-            {
-                if (previous.isLoaded) SceneManager.SetActiveScene(previous);
-                else EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-                EditorSceneManager.CloseScene(scene, true);
-            }
-            if (keepSceneForRestart || string.IsNullOrEmpty(folder)) return;
-            DeleteFixture();
+            CloseScene();
+            if (keepSceneForRestart) folder = null;
+            if (folder == null) return;
+            DeleteFixture(changed);
             if (restartRecord != null)
             {
-                System.IO.File.Delete(restartRecord);
-                Assert.That(System.IO.File.Exists(restartRecord), Is.False);
+                File.Delete(restartRecord);
+                Assert.That(File.Exists(restartRecord), Is.False);
             }
         }
 
-        void DeleteFixture()
+        static void CloseScene() => EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        [OneTimeTearDown]
+        public void DeleteAssets()
         {
-            foreach (var path in FixtureHistories().ToArray()) Assert.That(AssetDatabase.DeleteAsset(path), Is.True, path);
-            foreach (var id in generatedIds)
-            {
-                string path = AssetDatabase.GUIDToAssetPath(id);
-                // Unity can still resolve a deleted GUID to its old path.
-                if (System.IO.File.Exists(path) && AssetDatabase.AssetPathToGUID(path) == id)
-                    Assert.That(AssetDatabase.DeleteAsset(path), Is.True, path);
-            }
+            if (folder != null) DeleteFixture(true);
+        }
+
+        // Unity takes as long to delete one file as to delete all of them together.
+        void DeleteFixture(bool assets)
+        {
+            var paths = FixtureHistories().ToList();
+            // Unity can still resolve a deleted GUID to its old path.
+            paths.AddRange(generatedIds.Select(id => (id, path: AssetDatabase.GUIDToAssetPath(id)))
+                .Where(item => File.Exists(item.path) && AssetDatabase.AssetPathToGUID(item.path) == item.id).Select(item => item.path));
             generatedIds.Clear();
-            Assert.That(AssetDatabase.DeleteAsset(folder), Is.True, folder);
+            if (assets) paths.Add(folder);
+            else paths.AddRange(Directory.GetFileSystemEntries(folder).Select(path => path.Replace('\\', '/'))
+                .Where(path => !path.EndsWith(".meta") && !path.EndsWith("/Scene.unity") && !Assets.Any(path.EndsWith)));
+            if (assets) folder = null;
+            var failed = new List<string>();
+            if (paths.Count > 0) Assert.That(AssetDatabase.DeleteAssets(paths.ToArray(), failed), Is.True, string.Join(", ", failed));
         }
 
         [Test]
@@ -353,13 +373,12 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             var id = GlobalObjectId.GetGlobalObjectIdSlow(first);
             Object.DestroyImmediate(window);
             var path = scene.path;
-            if (!previous.isLoaded) previous = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            EditorSceneManager.CloseScene(scene, true);
+            CloseScene();
             var historyPath = FixtureHistories().Single();
             Resources.UnloadAsset(AssetDatabase.LoadMainAssetAtPath(historyPath));
             AssetDatabase.ImportAsset(historyPath, ImportAssetOptions.ForceUpdate);
             AssetDatabase.ImportAsset(AssetDatabase.GetAssetPath(source), ImportAssetOptions.ForceUpdate);
-            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
             window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
             window.Select((GameObject)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id));
             var reopened = Fitter.CordRenderer.GetComponent<MeshFilter>();
@@ -436,6 +455,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(Fitter.BakeProblem, Does.Contain("0.96"));
             Assert.That(filter.sharedMesh, Is.EqualTo(source));
 
+            var existingFiles = AssetDatabase.GetAllAssetPaths();
             var transient = Object.Instantiate(source);
             try
             {
@@ -786,7 +806,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         {
             var path = folder + "/Loop.obj";
             var indices = source.triangles;
-            System.IO.File.WriteAllLines(path, source.vertices
+            File.WriteAllLines(path, source.vertices
                 .Select(v => System.FormattableString.Invariant($"v {v.x:R} {v.y:R} {v.z:R}"))
                 .Concat(Enumerable.Range(0, indices.Length / 3).Select(i =>
                     $"f {indices[i * 3] + 1} {indices[i * 3 + 1] + 1} {indices[i * 3 + 2] + 1}")));

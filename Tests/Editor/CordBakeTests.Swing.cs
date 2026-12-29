@@ -160,6 +160,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             [Values("PlainSplit", "BadWeights", "OpenCord")] string model)
         {
             if (!NecklaceFitter.HasPhysBones) Assert.Ignore("Install the VRChat Avatars SDK.");
+            if (!Application.isBatchMode) Assert.Ignore("Run this with -batchmode. Otherwise the preview in the Scene view can hide the necklace that is checked here.");
             // A pendant that already turns around the right point needs no bone of its own, unless the cord moves too.
             bool cordStill = model == "OpenCord", cameWithOne = model == "BadWeights", looseSides = cameWithOne;
             var necklace = Wear(model, cameWithOne ? WithOwnBone : null);
