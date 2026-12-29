@@ -4,6 +4,8 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.TestTools;
 
 namespace Jabulba.AvatarAccessoryFitter.Tests
 {
@@ -314,6 +316,40 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(result.uploads, Is.True);
             Assert.That(PhysBones(result.necklace), Is.Empty);
             Assert.That(detail.transform.localToWorldMatrix, Is.EqualTo(before));
+            AssetDatabase.DeleteAsset(Temporary);
+        }
+
+        [UnityTest]
+        public System.Collections.IEnumerator ParentConstraintKeepsTheUploadedLoopOnTheNeck()
+        {
+            var avatar = FitOffsetLoop(.18f);
+            var fit = Fitter.PreviewEditedFit();
+            var before = first.transform.position;
+            Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
+            var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            var link = first.AddComponent<ParentConstraint>();
+            link.AddSource(new ConstraintSource { sourceTransform = spine, weight = 1 });
+            var offset = spine.InverseTransformPoint(before);
+            link.SetTranslationOffset(0, offset);
+            link.SetRotationOffset(0, (Quaternion.Inverse(spine.rotation) * first.transform.rotation).eulerAngles);
+            link.weight = 1;
+            link.locked = true;
+            link.constraintActive = true;
+
+            var copy = Object.Instantiate(avatar);
+            var loop = copy.GetComponentInChildren<FittedNecklace>().GetComponent<Renderer>();
+            Assert.That(NecklaceFitter.FitForUpload(copy), Is.True);
+            var travel = Vector3.up * .03f;
+            copy.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine).position += travel;
+            // Read the mesh after Unity has evaluated the constraint.
+            EditorApplication.QueuePlayerLoopUpdate();
+            yield return null;
+            yield return null;
+            var worn = Drawn(loop);
+            Assert.That(fit.Vertices.Select((point, i) => Vector3.Distance(worn[fit.SourceIndices[i]], point + travel)).Max(),
+                Is.LessThan(.0001f));
+            Assert.That(Vector3.Distance(first.transform.position, before), Is.LessThan(.0001f));
+            Assert.That(link.GetTranslationOffset(0), Is.EqualTo(offset));
             AssetDatabase.DeleteAsset(Temporary);
         }
 

@@ -90,6 +90,10 @@ namespace Jabulba.AvatarAccessoryFitter
             var root = necklace.transform;
             if (fit.Move is not var (from, to, turn) || PendantRoot(fit) == root || ClaspRoot(fit) == root || FollowsOtherBones)
                 return (root.position, root.rotation);
+            // A Parent Constraint would undo a move on its next evaluation.
+            // Fit the mesh relative to the constrained root and keep its offsets.
+            if (root.GetComponents<Component>().Any(component => ParentSource(component)))
+                return (root.position, root.rotation);
             // A necklace that already faces the right way keeps its rotation. The parts can lean a little by themselves.
             if (Quaternion.Angle(turn, Quaternion.identity) < 5) turn = Quaternion.identity;
             var rotation = turn * root.rotation;
