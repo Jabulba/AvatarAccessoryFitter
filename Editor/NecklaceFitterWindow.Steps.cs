@@ -45,7 +45,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void Open(FitStep next)
         {
             StopClipping();
-            if (next != FitStep.Adjust) StopBreath();
+            if (next != FitStep.Adjust) StopFollow();
             StopSwing();
             step = next;
             Refresh();
@@ -277,10 +277,10 @@ namespace Jabulba.AvatarAccessoryFitter
                 else if (wearer) Tell("You chose to attach it yourself. Do that before you upload.", Mood.Done);
                 else Tell("Save the scene to keep it.", Mood.Done);
                 if (fitter.FitsOnUpload) Tell("Its fitted shape shows while this window is open, in Play mode and in VRChat.", Mood.Done);
-                if (fitter.BreathesWith is AnimationClip clip && clip && fitter.BreathLinkProblem == null)
-                    Tell($"It breathes with your avatar ({Plain(clip.name)}).", Mood.Done);
+                if (fitter.FollowsInGame(displayedFit) && fitter.FollowLinkProblem == null)
+                    Tell("It moves along when the body changes in game.", Mood.Done);
             }
-            if (fitter.BreathLinkProblem is string problem) Notice(problem, Mood.Warning);
+            if (fitter.FollowLinkProblem is string problem) Notice(problem, Mood.Warning);
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Change the Fit", GUILayout.Height(26))) Later(ChangeFit);

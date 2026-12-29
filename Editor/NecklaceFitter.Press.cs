@@ -65,11 +65,11 @@ namespace Jabulba.AvatarAccessoryFitter
 
         sealed partial class CandidatePose
         {
-            /// <summary>Show a mesh with its fur pressed. Only one that breathes needs all its blend shapes, and copying those is slow.</summary>
-            internal (Renderer shown, Mesh mesh) Show(PressedFur.Coat coat, bool breathes = false)
+            /// <summary>Show a mesh with its fur pressed. Only one that changes needs all its blend shapes, and copying those is slow.</summary>
+            internal (Renderer shown, Mesh mesh) Show(PressedFur.Coat coat, bool changes = false)
             {
                 Mesh mesh;
-                if (breathes)
+                if (changes)
                 {
                     mesh = Instantiate(coat.Skin.sharedMesh);
                     PressedFur.AddShape(mesh, coat, "Pressed");

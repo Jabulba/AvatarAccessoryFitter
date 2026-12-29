@@ -47,7 +47,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // As long as the user decided nothing new and the necklace and the body stayed as they were, that is still the baked fit.
         // A fit that waits for the upload is made from the choices alone.
         bool ShowsBakedResult => wearsFit && displayedFit != null && fitter.FitsOnUpload || wearsFit && displayedFit != null && bakedFit != null && fitter.BakedVersion is FitVersion worn &&
-            worn.Mesh == bakedMesh && fitter.WearsBreathing && (nothingNew || SameShape(displayedFit, bakedFit));
+            worn.Mesh == bakedMesh && fitter.WearsFollow && (nothingNew || SameShape(displayedFit, bakedFit));
         bool wearsFit;
 
         /// <summary>How often this window has worked out the fit. It stays the same while nothing changes.</summary>
@@ -326,7 +326,7 @@ namespace Jabulba.AvatarAccessoryFitter
         // An animation can have been added or changed.
         void OnProjectChange()
         {
-            fitter.ForgetBreathClips();
+            fitter.ForgetBodyShapes();
             stale = true;
             Repaint();
         }
@@ -334,7 +334,7 @@ namespace Jabulba.AvatarAccessoryFitter
         void OnHierarchyChange()
         {
             nearNeck = null;
-            fitter.ForgetBreathClips();
+            fitter.ForgetBodyShapes();
             stale = true;
             Repaint();
         }
@@ -473,7 +473,7 @@ namespace Jabulba.AvatarAccessoryFitter
                         }
                     }
                 }
-            DrawBreathing();
+            DrawFollow();
             Gap();
             using (new EditorGUILayout.HorizontalScope())
             {

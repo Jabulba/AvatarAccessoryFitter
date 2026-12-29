@@ -209,9 +209,9 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 var placed = PlaceCord(preview);
                 ShapeCord(mesh, preview, placed);
-                var breath = PreviewBreath(preview);
-                if (breath != null && cord is SkinnedMeshRenderer) AddCordShapes(mesh, breath, placed);
-                return SaveVersion(mesh, preview, review, breath, placed);
+                var body = PreviewFollow(preview);
+                if (body != null && cord is SkinnedMeshRenderer) AddCordShapes(mesh, body, placed);
+                return SaveVersion(mesh, preview, review, body, placed);
             }
             catch (Exception error)
             {
@@ -336,7 +336,7 @@ namespace Jabulba.AvatarAccessoryFitter
             if (PrefabUtility.IsPartOfPrefabInstance(changed)) PrefabUtility.RecordPrefabInstancePropertyModifications(changed);
         }
 
-        FitVersion SaveVersion(Mesh mesh, CordFitPreview preview, BakeReview review, BreathFit breath, PlacedCord placed)
+        FitVersion SaveVersion(Mesh mesh, CordFitPreview preview, BakeReview review, BodyFollow body, PlacedCord placed)
         {
             if (!AssetDatabase.IsValidFolder(Output)) AssetDatabase.CreateFolder("Assets", "AvatarAccessoryFitter");
             string folder = Building ? Temporary : Output, inner = Building ? Temporary : Output + "/Editor";
@@ -364,7 +364,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var others = ShapeOthers(preview);
             try
             {
-                TakeOffBreath("Apply necklace fit");
+                TakeOffFollow("Apply necklace fit");
                 Progress.Report(.5f);
                 SceneEdit.Record(owner, "Apply necklace fit");
                 PlaceParts(preview);
@@ -376,11 +376,14 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     renderer.sharedMesh = mesh;
                     for (int i = sliders; i < mesh.blendShapeCount; i++)
-                        if (renderer.GetBlendShapeWeight(i) != 0) renderer.SetBlendShapeWeight(i, 0);
+                    {
+                        float value = body == null ? 0 : body.Channels[i - sliders].Value;
+                        if (renderer.GetBlendShapeWeight(i) != value) renderer.SetBlendShapeWeight(i, value);
+                    }
                     pose = NecklacePiece.CapturePose(renderer);
                     var bounds = CordBounds(renderer, pose, placed, original.LocalBounds);
-                    renderer.localBounds = breath == null ? bounds
-                        : Grown(bounds, renderer.rootBone ? renderer.rootBone : renderer.transform, breath.TravelMm);
+                    renderer.localBounds = body == null ? bounds
+                        : Grown(bounds, renderer.rootBone ? renderer.rootBone : renderer.transform, body.TravelMm);
                 }
                 else
                 {
@@ -401,15 +404,12 @@ namespace Jabulba.AvatarAccessoryFitter
                 version.failures = measured.FailedChecks.ToArray();
                 version.advisories = measured.Advisories.ToArray();
                 version.measuredClearanceMm = clearance;
-                if (breath != null || others.Length > 0)
+                if (body != null || others.Length > 0)
                 {
                     var clip = version.breath.clip;
-                    version.breath = BakeBreath(breath, mesh, assetPath, placed, others);
+                    version.breath = BakeFollow(body, mesh, assetPath, placed, others);
                     version.breath.clip = clip;
-                    WearBreath(version.breath);
-                    if (breath?.ShortfallMm > .1f)
-                        version.advisories = version.advisories.Append(
-                            $"While the avatar breathes, the necklace gets {breath.ShortfallMm:0.0#} mm closer to the body than at rest.").ToArray();
+                    WearFollow(version.breath);
                 }
                 record.versions.Add(version);
                 if (!existing)
@@ -491,14 +491,14 @@ namespace Jabulba.AvatarAccessoryFitter
         public FitVersion Bake()
         {
             if (AwaitingDecision) return null;
-            StopBreath();
-            return Finish(fitter.Bake(null, KnowsBreath));
+            StopFollow();
+            return Finish(fitter.Bake(null, KnowsFollow));
         }
 
-        /// <summary>Measure the breath before anything changes, while the user can still cancel. False when they did.</summary>
-        bool KnowsBreath()
+        /// <summary>Measure what the body does before anything changes, while the user can still cancel. False when they did.</summary>
+        bool KnowsFollow()
         {
-            try { MeasureBreath(fitter.PreviewEditedFit()); }
+            try { MeasureFollow(fitter.PreviewEditedFit()); }
             catch (OperationCanceledException) { return false; }
             return true;
         }
@@ -506,9 +506,9 @@ namespace Jabulba.AvatarAccessoryFitter
         public FitVersion BakeAnyway(Func<BakeReview, bool> confirm)
         {
             if (AwaitingDecision || confirm == null) return null;
-            StopBreath();
+            StopFollow();
             var draft = fitter;
-            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision, KnowsBreath);
+            var result = draft.Bake(review => confirm(review) && fitter == draft && !AwaitingDecision, KnowsFollow);
             return Finish(result);
         }
 
@@ -518,7 +518,7 @@ namespace Jabulba.AvatarAccessoryFitter
         {
             if (!NecklaceFitter.CanFitOnUpload) return (confirm == null ? Bake() : BakeAnyway(confirm)) != null;
             if (AwaitingDecision) return false;
-            StopBreath();
+            StopFollow();
             bool done = fitter.FitOnUpload(confirm);
             if (!done && fitter.HistoryConflicts.Count > 0 && Progress.Ask("Replace later edits?", fitter.HistoryProblem, "Proceed", "Cancel"))
                 done = fitter.FitOnUpload(confirm, true);

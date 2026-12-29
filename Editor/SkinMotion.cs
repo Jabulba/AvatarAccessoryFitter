@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Jabulba.AvatarAccessoryFitter
 {
-    /// <summary>The skin near the neck, and how far each part of it moves when the avatar breathes.</summary>
+    /// <summary>The skin near the neck, and how far each part of it moves when the body changes.</summary>
     internal sealed class SkinMotion
     {
         /// <summary>A place on the skin that stays attached to it.</summary>

@@ -144,7 +144,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal CordFitPreview(NecklaceFitter fitter, Vector3[] fitted, CordSections sections, int[] landmarkSections, FittingSurfacePreview surface,
             IReadOnlyList<int> sourceIndices, IReadOnlyList<int> triangles, PendantPlacement pendant,
             Layout layout, CordFitPreview baseline = null,
-            float[] rightWeights = null, float[] leftWeights = null, bool breathes = false)
+            float[] rightWeights = null, float[] leftWeights = null, bool follows = false)
         {
             fittingSurface = surface;
             this.sections = sections;
@@ -154,7 +154,7 @@ namespace Jabulba.AvatarAccessoryFitter
             Triangles = triangles;
             OpenCord = fitter.OpenCord;
             fitter.FitClasp(this, sections.SourcePath, fitted, surface, layout.Facing, layout.EndTurn.HasValue);
-            fitter.FitCharms(this, sections.SourcePath, fitted, breathes ? surface : layout.UnderSurface ?? surface, layout, breathes ? baseline : null);
+            fitter.FitCharms(this, sections.SourcePath, fitted, follows ? surface : layout.UnderSurface ?? surface, layout, follows ? baseline : null);
             this.pendant = pendant;
             this.layout = layout;
             EndsAtPendant = fitter.EndsAtPendant;

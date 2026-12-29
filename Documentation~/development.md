@@ -8,7 +8,7 @@ The package targets Unity 6000.0. The code is in `Editor`. `Runtime` only holds 
 2. `BodyVolume` turns the chosen meshes into a solid body around the neck. Thin loose geometry such as fur tufts is shaved off. `BodyVolume.With` puts fur back on up to the height that the user chose, less and less beside the neck, and reuses the shaved body for that. Separate fur meshes that the necklace sinks into are added there too.
 3. `NecklaceDrape` lays a loop of cord over that body.
 4. `NecklaceFitter.Hang` moves the necklace’s own cord, clasp, pendant and charms onto the loop. A charm keeps its place between two sections of the cord (`NecklaceFitter.Charms.cs`).
-5. `NecklaceFitter.Breathe` repeats the last step for every key of the breathing animation, moving the loop with the skin under it.
+5. `NecklaceFitter.Follow` repeats the last step with each blend shape of the body that changes in game, once at 0 and once at 100, moving the loop with the skin under it. `ShapeValues` finds those shapes. The skin moves in small steps if one jump would leave the cord inside the body (`CordFitPreview.Way`). Several shapes are worked out side by side, but only the main thread can make the fits for them. The mesh itself has the necklace with all shapes at 0, and each shape has one more frame at the value that the body had during the fit, so that this value gives exactly the fit (`AddCordShapes`).
 
 `NecklaceFitter.Bones.cs` moves the bones inside the necklace along with the part they belong to. The fitted mesh gets new bind poses for that, so the original mesh is always posed with those of the mesh in use, see `CordSkin.Binds`.
 
@@ -44,7 +44,7 @@ Unity stands still while a window redraws, so drawing calls `CatchUp` instead of
 3. Another thread works out the body (`NecklaceFitter.Body.cs`). It gets everything it needs from Unity before it starts.
 4. `BodyFor` uses the result only if its signature still matches. If the avatar, the necklace or a slider changed in the meantime, the result is thrown away and the work starts again. At the third start the window stops waiting and works out the fit at once, so an avatar that never stops moving cannot hold it up.
 
-Work that has to stop the editor runs in a `Progress` scope and calls `Progress.Report`. That opens Unity’s progress window only when it takes longer than half a second, or clearly will. The window’s buttons use `Later` or `WhenReady`, which open the scope: Unity must not show a progress window or a dialog in the middle of a click or a redraw. Only following the breath can be cancelled, because nothing has changed yet at that point.
+Work that has to stop the editor runs in a `Progress` scope and calls `Progress.Report`. That opens Unity’s progress window only when it takes longer than half a second, or clearly will. The window’s buttons use `Later` or `WhenReady`, which open the scope: Unity must not show a progress window or a dialog in the middle of a click or a redraw. Only following the body can be cancelled, because nothing has changed yet at that point.
 
 ## Keep the results the same
 

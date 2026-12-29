@@ -280,7 +280,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return To(Quaternion.AngleAxis(best, side) * facing);
         }
 
-        /// <param name="rest">A breath only carries the charms along. They keep the turn they have in this fit.</param>
+        /// <param name="rest">A change of the body only carries the charms along. They keep the turn they have in this fit.</param>
         internal void FitCharms(CordFitPreview preview, Vector3[] source, Vector3[] fitted, FittingSurfacePreview surface, CordFitPreview.Layout layout, CordFitPreview rest)
         {
             preview.Charms = layout.Charms.Select((charm, i) =>

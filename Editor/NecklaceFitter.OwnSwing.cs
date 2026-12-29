@@ -182,7 +182,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var end = values.FindProperty("endpointPosition").vector3Value;
             Transform At(Transform item) => pose == null ? item : pose.Copy(item);
             var node = RootOf(bone);
-            Transform[] Next(Transform from) => from.Cast<Transform>().Where(child => !skipped.Contains(child) && !(child.TryGetComponent(out Renderer shown) && IsBreathCopy(shown))).ToArray();
+            Transform[] Next(Transform from) => from.Cast<Transform>().Where(child => !skipped.Contains(child) && !(child.TryGetComponent(out Renderer shown) && IsMovingCopy(shown))).ToArray();
             var next = Next(node);
             if (next.Length > 1) return Vector3.zero;
             if (next.Length == 0) return end == Vector3.zero ? Vector3.zero : At(node).TransformVector(end).normalized;

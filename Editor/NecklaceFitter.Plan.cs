@@ -167,7 +167,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 rest.setup = null;
                 rest.swing = null;
                 rest.measuredClearanceMm = 0;
-                rest.breathingChosen = false;
                 return JsonUtility.ToJson(rest);
             }
         }

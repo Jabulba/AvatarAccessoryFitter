@@ -279,15 +279,16 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] internal CordTrace.MarkAnchor[] anchors;
         [SerializeField] internal PieceAssignment[] pieces;
         [SerializeField] internal NecklaceFitter.SavedSurface[] surfaces;
-        [SerializeField] internal SavedBreath breath;
+        // The name is from when only breathing could be followed. Saved fits need it.
+        [SerializeField] internal SavedFollow breath;
         [SerializeField] internal SavedSwing swing;
-        [SerializeField] internal bool breathingChosen;
+        // Fits from before there was a choice for each shape follow one animation.
+        [SerializeField] internal FollowMode follow;
+        [SerializeField] internal string[] followExceptions = Array.Empty<string>();
 
         internal FitVersion Copy() => (FitVersion)MemberwiseClone();
 
         public Mesh Mesh => setup?.Mesh;
-        /// <summary>The animation this fit moves with, or null when it stays still.</summary>
-        public AnimationClip Breathing => breath?.clip;
         public string MeshGuid => meshGuid;
         public CordSetup Setup => setup;
         public float RequestedClearanceMm => requestedClearanceMm;
@@ -398,7 +399,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
         }
 
-        // A breath is added after the necklace's own sliders and is not one of them.
+        // The shapes of the body are added after the necklace's own sliders and are none of them.
         CordSetup CaptureSetup(Component owner, CordFitPreview preview, int? sliders = null) => new(necklace, cord, owner,
             PendantRoot(preview), preview.SwingPivot, ClaspRoot(preview), PlacementCandidates(),
             preview.Pendant?.Renderer.transform, sliders ?? SourceMesh(cord).blendShapeCount, CharmRoots(preview).Select(item => item.node).Concat(BonesToFit().Reverse()));
@@ -431,8 +432,9 @@ namespace Jabulba.AvatarAccessoryFitter
             rightShoulderLiftMm = rightShoulderLiftMm,
             leftShoulderLiftMm = leftShoulderLiftMm,
             manual = manual,
-            breath = new SavedBreath { clip = Breathing },
-            breathingChosen = breathingChosen,
+            breath = new SavedFollow { clip = Following == FollowMode.OneAnimation ? breathing : null },
+            follow = Following,
+            followExceptions = followExceptions.ToArray(),
             landmarks = landmarks.ToArray(),
             guides = guides.ToArray(),
             anchors = landmarks.Concat(guides).Select(mark => new CordTrace.MarkAnchor(mark, geometry)).ToArray(),

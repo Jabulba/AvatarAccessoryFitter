@@ -101,7 +101,7 @@ namespace Jabulba.AvatarAccessoryFitter
             otherBone = null;
             avatarCleared = false;
             step = fitter.CurrentFit != null ? FitStep.Done : fitter.HasFittingSurface ? FitStep.Adjust : FitStep.Choose;
-            breathNote = null;
+            followNote = null;
             Refresh();
         }
 
