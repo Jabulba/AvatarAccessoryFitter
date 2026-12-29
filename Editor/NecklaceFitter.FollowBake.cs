@@ -255,14 +255,6 @@ namespace Jabulba.AvatarAccessoryFitter
                 .Distinct().ToArray();
         }
 
-        // The necklace can have a slider of its own with the same name.
-        static string NameFor(Mesh mesh, BodyShape shape)
-        {
-            string name = shape.Name;
-            while (mesh.GetBlendShapeIndex(name) >= 0) name += " (body)";
-            return name;
-        }
-
         // Unity adds up all shapes, so the mesh itself is the necklace with every one of them at 0. With the values that the body
         // had during the fit, it is exactly the fit again.
         void AddCordShapes(Mesh mesh, BodyFollow follow, PlacedCord placed)
@@ -297,20 +289,18 @@ namespace Jabulba.AvatarAccessoryFitter
                 foreach (var (value, fit) in channel.Steps(follow.Rest))
                 {
                     var at = At(fit);
-                    frames.Add((channel.Shape.Name, value, Less(at.points, low.points), Less(at.turned, low.turned), Less(at.along, low.along)));
+                    frames.Add((channel.NecklaceShape, value, Less(at.points, low.points), Less(at.turned, low.turned), Less(at.along, low.along)));
                 }
             }
             mesh.vertices = none;
             if (upright.Length > 0) mesh.normals = upright;
             if (level.Length > 0) mesh.tangents = level;
-            AddFrames(mesh, follow, frames);
+            AddFrames(mesh, frames);
         }
 
-        static void AddFrames(Mesh mesh, BodyFollow follow, List<(string name, float value, Vector3[] points, Vector3[] turned, Vector3[] along)> frames)
+        static void AddFrames(Mesh mesh, List<(string name, float value, Vector3[] points, Vector3[] turned, Vector3[] along)> frames)
         {
-            var names = new Dictionary<string, string>();
-            foreach (var channel in follow.Channels) names[channel.Shape.Name] = NameFor(mesh, channel.Shape);
-            foreach (var (name, value, points, turned, along) in frames) mesh.AddBlendShapeFrame(names[name], value, points, turned, along);
+            foreach (var (name, value, points, turned, along) in frames) mesh.AddBlendShapeFrame(name, value, points, turned, along);
         }
 
         // Let rigid parts move as a whole. They keep their shape, and any swing is added on top.
@@ -365,11 +355,11 @@ namespace Jabulba.AvatarAccessoryFitter
                 {
                     var points = At(fit);
                     for (int i = 0; i < points.Length; i++) points[i] -= low[i];
-                    frames.Add((channel.Shape.Name, value, points, null, null));
+                    frames.Add((channel.NecklaceShape, value, points, null, null));
                 }
             }
             mesh.vertices = none;
-            AddFrames(mesh, follow, frames);
+            AddFrames(mesh, frames);
         }
 
         Mesh FollowMesh(Renderer part, Renderer posed, Mesh fitted, BodyFollow follow, PlacedCord placed)
@@ -395,21 +385,18 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             if (carriers.Count > 0) AssetDatabase.SaveAssetIfDirty(cordMesh);
             if (follow == null) return new SavedFollow { carriers = carriers.ToArray() };
-            var meshes = carriers.Select(carrier => carrier.mesh).ToList();
-            if (cord is SkinnedMeshRenderer) meshes.Insert(0, cordMesh);
             return new SavedFollow
             {
                 carriers = carriers.ToArray(),
                 travelMm = follow.TravelMm,
                 cordShapes = cord is SkinnedMeshRenderer ? follow.Channels.Count : 0,
-                // Each mesh can need its own name for a shape.
-                links = follow.Channels.SelectMany((channel, i) => meshes.Select(mesh => new SavedFollow.Link
+                links = follow.Channels.Select(channel => new SavedFollow.Link
                 {
                     body = channel.Shape.Body.name,
                     shape = channel.Shape.Name,
-                    necklaceShape = mesh.GetBlendShapeName(mesh.blendShapeCount - follow.Channels.Count + i),
+                    necklaceShape = channel.NecklaceShape,
                     value = channel.Value
-                })).Distinct().ToArray()
+                }).ToArray()
             };
         }
 

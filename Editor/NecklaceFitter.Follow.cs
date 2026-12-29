@@ -13,6 +13,7 @@ namespace Jabulba.AvatarAccessoryFitter
         internal sealed class Channel
         {
             internal BodyShape Shape;
+            internal string NecklaceShape;
             /// <summary>The value the necklace was fitted with.</summary>
             internal float Value;
             internal CordFitPreview Low, High;
@@ -636,6 +637,15 @@ namespace Jabulba.AvatarAccessoryFitter
                 going.RemoveAll(item => item.way.Done);
             }
             if (result.Channels.Count == 0) return null;
+            // A VRCFury link addresses all the moving meshes with the same name.
+            var meshes = FollowingParts(rest).Concat(MeshesToShape(rest)).Select(SharedMesh).Append(result.Original).Distinct().ToArray();
+            var names = new HashSet<string>();
+            foreach (var channel in result.Channels)
+            {
+                string name = channel.Shape.Name;
+                while (meshes.Any(mesh => mesh.GetBlendShapeIndex(name) >= 0) || !names.Add(name)) name += " (body)";
+                channel.NecklaceShape = name;
+            }
             result.TravelMm = result.Channels.Sum(channel => channel.TravelMm);
             return result;
         }

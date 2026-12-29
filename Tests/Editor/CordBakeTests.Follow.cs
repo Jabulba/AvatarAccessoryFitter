@@ -451,6 +451,47 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void FollowingTheBodyLeavesTheNecklacesOwnSlidersAlone()
+        {
+            Breather(40);
+            first = new GameObject("Cord", typeof(MeshFilter), typeof(MeshRenderer));
+            first.GetComponent<MeshFilter>().sharedMesh = source;
+            var cord = Skin(first, first.transform);
+            void Slider(SkinnedMeshRenderer skin, string name)
+            {
+                var mesh = skin.sharedMesh;
+                mesh.AddBlendShapeFrame(name, 100, Enumerable.Repeat(Vector3.up * .01f, mesh.vertexCount).ToArray(), null, null);
+            }
+            Slider(cord, "Breathing");
+            window.Select(first);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            var pendant = HangPendant();
+            Slider(Skin(pendant, pendant.transform), "Breathing (body)");
+            Fitter.SelectNecklace(first);
+            Fitter.SelectAvatar(breather);
+            Fitter.SetFollowsAll(true);
+            Assert.That(Fitter.ConfirmPath(), Is.True, Fitter.PathProblem);
+            Assert.That(EditorSceneManager.SaveScene(scene), Is.True);
+            var fit = window.BakeAnyway(_ => true) ?? Bake();
+            Assert.That(fit, Is.Not.Null, Fitter.LastBakeError);
+            generatedIds.Add(fit.MeshGuid);
+            var skins = first.GetComponentsInChildren<SkinnedMeshRenderer>().Where(skin => skin.enabled).ToArray();
+            Assert.That(skins, Has.Length.EqualTo(2));
+            string generated = cord.sharedMesh.GetBlendShapeName(1);
+            foreach (var skin in skins)
+            {
+                Assert.That(skin.GetBlendShapeWeight(0), Is.Zero, skin.name);
+                Assert.That(skin.sharedMesh.GetBlendShapeName(1), Is.EqualTo(generated));
+                Assert.That(skin.GetBlendShapeWeight(1), Is.EqualTo(40));
+            }
+            if (!NecklaceFitter.HasVRCFuryLink) return;
+            using var data = new SerializedObject(first.GetComponents<Component>().Single(item => item.GetType().Name == "VRCFury"));
+            var shapes = data.FindProperty("content.includes");
+            Assert.That(shapes.arraySize, Is.EqualTo(1));
+            Assert.That(shapes.GetArrayElementAtIndex(0).FindPropertyRelative("nameOnLinked").stringValue, Is.EqualTo(generated));
+        }
+
+        [Test]
         public void VRCFuryLinksOnlyTheBody()
         {
             if (!NecklaceFitter.HasVRCFuryLink) Assert.Ignore("Install VRCFury.");
