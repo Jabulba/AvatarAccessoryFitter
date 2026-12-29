@@ -323,6 +323,13 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         public System.Collections.IEnumerator ParentConstraintKeepsTheUploadedLoopOnTheNeck()
         {
             var avatar = FitOffsetLoop(.18f);
+            var wrapper = new GameObject("Necklace");
+            wrapper.transform.SetParent(avatar.transform, false);
+            first.transform.SetParent(wrapper.transform);
+            Reselect(wrapper);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            Assert.That(Fitter.Necklace, Is.SameAs(wrapper));
             var fit = Fitter.PreviewEditedFit();
             var before = first.transform.position;
             Assert.That(window.Apply(), Is.True, Fitter.LastBakeError);
@@ -337,7 +344,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             link.constraintActive = true;
 
             var copy = Object.Instantiate(avatar);
-            var loop = copy.GetComponentInChildren<FittedNecklace>().GetComponent<Renderer>();
+            var loop = copy.GetComponentInChildren<FittedNecklace>().GetComponentInChildren<Renderer>();
             Assert.That(NecklaceFitter.FitForUpload(copy), Is.True);
             var travel = Vector3.up * .03f;
             copy.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine).position += travel;
