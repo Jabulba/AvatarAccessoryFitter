@@ -37,6 +37,7 @@ namespace Jabulba.AvatarAccessoryFitter
         [SerializeField] GameObject avatar;
 
         internal bool HasFittingSurface => surfaceChoices.Count > 0;
+        bool UsesSurfaceOutside(GameObject root) => surfaceChoices.Exists(choice => choice.Source && !choice.Source.transform.IsChildOf(root.transform));
         internal bool KnowsMeshes => surfaceChoices.TrueForAll(choice => choice.Known);
 
         /// <summary>The avatar this necklace is fitted on, chosen directly or implied by its fitting surface.</summary>

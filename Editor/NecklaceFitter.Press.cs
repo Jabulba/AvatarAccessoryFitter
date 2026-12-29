@@ -153,8 +153,10 @@ namespace Jabulba.AvatarAccessoryFitter
             catch (Exception error) { Debug.LogWarning($"The VRCFury toggle of “{necklace.name}” cannot switch the pressed fur. {error.Message}"); }
             foreach (var coat in fur.Coats)
             {
+                if (!coat.Skin.transform.IsChildOf(avatar.transform))
+                    throw new InvalidOperationException("Cannot press fur outside the avatar being uploaded.");
                 var mesh = coat.Skin.sharedMesh;
-                bool ours = AssetDatabase.GetAssetPath(mesh).StartsWith(Temporary);
+                bool ours = AssetDatabase.GetAssetPath(mesh).StartsWith(Temporary + "/", StringComparison.Ordinal);
                 if (!ours)
                 {
                     mesh = Instantiate(mesh);

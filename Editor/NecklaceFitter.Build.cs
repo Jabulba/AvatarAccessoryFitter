@@ -33,7 +33,7 @@ namespace Jabulba.AvatarAccessoryFitter
                     if (LeftOut(waiting[i].transform)) continue;
                     string stop, warning;
                     PressedFur fur;
-                    using (Progress.Begin($"Fitting “{name}” to the avatar…")) (stop, warning) = Fit(waiting[i], out fur);
+                    using (Progress.Begin($"Fitting “{name}” to the avatar…")) (stop, warning) = Fit(avatar, waiting[i], out fur);
                     if (fur != null) pressed.Add((waiting[i].gameObject, fur));
                     if (stop != null)
                     {
@@ -89,7 +89,7 @@ namespace Jabulba.AvatarAccessoryFitter
             return true;
         }
 
-        static (string stop, string warning) Fit(FittedNecklace waiting, out PressedFur fur)
+        static (string stop, string warning) Fit(GameObject avatar, FittedNecklace waiting, out PressedFur fur)
         {
             fur = null;
             if (waiting.plan is not PlannedFit plan) return ("Its saved fit cannot be read.", null);
@@ -99,6 +99,9 @@ namespace Jabulba.AvatarAccessoryFitter
             try
             {
                 fitter.SelectNecklace(waiting.gameObject);
+                // Copying just the necklace leaves its fitting surface on the original avatar.
+                if (fitter.UsesSurfaceOutside(avatar))
+                    return ("The fit uses a mesh outside this avatar. Choose the avatar again and apply the fit.", null);
                 Progress.Report(.1f);
                 var review = fitter.ReviewBake();
                 Progress.Report(.4f);

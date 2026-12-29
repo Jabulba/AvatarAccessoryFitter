@@ -204,6 +204,15 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             Assert.That(worn.front, Is.LessThan(cord.z), "The fur still covers the cord.");
             Assert.That((tuft.sharedMesh, shape.blendShapeCount), Is.EqualTo((shape, 0)));
 
+            // Copying just the necklace keeps references to the first avatar. Even accepting warnings must leave it alone.
+            var (other, otherRig) = AvatarFitTests.BuildAvatar(.06f, used);
+            used.Add(otherRig);
+            var duplicate = Object.Instantiate(necklace, other.transform, false);
+            string reason = null;
+            Assert.That(Upload(other, duplicate.name, (_, problem) => { reason = problem; return true; }).uploads, Is.False);
+            Assert.That(reason, Does.Contain("Choose the avatar"));
+            Assert.That(tuft.sharedMesh, Is.SameAs(shape));
+
             // A toggle that turns the necklace on starts without it.
             if (NecklaceFitter.HasVRCFury)
             {
@@ -224,6 +233,7 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
                 Assert.That(pressed, Is.EqualTo(new[] { ("Fur under Loop", 100f) }));
             }
             AssetDatabase.DeleteAsset(Temporary);
+            Assert.That(tuft.sharedMesh, Is.SameAs(shape));
             foreach (var item in used.Append(humanoid).Append(shape)) Object.DestroyImmediate(item);
         }
 
