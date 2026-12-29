@@ -176,6 +176,14 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
             }
             Hang(.05f);
             Assert.That(window.CanPressFur, Is.False, "This is too far to press it.");
+            // Moving only the tuft changes what can be pressed, without choosing the avatar again.
+            bone.position = cord + Vector3.forward * .008f;
+            window.LookForChanges();
+            Assert.That(window.CanPressFur, Is.True, "The tuft moved over the cord.");
+            bone.position = cord + Vector3.forward * .05f;
+            window.LookForChanges();
+            Assert.That(window.CanPressFur, Is.False, "The tuft moved away again.");
+
             // Clothing in the same place stays as it is.
             var collar = Object.Instantiate(tuft, avatar.transform);
             collar.name = "Collar";

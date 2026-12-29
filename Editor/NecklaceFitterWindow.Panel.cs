@@ -319,11 +319,14 @@ namespace Jabulba.AvatarAccessoryFitter
             }
             var fit = displayedFit ?? triedOn;
             var review = status;
+            // A separate tuft can move without changing the surface that holds the cord.
+            var previousFur = covering;
+            nearNeck = null;
             bool save = needsSceneSave;
             stale = true;
             if (atOnce) Sync();
             else if (!CatchUp()) return;
-            if (fit == (displayedFit ?? triedOn) && review?.Problem == status?.Problem && save == needsSceneSave) return;
+            if (fit == (displayedFit ?? triedOn) && review?.Problem == status?.Problem && save == needsSceneSave && previousFur == covering) return;
             Repaint();
             SceneView.RepaintAll();
         }
