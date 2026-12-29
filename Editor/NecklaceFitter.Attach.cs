@@ -13,10 +13,7 @@ namespace Jabulba.AvatarAccessoryFitter
         IEnumerable<GameObject> FittedOn => (CurrentFit?.surfaces ?? Array.Empty<SavedSurface>())
             .Select(saved => string.IsNullOrEmpty(saved.id) ? saved.source : NecklaceHistory.Resolve<GameObject>(saved.id));
 
-        // A finished necklace may be reopened without choosing the avatar again.
-        AvatarNeck? Wearer => AvatarNeck.Find(new[] { necklace, Avatar }
-            .Concat(FittedOn)
-            .Where(item => item));
+        AvatarNeck? Wearer => AvatarNeck.Find(new[] { AttachmentAvatar });
 
         /// <summary>The avatar that would wear the necklace.</summary>
         public GameObject AttachmentAvatar
@@ -24,11 +21,10 @@ namespace Jabulba.AvatarAccessoryFitter
             get
             {
                 if (!necklace) return null;
-                if (Wearer is AvatarNeck wearer) return wearer.Avatar.gameObject;
-                if (avatar) return avatar;
-                // A finished necklace on an avatar without a humanoid rig.
-                return FittedOn
-                    .Where(source => source).Select(source => source.transform).Prepend(necklace.transform.parent)
+                // The necklace may still be under a previous wearer.
+                if (Avatar is GameObject chosen && chosen) return chosen;
+                // A finished necklace may be reopened without choosing the avatar again.
+                return FittedOn.Where(source => source).Select(source => source.transform).Append(necklace.transform.parent)
                     .Select(AvatarAround).FirstOrDefault(root => root);
             }
         }
@@ -50,21 +46,33 @@ namespace Jabulba.AvatarAccessoryFitter
             (BakedVersion == null && PathConfirmed && PreviewEditedFit() is { } fit ? fit.Vertices : WorldVertices(cord)).Min(vertex => vertex.y) > wearer.Neck.y - wearer.Shoulders * .2f;
 
         /// <summary>What makes the necklace follow the avatar, or null when nothing does.</summary>
-        public string Attachment => FindAttachment()?.how;
+        public string Attachment => FindAttachment(out _)?.how;
 
         /// <summary>The bone that the necklace follows, when that is known.</summary>
-        public Transform AttachedBone => FindAttachment()?.bone;
+        public Transform AttachedBone => FindAttachment(out _)?.bone;
 
-        internal (string how, Transform bone)? FindAttachment()
+        internal (string how, Transform bone)? FindAttachment(out string problem)
         {
-            // Nothing outside the avatar is uploaded with it.
-            if (AttachmentAvatar is not GameObject root || !root || !necklace.transform.IsChildOf(root.transform)) return null;
-            for (var node = necklace.transform; node && node != root.transform; node = node.parent)
-                foreach (var component in node.GetComponents<Component>())
-                    if (LinkOf(component, root) is { } link) return link;
-            // The link can be on one of the necklace's own bones.
+            problem = null;
+            if (AttachmentAvatar is not GameObject root || !root) return null;
+            // A link on the necklace goes with it when it moves to another avatar.
+            (string how, Transform bone)? current = null;
             foreach (var component in necklace.GetComponentsInChildren<Component>(true))
-                if (LinkOf(component, root) is { } link) return link;
+            {
+                if (LinkOf(component, root) is not { } link) continue;
+                if (link.bone && !link.bone.IsChildOf(root.transform))
+                {
+                    problem = $"The necklace is attached {link.how} to a bone outside {root.name}. Remove that link or change its target first.";
+                    return null;
+                }
+                current ??= link;
+            }
+            // Nothing outside the avatar is uploaded with it.
+            if (!necklace.transform.IsChildOf(root.transform)) return null;
+            if (current != null) return current;
+            for (var node = necklace.transform.parent; node && node != root.transform; node = node.parent)
+                foreach (var component in node.GetComponents<Component>())
+                    if (LinkOf(component, root) is { } link && (!link.bone || link.bone.IsChildOf(root.transform))) return link;
             var bones = root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
                 .Where(skin => !skin.transform.IsChildOf(necklace.transform)).SelectMany(skin => skin.bones).Where(bone => bone).ToHashSet();
             if (Wearer is AvatarNeck wearer)
@@ -137,7 +145,15 @@ namespace Jabulba.AvatarAccessoryFitter
         }
 
         /// <summary>Why the necklace cannot get another parent, or null when it can.</summary>
-        public string AttachmentProblem => necklace && PrefabUtility.IsPartOfPrefabInstance(necklace) &&
+        public string AttachmentProblem => CannotAttach(false);
+
+        string CannotAttach(bool alreadyInside)
+        {
+            FindAttachment(out string problem);
+            return problem ?? (alreadyInside ? null : ParentProblem);
+        }
+
+        internal string ParentProblem => necklace && PrefabUtility.IsPartOfPrefabInstance(necklace) &&
             !PrefabUtility.IsOutermostPrefabInstanceRoot(necklace)
             ? "This necklace is part of the avatar's prefab, so it cannot be moved. Unpack the prefab or attach it by hand." : null;
 
@@ -172,7 +188,7 @@ namespace Jabulba.AvatarAccessoryFitter
             var create = FuryApi?.GetMethod("CreateArmatureLink", new[] { typeof(GameObject) });
             if (create == null || AttachmentAvatar is not GameObject root || !root) return false;
             bool inside = necklace.transform.IsChildOf(root.transform);
-            if (!inside && AttachmentProblem != null) return false;
+            if (CannotAttach(inside) != null) return false;
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             if (!inside) Reparent(root.transform, "Attach necklace");

@@ -850,6 +850,47 @@ namespace Jabulba.AvatarAccessoryFitter.Tests
         }
 
         [Test]
+        public void ANecklaceUnderAnotherAvatarStillNeedsAttaching()
+        {
+            if (!NecklaceFitter.CanFitOnUpload) Assert.Ignore("Install the VRChat Avatars SDK.");
+            Build(.06f);
+            var (previous, rig) = BuildAvatar(.06f, meshes);
+            meshes.Add(previous);
+            meshes.Add(rig);
+            var necklace = new GameObject("Necklace");
+            necklace.transform.SetParent(previous.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine));
+            PlaceLoop(Neck, Quaternion.identity);
+            loop.transform.SetParent(necklace.transform);
+            window = ScriptableObject.CreateInstance<NecklaceFitterWindow>();
+            window.ChooseNecklace(necklace);
+            window.ChooseAvatar(avatar);
+            window.StartFitting();
+            var workflow = window.Workflow;
+            Assert.That(window.Apply(), Is.True, workflow.LastBakeError);
+            window.SkipSwing();
+            Assert.That(window.Step, Is.EqualTo(FitStep.Attach));
+            Assert.That(workflow.AttachmentAvatar, Is.SameAs(avatar));
+            var spine = avatar.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Spine);
+            Assert.That(workflow.MoveUnderBone(HumanBodyBones.Spine), Is.True);
+            Assert.That(necklace.transform.parent, Is.SameAs(spine));
+            if (!NecklaceFitter.HasVRCFury) return;
+            Undo.PerformUndo();
+            Assert.That(necklace.transform.IsChildOf(previous.transform), Is.True);
+
+            // A link to a specific object on the old avatar must be dealt with before adding another.
+            workflow.SelectAvatar(previous);
+            Assert.That(workflow.LinkWithVRCFury(necklace.transform.parent), Is.True);
+            workflow.SelectAvatar(avatar);
+            Assert.That(workflow.AttachmentProblem, Does.Contain("Armature Link"));
+            Assert.That(workflow.MoveUnderBone(HumanBodyBones.Spine), Is.False);
+            Assert.That(workflow.LinkWithVRCFury(HumanBodyBones.Spine), Is.False);
+            Object.DestroyImmediate(necklace.GetComponents<Component>().Single(item => item.GetType().Name == "VRCFury"));
+            Assert.That(workflow.LinkWithVRCFury(HumanBodyBones.Spine), Is.True);
+            Assert.That(necklace.transform.parent, Is.SameAs(avatar.transform));
+            Assert.That(workflow.AttachedBone, Is.SameAs(spine));
+        }
+
+        [Test]
         public void AVRCFuryLinkKeepsTheNecklaceInTheAvatarRoot()
         {
             if (!NecklaceFitter.HasVRCFury) Assert.Ignore("VRCFury is not installed in this project.");

@@ -10,6 +10,7 @@ namespace Jabulba.AvatarAccessoryFitter
     {
         // Read after a change, because finding these takes a moment.
         GameObject wearer;
+        string linkProblem;
         (string how, Transform bone)? attachment;
         HumanBodyBones? chestBone, neckBone;
         bool insideAvatar, sitsHigh, byHand;
@@ -25,7 +26,7 @@ namespace Jabulba.AvatarAccessoryFitter
             wearer = fitter.Necklace && fitter.CurrentFit != null ? fitter.AttachmentAvatar : null;
             attachment = null;
             if (!wearer) return;
-            attachment = fitter.FindAttachment();
+            attachment = fitter.FindAttachment(out linkProblem);
             byHand = fitter.AttachesByHand;
             insideAvatar = fitter.Necklace.transform.IsChildOf(wearer.transform);
             var bones = fitter.AttachmentBones.Cast<HumanBodyBones?>().ToArray();
@@ -62,7 +63,7 @@ namespace Jabulba.AvatarAccessoryFitter
             {
                 Tell("One step left", Mood.Warning, true);
                 Tell(insideAvatar ? "The necklace is inside your avatar, but it doesn’t follow a bone. Attach it, or it stays in place when your avatar moves."
-                    : "The necklace isn’t part of your avatar yet. Attach it, or it won’t be uploaded.", Mood.Warning);
+                    : $"The necklace isn’t part of {wearer.name} yet. Attach it, or it won’t be uploaded.", Mood.Warning);
             }
             Question("What should it follow?");
             Gap(4);
@@ -81,7 +82,7 @@ namespace Jabulba.AvatarAccessoryFitter
             }
 
             bool fury = NecklaceFitter.HasVRCFury && !moveIntoBone;
-            string blocked = fury && insideAvatar ? null : fitter.AttachmentProblem;
+            string blocked = linkProblem ?? (fury && insideAvatar ? null : fitter.ParentProblem);
             string name = otherBone ? otherBone.name : chosen == chestBone ? "Chest" : "Neck";
             if (GoButton(otherBone || likely.HasValue ? "Attach to the " + name : "Attach", blocked == null && (otherBone || likely.HasValue)))
                 Later(() =>

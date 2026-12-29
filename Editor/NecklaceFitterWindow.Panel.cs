@@ -308,8 +308,9 @@ namespace Jabulba.AvatarAccessoryFitter
                 // Filling in a link by hand does not count as a change of the hierarchy.
                 if (shown != FitStep.Attach && shown != FitStep.Done) return;
                 var link = attachment;
+                var problem = linkProblem;
                 ReadAttachment();
-                if (Equals(link, attachment)) return;
+                if (Equals(link, attachment) && problem == linkProblem) return;
                 shown = FindStep();
                 Repaint();
                 return;

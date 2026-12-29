@@ -60,7 +60,7 @@ namespace Jabulba.AvatarAccessoryFitter
 
         AvatarNeck? NeckFor(FittingSurfacePreview surface)
         {
-            var neck = AvatarNeck.Find(surface.Selections.Select(s => s.Source).Append(necklace));
+            var neck = AvatarNeck.Find(surface.Selections.Select(s => s.Source).Append(avatar ? avatar : necklace));
             return neck is AvatarNeck now && lastNeck is AvatarNeck last && now.SamePlace(last) ? last : lastNeck = neck;
         }
 
