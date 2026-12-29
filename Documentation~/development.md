@@ -1,106 +1,174 @@
 # Development notes
 
-The package targets Unity 6000.0. The code is in `Editor`. `Runtime` only holds the component that remembers a fit in the scene, and VRChat removes that from the upload. The tests in `Tests/Editor` use only the public API.
+Avatar Accessory Fitter targets Unity 6000.0. The fitting code lives in `Editor`. The `FittedNecklace` component in `Runtime` stores the choices in the scene. The build removes that component from the upload copy. Tests in `Tests/Editor` use the public API.
+
+[Run the tests](#run-the-tests) · [Prepare a pull request](https://github.com/Jabulba/AvatarAccessoryFitter/blob/main/CONTRIBUTING.md) · [Publish a build](#publish-a-beta-or-a-release)
 
 ## How a fit is made
 
-1. `AvatarNeck` finds the neck, head, shoulders and hips from the humanoid rig.
-2. `BodyVolume` turns the chosen meshes into a solid body around the neck. Thin loose geometry such as fur tufts is shaved off. `BodyVolume.With` puts fur back on up to the height that the user chose, less and less beside the neck, and reuses the shaved body for that. Separate fur meshes that the necklace sinks into are added there too.
-3. `NecklaceDrape` lays a loop of cord over that body.
-4. `NecklaceFitter.Hang` moves the necklace’s own cord, clasp, pendant and charms onto the loop. A charm keeps its place between two sections of the cord (`NecklaceFitter.Charms.cs`).
-5. `NecklaceFitter.Follow` repeats the last step with each blend shape of the body that changes in game, once at 0 and once at 100, moving the loop with the skin under it. `ShapeValues` finds those shapes. The skin moves in small steps if one jump would leave the cord inside the body (`CordFitPreview.Way`). Several shapes are worked out side by side, but only the main thread can make the fits for them. The mesh itself has the necklace with all shapes at 0, and each shape has one more frame at the value that the body had during the fit, so that this value gives exactly the fit (`AddCordShapes`).
+1. `AvatarNeck` locates the neck, head, shoulders and hips on the humanoid rig.
+2. `BodyVolume` builds a solid shape around the neck using the selected meshes. It excludes thin, loose pieces such as fur tufts. `BodyVolume.With` reuses that shape and adds fur up to the chosen height. It adds less fur beside the neck. It also accounts for separate fur meshes that the cord can sink into.
+3. `NecklaceDrape` fits a loop over the body. `NecklaceFitter.Hang` maps the necklace's cord, clasp, pendant and charms onto that loop. `NecklaceFitter.Charms.cs` keeps each charm at the same relative position between two cord sections.
+4. `NecklaceFitter.Place.cs` places the necklace as a whole. The meshes and individual parts account for the remaining differences. If a Parent Constraint controls the cord, the fitter preserves its offsets and fits the mesh relative to the constrained object.
 
-`NecklaceFitter.Bones.cs` moves the bones inside the necklace along with the part they belong to. The fitted mesh gets new bind poses for that, so the original mesh is always posed with those of the mesh in use, see `CordSkin.Binds`.
+Several parts in one mesh may need different placements. For example, beads along the cord move to different points on the loop. `MeshesToShape` identifies these meshes so the fitter can reshape a copy.
 
-`NecklaceFitter.OwnSwing.cs` checks the PhysBones that the necklace came with. `NecklaceFitter.Swing.cs` adds movement to a fit. `PlanSwing` uses `NecklaceFitter.SwingSpace.cs` to find the limits in which the pendant and the charms stay off the body, and `BendingCord` in `NecklaceFitter.CordBones.cs` for the bones of the cord. Those can all lean in different directions at the same time, so `BendingCord` checks them together, and with the pendant. A cord that moves has square limits (`LimitShape`, `SquareOf`), and so does everything that hangs from it, because one PhysBone only has one type of limit. `WidestFalling` finds them. `SwingMeasure` keeps what does not depend on the sliders, so that they move smoothly. `SwingMesh` makes a copy of the mesh that hangs from the added bones. One PhysBone reads its limits at how deep a bone is, so every bone needs a level that fits its part. When the cord moves, the charms come first, then its upper and lower bone, the pendant, and the sides of the cord. A bone with several children stays still, which holds the levels in place and carries the sides of the cord (`WearSwing`). The radius is read one level further than the rest, and is 0 for the cord so that hands do not touch it. All of them share one end point, so each bone is turned and scaled to its part. The result is saved with the fit version, so switching between fits brings it back. Swings from before the cord could bend have `SwingSettings.bends` off and get their one stiff bone again. Those from before it could fall away from the chest have `falls` off and keep their cones. `SwingSettings.Update` turns both into a new swing. The package also works without the VRChat SDK: the PhysBone type is found by name and filled in through `SerializedObject`, and the code between `#if AAF_VRCHAT` is only compiled when the SDK is there.
+`NecklaceFitter.Bones.cs` moves each internal bone with its part and writes new bind poses to the fitted mesh. When posing the original mesh for another fit, use `CordSkin.Binds` to get the bind poses of the mesh the necklace currently wears.
 
-`NecklaceFitter.Place` positions the whole necklace on a preview copy, on the build copy or during a permanent fit. The cord’s mesh, the pendant, the clasp and the charms only make up for what is left. A mesh besides the cord with parts that go to different places, such as beads in one object, is reshaped like the cord and drawn by a copy (`MeshesToShape`).
+### Body changes
+
+`ShapeValues` finds the blend shapes that animations and VRCFury controls change. `NecklaceFitter.Follow.cs` calculates where the necklace sits at 0 and 100 for each shape that moves skin under the necklace. `CordFitPreview.Way` advances the skin in smaller steps if a single step would leave the cord inside the body.
+
+Workers can calculate changes for several shapes in parallel. The main thread makes the fits. `AddCordShapes` stores the necklace mesh with the body shapes at zero. An extra frame at the value used during fitting reproduces the preview at that value.
+
+### Swing limits
+
+`NecklaceFitter.OwnSwing.cs` checks the original PhysBones. `PlanSwing` in `NecklaceFitter.Swing.cs` uses `SwingSpace` to measure room for the pendant and charms. `BendingCord` in `NecklaceFitter.CordBones.cs` checks combinations of cord and pendant angles. It checks ignored details in their fitted positions.
+
+One PhysBone uses one type of limit. When the cord moves, `WidestFalling` finds square limits for the cord and the parts hanging from it. See `LimitShape` and `SquareOf`. `SwingMeasure` caches the measurements that stay the same as the user moves a slider.
+
+### Swing bones and meshes
+
+`SwingMesh` builds a skinned copy for the new bones. `WearSwing` arranges the bones by depth because the PhysBone reads its curves at each level.
+
+- When the cord bends, the levels control the charms, upper cord, lower cord, pendant and sides in that order. Stationary branch bones keep the levels aligned and support the sides.
+- The PhysBone reads the contact radius at the end of a bone, one level deeper. The cord uses a radius of zero so hands cannot touch it.
+- All the bones share one endpoint. The fitter rotates and scales each bone to match its part.
+
+A permanent fit stores its swing with the version. Earlier versions with `SwingSettings.bends` off keep a single stiff cord bone. Versions with `falls` off keep conical limits. `SwingSettings.Update` upgrades them when the user chooses **Update the Swing**.
 
 ## How a fit gets into the upload
 
-**Apply** adds or updates `FittedNecklace` on the necklace. Its `PlannedFit` stores choices with direct references so Unity can point them at the right objects when it copies the avatar (`NecklaceFitter.Plan.cs`). Applying or removing a plan leaves scene transforms and meshes alone. Only **Attach** can change the parent. On older plans that recorded a previous placement, **Restore Original** asks before discarding that record. The current placement survives either choice.
+### What the scene stores
 
-Selection and upload check for avatar bones, including joints used by a skinned mesh outside the necklace. This still lets the necklace have its own skeleton. A plan saved on an avatar bone stops the upload so the creator can move the fit to the necklace.
+**Apply the Fit** adds or updates `FittedNecklace` on the necklace. `PlannedFit` stores direct references so Unity can remap them when it copies the avatar. See `NecklaceFitter.Plan.cs`.
 
-`NecklaceFitter.Build.cs` runs at -12000 in VRChat’s list of upload steps. NDMF (-11000) and VRCFury (-10000), which move the necklace into the avatar, and the optimizers come later. VRCFury and NDMF run the same list when Play mode starts. For every planned fit a new `NecklaceFitter` reads the choices and calls `Bake` on the copy. Two things are different there:
+Applying or removing a plan leaves scene meshes and transforms alone. **Attach** can change the parent. Some older plans store a previous placement. If that record conflicts with the current placement, **Restore Original** asks before discarding it. Both choices preserve the current placement.
 
-- The objects of a copy have no permanent ids. While `NecklaceHistory.Building` is on, ids name the live objects instead, and nothing is written to the history or to Undo (`SceneEdit`).
-- The meshes go to `Assets/AvatarAccessoryFitter/Temporary`, because VRChat can only upload files. The folder is deleted afterwards.
+Selection, saved fits and upload all check for avatar bones. A joint that drives a skinned mesh outside the necklace can move the body even if the humanoid rig leaves it unmapped. The necklace can still have its own skeleton. A plan on a body joint blocks upload. A saved version on that joint cannot move it during a switch, refit or restore.
 
-`NecklaceFitter.Press.cs` finds the fur over each fit and presses it after the last one. `PressedFur` looks for faces above the necklace, as seen from outside, and moves their corners just far enough for the necklace to lie on top. Faces that touch each other are pressed together or not at all. The moves become a blend shape on a copy of the avatar’s mesh. Every VRCFury action that switches the necklace, or an object around it, gets a second action for that shape. This has to happen before VRCFury runs.
+### What the build changes
 
-**Change the necklace for good** calls `Bake` on the necklace in the scene. This is also available without the VRChat SDK, where **Apply** cannot save an upload fit. **Restore Original and Fit on Upload** explicitly restores a permanent fit’s original meshes before saving a plan.
+`NecklaceFitter.Build.cs` registers a VRChat preprocessing callback. The order matters because the fitter needs the original hierarchy and must add links before VRCFury processes them.
+
+| Order | Step |
+| ---: | --- |
+| -12000 | Avatar Accessory Fitter fits the necklaces on the avatar copy. |
+| -11000 | NDMF processes the avatar. |
+| -10000 | VRCFury processes links and actions. |
+
+Optimizers run later. VRCFury and NDMF also run preprocessing when Play mode starts.
+
+For each plan, a new `NecklaceFitter` reads the choices and calls `Bake` on the copy. The build stops if a required fitting mesh or pendant pivot still points outside that avatar.
+
+While `NecklaceHistory.Building` is true, IDs refer to live objects. The build writes no permanent history. `SceneEdit` skips Undo. VRChat needs mesh assets on disk, so the fitter writes them to `Assets/AvatarAccessoryFitter/Temporary` and deletes them after upload or when Play mode ends.
+
+### Pressing fur
+
+`NecklaceFitter.Press.cs` collects fur for every fit before pressing any of it. Each necklace therefore fits against the same body.
+
+`PressedFur` finds faces covering the necklace when viewed from outside. It moves their vertices just far enough to uncover the necklace. Connected faces move together or stay in place together. The fitter stores these offsets in a blend shape on a copy of the avatar mesh.
+
+For each VRCFury action that hides or shows the necklace or a parent, the fitter adds an action for the blend shape. VRCFury processes both actions later in the build.
+
+### Permanent fits and projects without the SDK
+
+**Change the necklace for good** calls `Bake` on the scene necklace. Before replacing an existing fit, `CheckLaterEdits` compares the saved placement, current scene and proposed pose. It also checks skinned cord bounds and swing edits. **Restore Original and Fit on Upload** restores the original setup before saving a plan.
+
+The permanent command works without the VRChat Avatars SDK. Saving an upload plan requires the SDK. The editor looks up the PhysBone type by name and sets its fields through `SerializedObject`. The `AAF_VRCHAT` compile symbol guards the SDK callbacks.
 
 ## Fits without a rig
 
-Without a humanoid rig, `CordDrape` fits the marked path to the surface instead. It starts from where the necklace is, so applying such a fit does not move the necklace object.
+Without a humanoid rig, `CordDrape` fits the marked path to the selected meshes. It starts at the necklace's current position. The necklace object stays there even when the fitter changes the mesh.
 
-## When the window works
+## How the window updates
 
-Fitting and measuring take up to a few hundred milliseconds, so the window does it only after a change. `Sync` works everything out once, and `LookForChanges` asks twice a second whether the avatar or the necklace moved. This also holds when there is no fit or the fit has a problem. Drawing only shows what `Sync` left: marks made of many triangles are kept as one mesh. `FitChecks` counts the runs of `Sync`, and a test uses it to make sure that nothing repeats.
+A fit can take a few hundred milliseconds. `Sync` calculates it once after a change. `LookForChanges` checks the avatar and necklace twice a second, including when the window has no valid fit. Drawing reuses the last result and combines marks made of many triangles into one mesh. Tests use `FitChecks` to catch repeated calculations.
 
-Unity stands still while a window redraws, so drawing calls `CatchUp` instead of `Sync` (`NecklaceFitterWindow.Work.cs`). When the body has to be measured first, that happens in the background and `Sync` follows by itself:
+The window calls `CatchUp` during a redraw. If it needs a new body measurement, `NecklaceFitterWindow.Work.cs` schedules the work.
 
-1. The window shows what was clicked right away. A strip at the bottom appears if the rest takes longer than half a second.
-2. `NecklaceFitter.IsPreparing` reads new meshes a few milliseconds at a time, because only the main thread can (`SurfaceTopology.Reading`).
-3. Another thread works out the body (`NecklaceFitter.Body.cs`). It gets everything it needs from Unity before it starts.
-4. `BodyFor` uses the result only if its signature still matches. If the avatar, the necklace or a slider changed in the meantime, the result is thrown away and the work starts again. At the third start the window stops waiting and works out the fit at once, so an avatar that never stops moving cannot hold it up.
+1. The window shows the user's input. After half a second, it shows a progress strip.
+2. `NecklaceFitter.IsPreparing` reads new meshes on the main thread in short intervals. See `SurfaceTopology.Reading`.
+3. A worker in `NecklaceFitter.Body.cs` builds the body using data the main thread collected from Unity.
+4. `BodyFor` checks the input signature before using the result. If the avatar, necklace or a slider changed, the fitter discards the result and tries again. After three starts the window calls `Sync` so a moving avatar cannot keep it waiting.
 
-Work that has to stop the editor runs in a `Progress` scope and calls `Progress.Report`. That opens Unity’s progress window only when it takes longer than half a second, or clearly will. The window’s buttons use `Later` or `WhenReady`, which open the scope: Unity must not show a progress window or a dialog in the middle of a click or a redraw. Only following the body can be cancelled, because nothing has changed yet at that point.
+Use `Later` or `WhenReady` for buttons that can open a dialog or a progress window. Opening one during a click or redraw disrupts Unity's layout. Wrap blocking work in a `Progress` scope and call `Progress.Report`. The progress window appears after half a second or sooner for work known to take longer. The user can cancel the body change calculation because it runs before the fitter writes anything.
 
 ## Keep the results the same
 
-Every calculation gives exactly the same result whatever the number of threads, so a saved fit does not change with the computer. When you make one faster, compare the fitted vertices before and after, bit by bit. Avatars alone do not show every difference. Also measure thousands of random triangles with round coordinates, where many distances are equal:
+Changing the thread count must leave the fitted vertices and saved `Hash128` mesh signatures identical. When optimizing, compare the vertices bit for bit. Include thousands of random triangles with round coordinates. They produce ties that avatar meshes rarely exercise.
 
-- Unity keeps `float` calculations in double precision and only rounds when a value is stored in a field, an array or a vector, is returned, or is cast. Code that does without vectors needs `(float)` in the same places.
-- `Hash128` signatures of mesh pieces are saved with each fit. They must not change either.
-- Large temporary arrays come from `Scratch`, because every garbage collection stops Unity for about a tenth of a second.
+Preserve rounding points when rewriting `float` calculations. Intermediate values can retain extra precision until a field, array, vector, return value or cast rounds them. If you remove a vector operation, use an explicit `(float)` cast where the original rounded.
+
+Use `Scratch` for large temporary arrays. Garbage collection can pause the editor for about a tenth of a second.
 
 ## Run the tests
 
-In a project you can throw away, with the Unity Test Framework installed, add the package to `testables` in `Packages/manifest.json`:
+Use a disposable Unity project with the Unity Test Framework installed. The tests create assets and open scenes.
+
+1. Install a local checkout of the package. The release zip omits `Tests`.
+2. In the project's `Packages/manifest.json`, add `com.jabulba.avatar-accessory-fitter` to the top-level `testables` array. Keep the existing dependencies and any other testable packages.
+3. In Unity's **Window** menu, open **General**, then **Test Runner**. Run the **EditMode** tests.
+
+This example shows the `testables` entry on its own. Add the property inside your existing manifest.
 
 ```json
-"testables": ["com.jabulba.avatar-accessory-fitter"]
+{
+  "testables": ["com.jabulba.avatar-accessory-fitter"]
+}
 ```
 
-Then run the EditMode tests in **Window → General → Test Runner**.
+### Test assets
 
-Unity runs one test at a time. To finish sooner, start several editors, each with its own copy of the project and its own part of the tests (`-testFilter`). Android and iOS can take half of the tests each: the tests that depend on the platform need the VRChat SDK, and nothing else differs between the two.
+Some tests skip when their fixtures are missing.
 
-Measuring an avatar and saving assets take most of the time. Check everything that needs the same avatar in one test, and use the necklace that `CordBakeTests` keeps for all its tests instead of making a new one.
+| Tests | Required files or packages |
+| --- | --- |
+| Gankyil v4 | `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx` |
+| Swing and build | The VRChat Avatars SDK, the shipped Pro and Mobile necklace packages, and the Rexouium and Quest Nardoragon avatars at their original import paths |
 
-The test necklaces in `Tests/Editor/Necklaces` are made in Blender with `Source~/make_necklaces.py` and checked with `Source~/check_necklaces.py`. The checks leave out the models with charms and the tassel.
+The Blender scripts in `Tests/Editor/Necklaces/Source~` generate and check the test necklaces. Run `make_necklaces.py` to generate them and `check_necklaces.py` to check them. The checker skips the charm and tassel models.
 
-Some tests skip themselves unless these files are present:
+### Test a Unity restart
 
-- **Gankyil v4 models:** `Assets/AAFTestFixtures/PC/Jabulba.fbx` and `Assets/AAFTestFixtures/Mobile/Jabulba.fbx`.
-- **Swing and build checks:** the VRChat Avatars SDK, the shipped Pro and Mobile necklace packages, and the Rexouium and Quest Nardoragon avatars, each at its original import path.
+Run both `GankyilHistorySurvivesSourceReimportAndProtectsLaterHandEdits` cases with `AAF_HISTORY_RESTART=save`. Close Unity. Reopen the same project with `AAF_HISTORY_RESTART=reopen` and run both cases again.
 
-To check that saved fits survive closing Unity, run the two `GankyilHistorySurvivesSourceReimportAndProtectsLaterHandEdits` cases with the environment variable `AAF_HISTORY_RESTART=save`, close Unity, then run them again with `AAF_HISTORY_RESTART=reopen`.
+### Keep test runs short
+
+Measuring an avatar and saving assets take most of the time. Group checks that need the same avatar in one test. Reuse the necklace fixture in `CordBakeTests`.
+
+Unity runs one test at a time per editor. To split a run, give each editor its own project copy and select disjoint groups with `-testFilter`. Android and iOS can share the mobile checks when splitting the suite. Platform-specific checks require the VRChat SDK.
 
 ## Branches
 
-Features go into `develop` through a pull request. For a release, `develop` goes into `main` with a merge commit, never a squash, so that the two do not drift apart. `main` is what people have installed.
+Open pull requests against `develop`. For a release, merge `develop` into `main`. Always use a merge commit. The release scripts read the merge history to find pull requests and issue numbers.
 
-Write `Closes #12` in the pull request into `develop`, once for each issue. The issue then shows by itself how far the fix has come: it gets the label `in develop` after the merge and `in beta` with the next beta, and is closed by the release.
+Write `Closes #12` in the pull request description once per issue, with the correct number. The workflow adds `in develop` after the merge, changes it to `in beta` at the next beta and closes the issue when the fix ships.
 
-GitHub only checks that the package can be zipped and that the `.meta` files are complete (`python3 .github/release.py check`). The Unity tests need avatars that cannot be published, so run them for Windows, Android and iOS on your own computer before merging into `develop` and before a release, and write the results in the pull request.
+Before merging into `develop` and before a release, run the Unity tests for Windows, Android and iOS. Include the results in the pull request. GitHub cannot access the private avatars. Its package check runs `python3 .github/release.py check` to verify the zip and Unity metadata.
 
 ## Publish a beta or a release
 
-`develop` holds the next version. After a release, raise `version` in `package.json` there. Leave beta numbers out.
+After a release, raise `version` in `package.json` on `develop`. Use a number such as `1.2.3`. The workflow adds beta numbers.
 
-- **Beta:** on GitHub, open **Actions → Release**, press **Run workflow** and choose **Beta**. This publishes `develop` as `1.2.3-beta.1`, then `-beta.2` and so on.
-- **Release:** merge `develop` into `main`, then run the same workflow with **Release**.
+1. For a stable release, merge `develop` into `main` first. A beta uses `develop` directly.
+2. On GitHub, open **Actions**, choose **Release** and click **Run workflow**. Leave **Use workflow from** set to `main` for both kinds of build.
+3. Choose **Beta** or **Release** and run the workflow. It publishes the package and updates the Creator Companion listing.
 
-The notes are written from the history:
+A beta of `1.2.3` starts at `1.2.3-beta.1`. Later betas increment the last number. If publication stops partway through, rerun the workflow on the same commit. It can repair the listing without publishing that version twice.
 
-- **Beta:** every commit since the last version, with its details.
-- **Release:** the title of every pull request since the last release. To put an introduction above them, add a section with the version number to `CHANGELOG.md`. The first release has only that section.
+### Release notes
 
-Changes to nothing but tests, workflows and documentation are left out.
+Beta notes use commit subjects and bodies since the last beta or release. Stable notes use pull request titles since the last stable release. The scripts skip changes confined to tests, documentation, workflows and package metadata.
 
-Leave **Use workflow from** on `main` for both. The workflow also refreshes the Creator Companion listing. If it fails halfway, run it again: it does not publish the same commit twice.
+For an introduction, add a heading such as `## 1.2.3` to `CHANGELOG.md`. The first stable release uses only that section. Use third-level headings within it so the release script keeps the whole section.
 
-It needs a public repository with **Settings → Pages → Source** set to **GitHub Actions**. To see what goes into the zip, run `python3 .github/release.py pack /tmp/aaf-release`.
+### Package and listing
+
+The listing needs a public repository. In GitHub's **Settings**, open **Pages** and set **Source** to **GitHub Actions**.
+
+To inspect the zip, manifest and notes locally, run the following command at the repository root.
+
+```sh
+python3 .github/release.py pack /tmp/aaf-release
+```
