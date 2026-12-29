@@ -1,141 +1,244 @@
 # Advanced guide
 
-Most necklaces only need the steps in the [README](../README.md). This page explains the **Advanced options** of the Necklace Fitter window, for the times when the tool needs your help or you want full control.
+For a first fit, see [Fit a necklace](../README.md#fit-a-necklace).
+
+| What do you want to do? | Where to start |
+| --- | --- |
+| Fix a pendant that bends with the cord | [Check the piece roles](#tell-the-pieces-apart) |
+| Correct a line that cuts across the necklace | [Trace the cord](#trace-the-cord-yourself) |
+| Fit over a shirt or under a mane | [Choose the meshes](#choose-exactly-what-the-necklace-lies-over) or [adjust the fur](#fur-and-hair) |
+| Find where the cord touches the body | [Check the measurements](#measurements) |
+| Keep the necklace on the chest during an animation | [Follow body changes](#how-the-necklace-follows-the-body) |
+| Change how far the pendant moves | [Adjust the swing](#how-the-swing-works) |
+| Share the avatar without installing the fitter | [Make the fit permanent](#change-the-necklace-for-good) |
+| Recover a previous fit or move it to another avatar | [Open saved fits](#saved-fits) or [check a copy](#copy-a-necklace-to-another-avatar) |
 
 ## Tell the pieces apart
 
-**Advanced options → Necklace pieces** lists every separate part of the necklace and its role. If the tool cannot work out the roles, the same list appears in the first step under **This necklace needs a hand**.
+If you see **This necklace needs a hand**, check that you selected the whole necklace in the Hierarchy. The window lists the pieces it found. You can also open **Necklace pieces** under **Advanced options**.
 
-| Role | Meaning |
+Select a piece in the list or Scene view, then choose its role. Double-click a list entry to zoom in. Hold Ctrl to add or remove pieces. Hold Shift in the list to select a range.
+
+| Role | Which pieces to select |
 | --- | --- |
-| **Cord** | The one bendable strand. |
-| **Clasp** | A rigid fastener. It moves with the cord and keeps its shape. |
-| **Pendant** | The rigid ornament with its hanging loop. The front of the cord hangs from it. |
-| **Charm** | Any other ornament on the cord, also a bead. It keeps its place along the cord. |
-| **Ignore** | Anything that should stay as it is. |
+| **Cord** | The single strand that bends around the neck. |
+| **Clasp** | The fastener that turns with the cord. Only one piece can be the clasp. |
+| **Pendant** | The main ornament and its hanging loop. All its pieces must belong to one mesh. |
+| **Charm** | Other ornaments and beads. Charms that touch move together. |
+| **Ignore** | Details you want to leave unchanged. |
 
-Click a piece in the Scene view or in the list, then set its role. To change several at once, hold **Ctrl** to add pieces one by one, or **Shift** in the list to take a whole range. Double-click a piece in the list to see it up close. There can be only one **Cord** and one **Clasp**. A **Pendant** can have several pieces if they belong to the same mesh. Any number of pieces can be a **Charm**, and those that touch each other move as one. If the clasp is welded to the cord, separate them in Blender first.
+The fitter checks object names first. It treats every piece in an object named `Charms` as a charm, for example. Otherwise, it picks the largest ornament hanging at the front as the pendant.
 
-The tool chooses these roles by itself. The biggest ornament that hangs at the front is the pendant, and the others on the cord are charms. The name of an object counts first, so everything in one called “Charms” becomes a charm. A charm hangs straight down and leans on the body where that is in the way. A bead or a gem that sits on the cord turns with it. A tassel with loose threads moves in one piece, and so does a hanging chain. A pendant made of several meshes becomes a charm, because only pieces of one mesh can be the **Pendant**. It hangs and swings all the same.
+If the pendant spans several meshes, assign its pieces to **Charm**. They can still hang and swing together. A hanging charm rests against the body. A bead sits on the cord and turns with it. A tassel or a hanging chain moves as one piece.
+
+If the clasp and cord share welded vertices, separate them in a mesh editor such as Blender before fitting.
 
 ## Trace the cord yourself
 
-The tool follows the middle of the cord from the front, over both shoulders, to the back. **Advanced options → Cord path** lets you correct that line.
+Under **Advanced options**, open **Cord path**. Check that the line runs through the center of the tube, including around bends.
 
-1. Keep **Follow detected cord** ticked if you can. It follows the real bends between your marks.
-2. Use **Move Front**, **Move Back**, **Move Left Shoulder** or **Move Right Shoulder** for a mark in the wrong place. Click near the cord in the Scene view, put the handle in the middle of the tube and press **Place point**.
-3. If the line still leaves the cord, press **Add guide** and place an extra point there.
+1. If **Follow detected cord** is available, leave it on. The fitter follows the tube between your marks. Turn it off to draw the path using your marks and guides alone.
+2. Check the front, back and both shoulders. Use **Mark** for a missing point or **Move** to correct one. For example, click **Move Left Shoulder**.
+3. Click near the cord in the Scene view. Drag the handle to the center of the tube and click **Place point**.
+4. If the line cuts across a bend between marks, click **Add guide** and place a point on that bend.
 
-**Restore suggested path** goes back to what the tool found. **Clear marks and guides** starts over. Undo works for both.
-
-The cord must be a single tube. It can be a closed loop, or have two ends that meet at the clasp or pendant.
+**Restore suggested path** brings back the path the fitter detected. **Clear marks and guides** lets you start again. You can undo either action.
 
 ## Choose exactly what the necklace lies over
 
-The list **The necklace lies over** in the **Adjust** step shows the meshes near the neck. Ticked ones hold the necklace up. It may go through the others.
+Pose the avatar before fitting. Under **The necklace lies over** in **Adjust**, check the body and any clothes you want the cord to rest on. The cord rests on the outermost checked layer. It can pass through unchecked layers.
 
-- Fur and hair are tucked away under **Show fur and hair**, because a necklace rarely lies on top of them. A ticked one has its own **Lie on it** slider. The tool knows fur by its name, such as “Mane” or “Fluff”. Any other mesh counts as clothing, which always stays whole.
-- Drag a mesh into **Add clothing** if it is missing from the list.
-- An avatar without a humanoid rig starts with its largest mesh ticked. Check the list, because the tool cannot tell where the neck is. Charms then hang straight down and do not lean on the body, so look for spots where they go in.
-- If a mesh is gone since you saved the fit, the window asks for a replacement or lets you remove it.
+If a shirt is missing, drag it from the Hierarchy into **Add clothing**. If you removed a mesh after saving the fit, choose a replacement or remove its entry when the window asks.
 
-**Let Fur Clip Through** leaves out separate parts of a mesh. Fur that is joined to the body without a gap cannot be chosen separately.
+### Avatars without a humanoid rig
 
-The necklace is fitted to the pose the avatar is in right now, so pose it first.
+Place the necklace around the neck before fitting. The fitter starts with the necklace's current position and selects the largest visible mesh. Check that it picked the body. Charms hang straight down on these avatars, so look for places where they pass through the chest.
+
+In **Attach**, drag the bone you want the necklace to follow from the Hierarchy into **Bone**.
+
+## Fur and hair
+
+Start with **Lie on fur** in **Adjust**. At the default setting, the cord rests on small tufts. Longer tufts can stick through it. Move the slider toward **on top** to lift the cord or toward **sinks in** to bring it closer to the skin.
+
+### Fit the pendant or the back of the cord
+
+Open **More** in **Adjust**. **Pendant on fur** controls the pendant and charms. It follows **Lie on fur** until you change it. On a necklace without a pendant, look for **Charms on fur**. A rigid ornament can tilt or sit farther out on thick fur.
+
+The cord passes under a mane at the back of the neck by default. Turn on **Also lie on fur at the back** to raise it over the mane.
+
+### Fit over a separate mane or hair mesh
+
+Under **The necklace lies over**, click **Show fur and hair**. Check the mesh and adjust its **Lie on it** slider. The fitter recognizes fur by names such as `Mane` and `Fluff`. It treats other clothing meshes as solid.
+
+### Let the cord pass through selected tufts
+
+If one tuft pushes the whole cord away from the neck, let the cord pass through it. You can select loose tufts. The fitter can't separate a tuft that shares vertices with the skin.
+
+1. In **Adjust**, open **More** and click **Let Fur Clip Through**. The button appears when the fitter finds loose fur near the necklace.
+2. Click a blue tuft in the Scene view. Selected tufts turn orange. The fitter selects similar tufts together. Hold Shift to select just one, or click again to undo a selection.
+3. Click **Done**. The fitter hides nearby fur so you can see the cord. Uncheck **Hide fur and hair near the neck** to see the result with the fur visible.
+
+![The cord sits over the highlighted mane on the left. On the right, it follows the neck underneath the mane.](images/fur.png)
 
 ## Press fur under the necklace
 
-**More → Press fur under the necklace** in the **Adjust** step takes care of tips that still cover the cord or pendant. The tool finds the fur and tells you if there is none, and the preview shows the result. Apply the fit again after you change this.
+If a few tips still cover the cord or pendant, open **More** in **Adjust** and turn on **Press fur under the necklace**. The warning panel offers **Press the Fur** when pressing would fix the problem. Check the preview and apply the fit again.
 
-Only the copy that is uploaded or played gets the pressed fur, as one more blend shape on every mesh that is pressed. Your avatar does not change. That is why **Change the necklace for good** does not press any fur.
+The fitter presses fur on the upload or Play mode copy. It adds a blend shape to each affected mesh. Your scene avatar keeps its original fur, even with a [permanent fit](#change-the-necklace-for-good).
 
-- A thick mane or ruff stays as it is, because pressing it would tear it open. Use **Lie on fur** for those, or tick the mane under **The necklace lies over**.
-- Other fur meshes are pressed even if they are not ticked. Clothing and fur that you let clip through stay as they are.
-- Fur behind the neck is pressed too, whether or not the necklace lies on top of it there.
-- Pressed fur no longer counts as too close, so a necklace may sink into it. If fur is too thick to press, or the cord reaches the body underneath, the red box stays.
-- If a VRCFury toggle hides the necklace, the fur springs back. If you hide the necklace in another way, the fur stays pressed. It also stays pressed if one toggle shows the necklace while another one hides the object around it.
+- The fitter can press fur behind the neck and on separate fur meshes, even if you left them unchecked. It skips clothing and tufts you chose to let the cord pass through.
+- A thick mane can split open if pressed. The fitter leaves it alone. Try **Lie on fur** or check the mane under **The necklace lies over**.
+- The cord can sink into pressed fur. A warning remains if the cord reaches the skin or the fur is too thick to press.
 
-## How the necklace follows the body
-
-The tool looks at every animation on your avatar and at every VRCFury toggle and slider, and lists the blend shapes that they change and that move the skin close to the necklace. For each of them it works out where the necklace goes with the shape at 0 and at 100, and gives the necklace a blend shape of the same name. Skin moves in a straight line between the two, and so does the necklace. A VRCFury Blendshape Link then copies the value of the body’s shape to the necklace when you upload. It links only these shapes, never the necklace’s own sliders.
-
-- The body can have any value from 0 to 100 while you fit. With that value, the necklace looks exactly like the fit. A shape with a value outside of that range is not in the list.
-- Several changes at the same time add up, like they do on the body.
-- The necklace gets closer to the body than at rest only if it cannot be avoided. The window tells you by how much when you press **Play**.
-- A shape counts as one that hides something if its name says so, or if it moves the skin by more than 8 cm. You can still switch it on.
-- Every shape makes the necklace’s meshes a bit larger, and an upload takes a few seconds longer with many of them. Switch off what you never use.
-- Necklaces that you fitted with an earlier version only follow the breathing animation that was chosen then, until you change something in the list.
-- A pendant that is a separate object stays in one piece and keeps its swing. Unity can only move skinned meshes this way, so the pendant is drawn by a skinned copy named **(moving)** underneath it, and its own renderer is switched off. This adds one skinned mesh to the avatar.
-- Toggles that switch the whole necklace or pendant on and off keep working. An animation that changes the pendant’s own renderer or material has to use the copy instead.
-- Charms move with the cord in the same way. Each charm that is a separate object also gets a skinned copy.
-- Several charms in one mesh go to different places, so the fit has to reshape that mesh. If it neither follows the body nor swings, a copy named **(fitted)** then draws it. Something that you had hidden stays hidden.
-- A clasp that is a separate object moves and turns with the cord at the neck, and gets a skinned copy too.
-- The bones of a swing stay where they are when the body changes. While the pendant swings, it can come off its ring by a few millimeters.
-
-All of this is added to the copy that is uploaded or played.
-
-## How the swing works
-
-- The tool adds bones to the necklace, and draws the cord and the pendant with skinned copies named **(swinging)**. **Cord Swing** moves the upper half of the cord’s front, and **Front Swing** inside it the lower half. **Pendant Swing** hangs from that. If only the cord or the pendant can move, only its bones are added. Charms each get a **Charm Swing**, and everything is then inside an object named **Necklace Swing**. Their own renderers are switched off. If a part also follows the body, one copy does both. Your model and prefab files do not change.
-- If only the pendant swings and it is an object of its own that already turns around the right point, it gets the PhysBone itself and nothing else is added.
-- With **Also on their own**, the cord also gets a **Left Swing** and a **Right Swing**. They bend the sides between the shoulder and the front, and hang from a few more bones named **Still**. If the sides have no room to move on their own, these bones are left out.
-- Only the front of the cord moves. The movement fades out towards the shoulders, or towards the place you choose with **Swing ends at**. It always ends before the clasp and before the first hanging charm on each side, and the cord stays still if a charm hangs close to its middle. A cord that lies flat on the body stays still, and so does one with a detail on it that you set to **Ignore**, because the detail would stay behind.
-- Each charm swings to the side up to half the gap to its neighbor, because nothing else stops two charms from passing through each other. All charms share one limit, because one PhysBone moves them. If some have less room than the others, they can stay still so that the others move more.
-- When the cord moves, the limits are square (**Polar**). Close to the body they are narrow, and they get wider the farther the necklace lifts off it. That is why it can fall away from the chest without going into the body on its way. If only the pendant or the charms move, each limit is a cone that leans away from the body.
-- If there is not enough room for the chosen angle, the limit gets smaller. The cord, its sides and the pendant are checked together, in every mix of positions. The cord also moves less where it would bend too sharply, and a little less when the pendant would otherwise have no room.
-- VRChat needs a bit more time for square limits than for cones. One necklace has only a few of them.
-- In older versions the whole front of the cord moved as one stiff piece, or it could hardly lift off the chest. A necklace that already swings keeps that until you press **Update the Swing**.
-- The limits are measured in the pose you fitted in. When the avatar moves its head or body a lot, they can still come closer than that. For example, the cord can touch the chin when you bend down and also put your chin on your chest.
-- Standing upright, the necklace hangs exactly as it was fitted. Gravity only moves it once the avatar leans.
-- The swing adds one PhysBone that moves the cord, the pendant and all charms. Its curves hold the limits and forces of each bone, so do not flatten them. Some bones named **Still** only keep the others in order, so do not remove them. VRChat on mobile removes all PhysBones of an avatar that has too many.
-- The PhysBone is made during the upload. To change it by hand, for example to give it a parameter, [change the necklace for good](#change-the-necklace-for-good) first.
-- Bones and PhysBones that came with the necklace move along with the fit. **Replace them** removes the PhysBones that move the cord, the pendant or a charm and remembers them. PhysBones on details that you set to **Ignore** always stay.
-
+The fur returns to its original shape when a VRCFury toggle hides the necklace. It stays pressed if you hide the necklace another way, or if one toggle shows it while another hides its parent.
 
 ## Measurements
 
-**Advanced options → Measurements** shows how close each part is to the body.
+Open **Measurements** under **Advanced options**. The gap between the outside of a part and the body or clothing is its *clearance*. A reading of 2 mm means a 2 mm gap. Zero means contact. A reading of -2 mm means the part goes 2 mm into the mesh.
 
-- **Show measurements in the Scene view** draws the fitted shape as lines and marks the closest point.
-- **Compare with automatic fit** puts your version beside the untouched one.
-- **Override pendant clearance** and **Override clasp clearance** give that part its own gap. Otherwise it uses **Distance from body**. Charms use the gap of the pendant. Without a pendant it is called **Override charm clearance**. A negative gap lets the part sink in by that much. The pendant stays farther out if the cord it hangs on would otherwise come too close.
-- **Inspect section** and **Show minimum** move the magnified cut along the cord.
-- **Left Shoulder lift** and **Right Shoulder lift** appear once you lift a shoulder. **Narrow** moves only one spot, **Local** a few centimeters around it, and **Spread** the most, for the gentlest bend.
+1. Turn on **Show measurements in the Scene view** to see the outline and the closest point.
+2. Click **Show minimum** to inspect the smallest gap. Move **Inspect section** to see a magnified cross section elsewhere along the cord.
+3. Click **Compare with automatic fit** to see your adjustments beside the starting fit.
 
-The symbols mean:
-
-| Symbol | Meaning |
+| Mark | Meaning |
 | --- | --- |
-| Red **!** | Too close to the body, or the cord folds back on itself. |
-| Red **X** | The cord passes through itself. |
-| Amber **~** | An overlap you allowed, or a sharp bend. Check that you like how it looks. |
+| Red `!` | The necklace is too close to the body or the cord folds back on itself. |
+| Red `X` | Two sections of cord pass through each other. |
+| Amber `~` | The cord bends sharply or you allowed an overlap. Check the spot in the Scene view. |
+
+### Change the gap for one part
+
+**Distance from body** sets the gap for the whole necklace. Use **Override clasp clearance** or **Override pendant clearance** to give that part its own gap. A negative value allows that much overlap.
+
+Charms use the pendant's setting. If there is no pendant, use **Override charm clearance**. The fitter may leave a larger gap under the pendant to keep the cord clear of the body.
+
+### Smooth a shoulder adjustment
+
+After you lift one shoulder, look for **Left Shoulder lift** or **Right Shoulder lift**. **Narrow** moves one spot. **Local** moves a few centimeters of cord around it. **Spread** moves a longer section for a gentler bend.
+
+## How the necklace follows the body
+
+A blend shape changes a mesh without moving its bones. If a body slider makes the necklace clip, open **Follow body changes** in **Adjust**. Click **Play** beside the slider's blend shape to preview it. Check the shape and apply the fit again.
+
+The number beside each shape shows how far it moves the skin under the necklace. The checkbox in the heading controls the group.
+
+Shapes that hide or shrink body parts start switched off. Following them can pull the necklace inside the body. The fitter puts a shape in this group if its name suggests hiding or it moves the skin more than 8 cm.
+
+### If a shape is missing
+
+Check that an animation, VRCFury toggle or slider uses the shape. It must move skin near the necklace and have a current value between 0 and 100. For animations that move or scale bones, check the attachment bone in **Attach**.
+
+The necklace needs a VRCFury Blendshape Link to follow the body in VRChat. If the fitter asks you to add the link, put it on the necklace and use the mesh and shape names in the message.
+
+### What changes on upload
+
+The fitter calculates each selected shape at 0, at 100 and at the value you used while fitting. VRCFury copies the body's values to matching shapes on the necklace. The necklace's own sliders keep their settings.
+
+Several shapes can act at once. If the gap shrinks, the preview tells you by how much. Turn off unused shapes to reduce mesh size and build time. An older fit that follows only a breathing animation keeps that choice until you edit the list.
+
+Unity needs a skinned mesh to follow a blend shape. For a separate pendant, charm or clasp, the fitter creates a skinned copy under the original object and disables the original renderer. Each separate object adds a skinned mesh. See [how to find the copy](#which-renderer-to-animate).
+
+### If the pendant separates from its ring
+
+The ring follows the body, but the swing pivot stays where you fitted the necklace. A large change can leave a gap of a few millimeters. Fit the necklace with the body sliders at the values you use most, or reduce the pendant's swing angle.
+
+## How the swing works
+
+When adding a swing or changing its limits, click **Show** in **Swing** to see the range of motion in the Scene view. **Heavy** and **Light** use the same range. The fitter measures it in your chosen pose. A different pose can bring the chin or chest closer to the necklace.
+
+### Adjust the movement
+
+**With the front** uses fewer bones. **Also on their own** adds two moving bones and a helper so the sides can move separately. If the sides lack room, they move with the front.
+
+Open **More** in **Swing** for these controls.
+
+| Control | What it changes |
+| --- | --- |
+| **Pendant** and **Charms** | Set how far each can swing to either side. |
+| **Cord** | Set how high the front can lift as you lean over. The default is 45°. Higher angles can bring the pendant up to your face. Set it to 0 to keep the cord still. |
+| **Swing ends at** | Choose where the cord stops moving. At 100% it stops at the shoulder. |
+| **Bounce** | Set how long the necklace keeps swinging. |
+| **Gravity** | Set how far the necklace hangs down when you lean over or lie on your side. |
+| **Hands can push** and **Hands can grab** | Choose whether hands can move the pendant and hanging charms. |
+
+Click **Add the Swing** or **Update the Swing** to save your settings. Older fits keep their original movement until you update the swing. Some have a stiff front or lift very little off the chest.
+
+### Keep or replace existing PhysBones
+
+If the original swing looks right, choose **Keep them as they are**, then **Keep Them**. To change just the limits, choose **Only fix how far they swing**, then **Fix the Limits**.
+
+To use the fitter's swing, select **Replace them** and click **Replace the PhysBones**. The fitter keeps the originals for **Restore Original**. PhysBones on details marked **Ignore** stay in place.
+
+### Why a part stays still
+
+- The cord stops moving before the clasp and the first hanging charm on either side. A charm near the center or an ignored detail on the moving section can keep the whole cord still.
+- A cord lying flat against the chest may have no room to swing. The pendant and charms can still move if they have room.
+- Each charm can swing up to half the gap to its neighbor. The charms share one limit. A charm in a tight spot may stay still so the others can move farther.
+
+The fitter checks the front, sides and pendant together. It reduces the angles if the cord would bend too sharply or the pendant would hit the body.
+
+When the cord moves, the PhysBone uses square **Polar** limits. These allow more sideways movement as the cord lifts away from the chest. If only the pendant or charms move, they swing inside cones that lean away from the body. Cones take less time to simulate.
+
+### Edit the generated PhysBone
+
+[Make the fit permanent](#change-the-necklace-for-good) before editing the generated PhysBone in Unity. For example, you can then give it a parameter.
+
+One PhysBone controls the moving parts. **Cord Swing** and **Front Swing** move the upper and lower sections of the front. **Pendant Swing** controls the pendant. Each swinging charm has a **Charm Swing** bone. **Left Swing** and **Right Swing** control independent sides.
+
+The fitter adds only the bones it needs, grouped under **Necklace Swing**. Keep the **Still** bones and the PhysBone curves. The curves set different limits and forces for each bone. If only a separate pendant swings and it already turns around the right point, the fitter can put the PhysBone on that object.
+
+Check the avatar's PhysBone count before a mobile upload. VRChat can remove all PhysBones if the avatar exceeds the mobile limit.
+
+### Which renderer to animate
+
+The fitter turns off the original renderer when it creates a copy. Toggles that hide the whole object still work. For animations that change a renderer or material, target the copy. Look for these suffixes in the Hierarchy.
+
+| Suffix | What the copy draws |
+| --- | --- |
+| `(moving)` | A part that follows body changes. |
+| `(swinging)` | A part that swings. The same copy can also follow body changes. |
+| `(fitted)` | Parts of one mesh that need different placements, such as several beads, when they neither swing nor follow the body. |
+
+Parts you hid stay hidden. The fitter leaves the original model and prefab files alone.
 
 ## Change the necklace for good
 
-**Advanced options → Change the necklace for good** puts the finished fit on the necklace in your scene, with its new meshes, copies, link and PhysBone. The upload then has nothing left to do. Use it
+Use a permanent fit if you want to edit the generated PhysBone, share the avatar with someone who doesn't have the fitter, or use another tool that needs the finished meshes in the scene.
 
-- to change the added PhysBone or its copies by hand,
-- to share the avatar with someone who does not have this tool,
-- if another tool needs to see the finished necklace in the scene.
+1. Check the preview. If the pendant uses a swing pivot, make sure the pivot is inside the necklace in the Hierarchy.
+2. Under **Advanced options**, open **Change the necklace for good**.
+3. Click **Change the Necklace for Good**. The fitter saves the scene first if needed.
 
-The meshes are saved in `Assets/AvatarAccessoryFitter`. Keep that folder in your project. **Restore Original** still brings the necklace back, together with the PhysBones it came with. If you change the added PhysBone, setting up the swing or applying a fit writes it again, and the tool asks before it replaces your changes.
+This command changes the necklace in your scene. It assigns the fitted meshes and adds any copies, links and PhysBones the fit needs. Keep the generated files in `Assets/AvatarAccessoryFitter`. The fitter has no more work to do on that necklace during upload. Pressed fur requires an upload fit.
 
-You can open a permanent fit and preview changes without replacing its meshes or PhysBone. Choose **Restore Original and Fit on Upload** to bring the original necklace back into the scene and save your new choices on **Fitted Necklace**. The permanent version stays in **Saved fits**.
-
-If the VRChat Avatars SDK is missing, install it to save a fit for upload. To fit permanently without the SDK, open **Advanced options → Change the necklace for good** and press **Change the Necklace for Good**.
+Without the VRChat Avatars SDK, you can still choose this command. Install the SDK if you want to use **Apply the Fit** instead.
 
 ## Saved fits
 
-Every fit that changed the necklace for good is kept. Each one starts from the original necklace, so applying again never wears the shape down. **Advanced options → Saved fits** lists them.
+Each permanent fit starts with the original mesh. Open **Saved fits** under **Advanced options** to see previous versions. To change or remove the current fit, use the buttons on the main screen.
 
-- **Switch to fit** puts that version back on the necklace.
-- **Refit** starts a new fit from its settings.
-- **Restore Original** returns to the necklace from before the first fit.
+| What you want | What to click |
+| --- | --- |
+| Put an earlier version back on the necklace | **Switch to fit** |
+| Start with a version's settings and the original shape | **Refit** |
+| Remove the permanent fit and bring back the original meshes and PhysBones | **Restore Original** |
+| Preview changes without replacing the current fit | **Change the Fit** |
+| Return to fitting on upload | **Change the Fit**, then **Restore Original and Fit on Upload** |
 
-If you changed the necklace by hand, the fitter asks before replacing your edits. This includes moving the clasp, changing the skinned cord’s bounds and adjusting the swing PhysBone. **Cancel** keeps your edit and leaves the list of saved fits alone.
+Switching back to fitting on upload restores the original necklace in your scene and saves your choices on **Fitted Necklace**. The permanent version stays in **Saved fits**.
 
-An earlier beta could save a fit on a bone that moves the body. The fitter blocks **Switch to fit** and **Refit** for that version. Select the cord, choose **Restore Original** if it still wears the fit, then apply the fit to the necklace for upload.
+If a new fit would overwrite a hand edit, the fitter asks first. This includes a moved clasp, custom bounds on a skinned cord and changes to the swing PhysBone. **Cancel** keeps your edit and the existing versions.
 
-Unpacking a prefab keeps the saved fits. A copy of a necklace, an avatar or a whole scene gets its own list when you choose the copy in the window, and changing one never changes the other. The copy must be wearing a fit at that moment. If it wears the original shape, it starts with an empty list.
+### Recover an old fit
 
-Each fit is a mesh file in `Assets/AvatarAccessoryFitter`. If you delete one that a necklace is wearing, **Restore Original** repairs the necklace.
+If you deleted the mesh file for the current fit, use **Restore Original** to recover the original mesh.
+
+An older beta could save a fit on an avatar bone. To protect the body, the fitter blocks **Switch to fit** and **Refit** for that version. If the bone has a **Fitted Necklace** component, remove it. Select the cord in the same window. If the cord still has a permanent fit, click **Restore Original**. Apply the new fit to the necklace.
+
+## Copy a necklace to another avatar
+
+Copying the whole avatar keeps the pendant's bone references together. If you copy just the necklace, check the skinned pendant's bones and the root of its PhysBone. Point them at the destination avatar. The upload stops if fitting would move a pivot outside that avatar.
+
+An upload fit can use a pivot beside the necklace on the same avatar. A permanent fit needs the pivot inside the necklace so **Restore Original** can restore it.
+
+Unpacking a prefab keeps its saved fits. When you copy a necklace, avatar or scene with a permanent fit in use, select the copy in the fitter. It gets its own version history. A copy that still has the original mesh starts with an empty history.
